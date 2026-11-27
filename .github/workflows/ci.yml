@@ -25,7 +25,7 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake g++ libssl-dev openssl strace unzip
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev openssl ripgrep strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
