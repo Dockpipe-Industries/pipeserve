@@ -25,8 +25,12 @@ case "$provider" in
 
         crypto_source="$PWD/.ci-pipelang/modules/crypto"
         crypto_build="$RUNNER_TEMP/pipelang-crypto"
-        cargo build --locked --release --jobs 1 --manifest-path "$crypto_source/Cargo.toml" \
-            --target-dir "$crypto_build"
+        # The release archive includes Rust's static standard library. Use its
+        # exact compiler for the second static library so the linker shares it.
+        rustup toolchain install 1.99.1 --profile minimal
+        rustc +1.99.1 -Vv | grep -Fx 'commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67'
+        cargo +1.99.1 build --locked --release --jobs 1 \
+            --manifest-path "$crypto_source/Cargo.toml" --target-dir "$crypto_build"
 
         export PIPE_SERVE_RUSTLS_HEADER="$rustls_prefix/include/rustls.h"
         export PIPE_SERVE_RUSTLS_LIBRARY="$rustls_prefix/lib/librustls.a"
