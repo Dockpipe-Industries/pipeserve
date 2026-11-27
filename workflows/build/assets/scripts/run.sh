@@ -1,0 +1,104 @@
+#!/bin/sh
+set -eu
+source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
+cd "$source_root"
+: "${PIPE_SERVE_SDK_PREFIX:?Select an exact installed PipeLang SDK}"
+: "${PIPE_SERVE_SDK_MANIFEST_SHA256:?Pin the installed SDK manifest SHA256}"
+: "${PIPE_SERVE_PROOF:?Select a fresh absolute proof directory}"
+: "${PIPE_SERVE_TLS_BACKEND:?Select OpenSSL or Rustls explicitly}"
+case "$PIPE_SERVE_TLS_BACKEND" in
+    OpenSSL)
+        : "${PIPE_SERVE_OPENSSL_INCLUDE:?Select exact OpenSSL headers}"
+        : "${PIPE_SERVE_OPENSSL_ARCH_INCLUDE:?Select exact OpenSSL architecture headers}"
+        : "${PIPE_SERVE_OPENSSL_SSL_LIBRARY:?Select exact OpenSSL SSL library}"
+        : "${PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY:?Select exact OpenSSL crypto library}"
+        ;;
+    Rustls)
+        : "${PIPE_SERVE_RUSTLS_HEADER:?Select exact rustls-ffi header}"
+        : "${PIPE_SERVE_RUSTLS_HEADER_SHA256:?Pin rustls-ffi header}"
+        : "${PIPE_SERVE_RUSTLS_LIBRARY:?Select exact rustls-ffi static library}"
+        : "${PIPE_SERVE_RUSTLS_LIBRARY_SHA256:?Pin rustls-ffi library}"
+        : "${PIPE_SERVE_CRYPTO_HEADER:?Select exact generic crypto header}"
+        : "${PIPE_SERVE_CRYPTO_HEADER_SHA256:?Pin generic crypto header}"
+        : "${PIPE_SERVE_CRYPTO_LIBRARY:?Select exact generic crypto static library}"
+        : "${PIPE_SERVE_CRYPTO_LIBRARY_SHA256:?Pin generic crypto library}"
+        ;;
+    *) echo 'Select OpenSSL or Rustls explicitly; no fallback' >&2; exit 2 ;;
+esac
+sanitize=${PIPE_SERVE_SANITIZE:-OFF}
+case "$sanitize" in ON|OFF) ;; *) echo 'SANITIZE must be ON or OFF' >&2; exit 2 ;; esac
+case "$PIPE_SERVE_PROOF" in
+    /*) ;;
+    *) echo 'Proof must be absolute' >&2; exit 1 ;;
+esac
+case "$PIPE_SERVE_PROOF/" in
+    "$PWD/"*) echo 'Proof must be outside source' >&2; exit 1 ;;
+esac
+(cd "$PIPE_SERVE_SDK_PREFIX" && sha256sum -c "$source_root/sdk.sha256")
+actual=$(sha256sum "$PIPE_SERVE_SDK_PREFIX/share/pipelang-model/sdk-manifest.json" | cut -d' ' -f1)
+test "$actual" = "$PIPE_SERVE_SDK_MANIFEST_SHA256"
+runner="$PIPE_SERVE_SDK_PREFIX/bin/pipelang-contained"
+operation=${1:-test}
+case "$operation" in build|test) ;; *) exit 2 ;; esac
+if [ "${2:-}" != --inside ]; then
+    mkdir "$PIPE_SERVE_PROOF"
+    exec "$runner" job --output "$PIPE_SERVE_PROOF/job" --estate "$PIPE_SERVE_PROOF" --timeout 900 -- \
+        /usr/bin/env PATH=/usr/bin:/bin \
+        PIPE_SERVE_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX" \
+        PIPE_SERVE_SDK_MANIFEST_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256" \
+        PIPE_SERVE_PROOF="$PIPE_SERVE_PROOF" \
+        PIPE_SERVE_TLS_BACKEND="$PIPE_SERVE_TLS_BACKEND" PIPE_SERVE_SANITIZE="$sanitize" \
+        PIPE_SERVE_OPENSSL_INCLUDE="${PIPE_SERVE_OPENSSL_INCLUDE:-}" \
+        PIPE_SERVE_OPENSSL_ARCH_INCLUDE="${PIPE_SERVE_OPENSSL_ARCH_INCLUDE:-}" \
+        PIPE_SERVE_OPENSSL_SSL_LIBRARY="${PIPE_SERVE_OPENSSL_SSL_LIBRARY:-}" \
+        PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY="${PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY:-}" \
+        PIPE_SERVE_RUSTLS_HEADER="${PIPE_SERVE_RUSTLS_HEADER:-}" \
+        PIPE_SERVE_RUSTLS_HEADER_SHA256="${PIPE_SERVE_RUSTLS_HEADER_SHA256:-}" \
+        PIPE_SERVE_RUSTLS_LIBRARY="${PIPE_SERVE_RUSTLS_LIBRARY:-}" \
+        PIPE_SERVE_RUSTLS_LIBRARY_SHA256="${PIPE_SERVE_RUSTLS_LIBRARY_SHA256:-}" \
+        PIPE_SERVE_CRYPTO_HEADER="${PIPE_SERVE_CRYPTO_HEADER:-}" \
+        PIPE_SERVE_CRYPTO_HEADER_SHA256="${PIPE_SERVE_CRYPTO_HEADER_SHA256:-}" \
+        PIPE_SERVE_CRYPTO_LIBRARY="${PIPE_SERVE_CRYPTO_LIBRARY:-}" \
+        PIPE_SERVE_CRYPTO_LIBRARY_SHA256="${PIPE_SERVE_CRYPTO_LIBRARY_SHA256:-}" \
+        /bin/sh "$PWD/workflows/build/assets/scripts/run.sh" "$operation" --inside
+fi
+: "${CONTAINED_JOB_SLICE:?A verified aggregate containment job is required}"
+mkdir "$PIPE_SERVE_PROOF/units"
+unit() {
+    name=$1
+    shift
+    prefix="$PIPE_SERVE_PROOF/units/$name"
+    if "$runner" unit --output "$prefix" --estate "$PIPE_SERVE_PROOF" --timeout 600 -- "$@" > "$prefix.launcher.log" 2>&1; then
+        echo "$name: passed"
+        return
+    fi
+    if [ -f "$prefix.output" ]; then
+        tail -c 6000 "$prefix.output" >&2
+    fi
+    tail -c 3000 "$prefix.launcher.log" >&2
+    exit 1
+}
+unit configure /usr/bin/cmake -S "$PWD" -B "$PIPE_SERVE_PROOF/build" \
+    -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0" \
+    -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" \
+    -DCMAKE_INSTALL_PREFIX="$PIPE_SERVE_PROOF/install" \
+    -DPIPE_SERVE_TLS_BACKEND="$PIPE_SERVE_TLS_BACKEND" -DPIPE_SERVE_SANITIZE="$sanitize" \
+    -DPIPE_SERVE_OPENSSL_INCLUDE="${PIPE_SERVE_OPENSSL_INCLUDE:-}" \
+    -DPIPE_SERVE_OPENSSL_ARCH_INCLUDE="${PIPE_SERVE_OPENSSL_ARCH_INCLUDE:-}" \
+    -DPIPE_SERVE_OPENSSL_SSL_LIBRARY="${PIPE_SERVE_OPENSSL_SSL_LIBRARY:-}" \
+    -DPIPE_SERVE_OPENSSL_CRYPTO_LIBRARY="${PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY:-}" \
+    -DPIPE_SERVE_RUSTLS_HEADER="${PIPE_SERVE_RUSTLS_HEADER:-}" \
+    -DPIPE_SERVE_RUSTLS_HEADER_SHA256="${PIPE_SERVE_RUSTLS_HEADER_SHA256:-}" \
+    -DPIPE_SERVE_RUSTLS_LIBRARY="${PIPE_SERVE_RUSTLS_LIBRARY:-}" \
+    -DPIPE_SERVE_RUSTLS_LIBRARY_SHA256="${PIPE_SERVE_RUSTLS_LIBRARY_SHA256:-}" \
+    -DPIPE_SERVE_CRYPTO_HEADER="${PIPE_SERVE_CRYPTO_HEADER:-}" \
+    -DPIPE_SERVE_CRYPTO_HEADER_SHA256="${PIPE_SERVE_CRYPTO_HEADER_SHA256:-}" \
+    -DPIPE_SERVE_CRYPTO_LIBRARY="${PIPE_SERVE_CRYPTO_LIBRARY:-}" \
+    -DPIPE_SERVE_CRYPTO_LIBRARY_SHA256="${PIPE_SERVE_CRYPTO_LIBRARY_SHA256:-}"
+unit build /usr/bin/cmake --build "$PIPE_SERVE_PROOF/build" --parallel 1
+if [ "$operation" = test ]; then
+    unit protocol /usr/bin/ctest --test-dir "$PIPE_SERVE_PROOF/build" --output-on-failure
+    unit tls /bin/sh "$PWD/workflows/test/assets/scripts/tls.sh" "$PIPE_SERVE_PROOF/build/pipeserve-tls-fixture" "$PIPE_SERVE_PROOF/tls"
+fi
+unit install /usr/bin/cmake --install "$PIPE_SERVE_PROOF/build"
+printf 'Installed %s native contract2 source candidate: %s\n' "$PIPE_SERVE_TLS_BACKEND" "$PIPE_SERVE_PROOF/install"
