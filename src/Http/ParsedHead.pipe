@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Record ParsedHead {
+    public HttpRequest request;
+    public int contentLength = 0;
+}

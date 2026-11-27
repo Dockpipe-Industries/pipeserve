@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Class HttpSyntax {
+    public pure string LowerAscii(string text) {
+        string upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        string lower = "abcdefghijklmnopqrstuvwxyz";
+        string result = "";
+        int index = 0;
+        while (index < string.Utf8Length(text)) {
+            string character = string.Utf8Slice(text, index, 1);
+            int position = string.Utf8IndexOf(upper, character, 0);
+            if (position >= 0)
+                character = string.Utf8Slice(lower, position, 1);
+            result = result + character;
+            index = index + 1;
+        }
+        return result;
+    }
+
+    public pure string TrimAscii(string text) {
+        int start = 0;
+        int end = string.Utf8Length(text);
+        while (start < end) {
+            string first = string.Utf8Slice(text, start, 1);
+            if (first != " " && first != "\t")
+                break;
+            start = start + 1;
+        }
+        while (end > start) {
+            string last = string.Utf8Slice(text, end - 1, 1);
+            if (last != " " && last != "\t")
+                break;
+            end = end - 1;
+        }
+        return string.Utf8Slice(text, start, end - start);
+    }
+
+    public pure bool SafeAscii(string text, bool allowTab) {
+        string allowed = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+        int index = 0;
+        while (index < string.Utf8Length(text)) {
+            string character = string.Utf8Slice(text, index, 1);
+            if (!(allowTab && character == "\t") && string.Utf8IndexOf(allowed, character, 0) < 0)
+                return false;
+            index = index + 1;
+        }
+        return true;
+    }
+
+}

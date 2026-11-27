@@ -1,0 +1,8 @@
+@PACKAGE_INIT@
+set(PipeServe_TLS_BACKEND "@PIPE_SERVE_TLS_BACKEND@")
+set(PipeServe_NATIVE_CONTRACT_VERSION 2)
+include(CMakeFindDependencyMacro)
+find_dependency(PipeLangModel 0.1.0 EXACT CONFIG)
+find_dependency(Threads)
+include("${CMAKE_CURRENT_LIST_DIR}/PipeServeTargets.cmake")
+check_required_components(PipeServe)

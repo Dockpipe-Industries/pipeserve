@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Class HttpRequestParser {
+    private HttpSyntax syntax;
+    private HttpAuthorityValidator authorities;
+    private OriginTargetValidator targets;
+
+    public HttpRequestParser() {
+        syntax = new HttpSyntax();
+        authorities = new HttpAuthorityValidator();
+        targets = new OriginTargetValidator();
+    }
+
+    public pure Result<ParsedHead,string> ParseBytes(ByteBuffer head, string peerFingerprint) {
+        if (head.Length > HttpLimits.MaximumHeaderBytes)
+            return Result<ParsedHead,string>.Failure("headers exceed 1024 bytes");
+        int cursor = 0;
+        while (cursor < head.Length) {
+            if (head.At(cursor) > 127u)
+                return Result<ParsedHead,string>.Failure("headers must be ASCII");
+            cursor = cursor + 1;
+        }
+        return ParseHead(head.DecodeUtf8(), peerFingerprint);
+    }
+
+    public pure Result<ParsedHead,string> ParseHead(string head, string peerFingerprint) {
+        try {
+            int size = string.Utf8Length(head);
+            if (size > HttpLimits.MaximumHeaderBytes)
+                return Result<ParsedHead,string>.Failure("headers exceed 1024 bytes");
+            int firstEnd = string.Utf8IndexOf(head, "\r\n", 0);
+            if (firstEnd < 0)
+                return Result<ParsedHead,string>.Failure("missing request line");
+            string first = string.Utf8Slice(head, 0, firstEnd);
+            if (!syntax.SafeAscii(first, false))
+                return Result<ParsedHead,string>.Failure("invalid request line");
+            int firstSpace = string.Utf8IndexOf(first, " ", 0);
+            int secondSpace = string.Utf8IndexOf(first, " ", firstSpace + 1);
+            if (firstSpace <= 0 || secondSpace <= firstSpace + 1)
+                return Result<ParsedHead,string>.Failure("invalid request line");
+            string method = string.Utf8Slice(first, 0, firstSpace);
+            string path = string.Utf8Slice(first, firstSpace + 1, secondSpace - firstSpace - 1);
+            string version = string.Utf8Slice(first, secondSpace + 1, string.Utf8Length(first) - secondSpace - 1);
+            if (version != "HTTP/1.1" || !targets.IsValid(path))
+                return Result<ParsedHead,string>.Failure("HTTP/1.1 origin-form required");
+            if (string.Utf8Length(method) > HttpLimits.MaximumMethodBytes || string.Utf8Length(path) > HttpLimits.MaximumTargetBytes)
+                return Result<ParsedHead,string>.Failure("request target exceeds candidate bounds");
+            string tokens = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+            int methodIndex = 0;
+            while (methodIndex < string.Utf8Length(method)) {
+                if (string.Utf8IndexOf(tokens, string.Utf8Slice(method, methodIndex, 1), 0) < 0)
+                    return Result<ParsedHead,string>.Failure("invalid method");
+                methodIndex = methodIndex + 1;
+            }
+            Dictionary<string,string> headers = Dictionary<string,string>.Empty();
+            int cursor = firstEnd + 2;
+            int count = 0;
+            while (cursor < size) {
+                int end = string.Utf8IndexOf(head, "\r\n", cursor);
+                if (end < 0 || end == cursor)
+                    return Result<ParsedHead,string>.Failure("invalid header framing");
+                string line = string.Utf8Slice(head, cursor, end - cursor);
+                if (!syntax.SafeAscii(line, true))
+                    return Result<ParsedHead,string>.Failure("headers must be ASCII");
+                int colon = string.Utf8IndexOf(line, ":", 0);
+                if (colon <= 0)
+                    return Result<ParsedHead,string>.Failure("invalid header");
+                if (colon > HttpLimits.MaximumHeaderNameBytes)
+                    return Result<ParsedHead,string>.Failure("header name exceeds 128 bytes");
+                string name = syntax.LowerAscii(string.Utf8Slice(line, 0, colon));
+                int nameIndex = 0;
+                while (nameIndex < string.Utf8Length(name)) {
+                    if (string.Utf8IndexOf(tokens, string.Utf8Slice(name, nameIndex, 1), 0) < 0)
+                        return Result<ParsedHead,string>.Failure("invalid header name");
+                    nameIndex = nameIndex + 1;
+                }
+                if (headers.ContainsKey(name))
+                    return Result<ParsedHead,string>.Failure("duplicate header");
+                string value = syntax.TrimAscii(string.Utf8Slice(line, colon + 1, string.Utf8Length(line) - colon - 1));
+                headers.Add(name, value);
+                cursor = end + 2;
+                count = count + 1;
+                if (count > HttpLimits.MaximumHeaderCount)
+                    return Result<ParsedHead,string>.Failure("too many headers");
+            }
+            if (!headers.ContainsKey("host") || !authorities.IsValid(headers.At("host")))
+                return Result<ParsedHead,string>.Failure("Host is required");
+            if (headers.ContainsKey("transfer-encoding") || headers.ContainsKey("expect"))
+                return Result<ParsedHead,string>.Failure("transfer encoding and Expect are unsupported");
+            int contentLength = 0;
+            if (headers.ContainsKey("content-length")) {
+                string length = headers.At("content-length");
+                if (length == "" || string.Utf8Length(length) > 5)
+                    return Result<ParsedHead,string>.Failure("invalid content length");
+                int digitIndex = 0;
+                while (digitIndex < string.Utf8Length(length)) {
+                    int digit = string.Utf8IndexOf("0123456789", string.Utf8Slice(length, digitIndex, 1), 0);
+                    if (digit < 0)
+                        return Result<ParsedHead,string>.Failure("invalid content length");
+                    contentLength = contentLength * 10 + digit;
+                    digitIndex = digitIndex + 1;
+                }
+                if (contentLength > HttpLimits.MaximumBodyBytes)
+                    return Result<ParsedHead,string>.Failure("body exceeds 16384 bytes");
+            }
+            return Result<ParsedHead,string>.Success(ParsedHead(HttpRequest(method, path, ByteBuffer.Empty(), peerFingerprint, headers), contentLength));
+        } catch (Error error) {
+            return Result<ParsedHead,string>.Failure("invalid HTTP header bytes");
+        }
+    }
+
+}

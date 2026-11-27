@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Hosting;
+import PipeServe.Http;
+import PipeServe.Tls;
+
+public model Class Server {
+    private ITlsTransport transport;
+    private IHttpApplication application;
+    private HttpRequestParser parser;
+    private HttpResponseSerializer serializer;
+    private ClientIdentityPolicy identities;
+    public int completedRequests = 0;
+
+    public Server(ITlsTransport tls, IHttpApplication app, List<string> allowedFingerprints) {
+        transport = tls;
+        application = app;
+        parser = new HttpRequestParser();
+        serializer = new HttpResponseSerializer();
+        identities = new ClientIdentityPolicy(allowedFingerprints);
+    }
+
+    public pure Result<ParsedHead,string> ParseHead(string head, string peerFingerprint)
+        => parser.ParseHead(head, peerFingerprint);
+
+    public pure Result<ByteBuffer,string> Serialize(HttpResponse response)
+        => serializer.Serialize(response);
+
+    public pure Result<ByteBuffer,string> SerializeForMethod(HttpResponse response, string method)
+        => serializer.SerializeForMethod(response, method);
+
+    private pure HttpResponse EmptyResponse(int status)
+        => new HttpResponse { status = status, contentType = "text/plain", body = ByteBuffer.Empty() };
+
+    private async Task<Result<int,string>> Respond(int connection, HttpResponse response, string method, CancellationToken cancellation) {
+        Result<ByteBuffer,string> serialized = serializer.SerializeForMethod(response, method);
+        if (!serialized.IsSuccess)
+            serialized = serializer.SerializeForMethod(EmptyResponse(500), method);
+        Result<int,string> written = await transport.Write(connection, serialized.Value, cancellation);
+        if (written.IsCancelled)
+            return Result<int,string>.Cancelled("response cancelled");
+        if (!written.IsSuccess)
+            return Result<int,string>.Failure("response transport failed");
+        if (written.Value != serialized.Value.Length)
+            return Result<int,string>.Failure("incomplete response write");
+        completedRequests = completedRequests + 1;
+        return Result<int,string>.Success(response.status);
+    }
+
+    public async Task<Result<int,string>> ProcessNext(CancellationToken cancellation) {
+        Result<AcceptedConnection,string> accepted = await transport.Accept(cancellation);
+        if (accepted.IsCancelled)
+            return Result<int,string>.Cancelled("accept cancelled");
+        if (!accepted.IsSuccess)
+            return Result<int,string>.Failure("TLS accept failed");
+        int connection = accepted.Value.id;
+        try {
+            if (!identities.Authorized(accepted.Value.peerFingerprint)) {
+                Result<int,string> denied = await Respond(connection, EmptyResponse(403), "GET", cancellation);
+                return denied;
+            }
+            int maximumAggregate = HttpLimits.MaximumHeaderBytes + 4 + HttpLimits.MaximumBodyBytes;
+            ByteBuffer bytes = ByteBuffer.Empty();
+            ByteBuffer terminator = ByteBuffer.FromUtf8("\r\n\r\n");
+            int headerEnd = -1;
+            while (headerEnd < 0) {
+                int readLimit = HttpLimits.MaximumReadChunkBytes;
+                if (readLimit > maximumAggregate - bytes.Length)
+                    readLimit = maximumAggregate - bytes.Length;
+                Result<ByteBuffer,string> chunk = await transport.Read(connection, readLimit, cancellation);
+                if (chunk.IsCancelled)
+                    return Result<int,string>.Cancelled("read cancelled");
+                if (!chunk.IsSuccess || chunk.Value.Length == 0)
+                    return Result<int,string>.Failure("incomplete request");
+                if (chunk.Value.Length > readLimit || chunk.Value.Length > maximumAggregate - bytes.Length)
+                    return Result<int,string>.Failure("transport exceeded aggregate read bound");
+                bytes.Append(chunk.Value);
+                headerEnd = bytes.IndexOf(terminator, 0);
+                if ((headerEnd < 0 && bytes.Length > HttpLimits.MaximumHeaderBytes)
+                    || headerEnd + 2 > HttpLimits.MaximumHeaderBytes) {
+                    Result<int,string> oversized = await Respond(connection, EmptyResponse(431), "GET", cancellation);
+                    return oversized;
+                }
+            }
+            Result<ParsedHead,string> parsed = parser.ParseBytes(bytes.Slice(0, headerEnd + 2), accepted.Value.peerFingerprint);
+            if (!parsed.IsSuccess) {
+                Result<int,string> malformed = await Respond(connection, EmptyResponse(400), "GET", cancellation);
+                return malformed;
+            }
+            int expected = headerEnd + 4 + parsed.Value.contentLength;
+            while (bytes.Length < expected) {
+                int readLimit = expected - bytes.Length;
+                if (readLimit > HttpLimits.MaximumReadChunkBytes)
+                    readLimit = HttpLimits.MaximumReadChunkBytes;
+                Result<ByteBuffer,string> chunk = await transport.Read(connection, readLimit, cancellation);
+                if (chunk.IsCancelled)
+                    return Result<int,string>.Cancelled("read cancelled");
+                if (!chunk.IsSuccess || chunk.Value.Length == 0)
+                    return Result<int,string>.Failure("incomplete body");
+                if (chunk.Value.Length > readLimit || chunk.Value.Length > maximumAggregate - bytes.Length)
+                    return Result<int,string>.Failure("transport exceeded aggregate read bound");
+                bytes.Append(chunk.Value);
+            }
+            if (bytes.Length != expected) {
+                Result<int,string> extraBytes = await Respond(connection, EmptyResponse(400), parsed.Value.request.method, cancellation);
+                return extraBytes;
+            }
+            HttpRequest request = parsed.Value.request;
+            request.body = bytes.Slice(headerEnd + 4, parsed.Value.contentLength);
+            Result<HttpResponse,string> handled = application.Handle(request);
+            if (!handled.IsSuccess) {
+                Result<int,string> failed = await Respond(connection, EmptyResponse(500), request.method, cancellation);
+                return failed;
+            }
+            Result<int,string> response = await Respond(connection, handled.Value, request.method, cancellation);
+            return response;
+        } finally {
+            Result<void,string> closed = transport.Close(connection);
+            if (!closed.IsSuccess)
+                throw Error("connection cleanup failed");
+        }
+    }
+}

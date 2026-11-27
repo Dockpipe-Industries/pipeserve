@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Class HttpLimits {
+    public const int MaximumHeaderBytes = 1024;
+    public const int MaximumHeaderCount = 64;
+    public const int MaximumMethodBytes = 32;
+    public const int MaximumTargetBytes = 256;
+    public const int MaximumHeaderNameBytes = 128;
+    public const int MaximumBodyBytes = 16384;
+    public const int MaximumResponseBytes = 65536;
+    public const int MaximumResponseHeaderBytes = 4096;
+    public const int MaximumReadChunkBytes = 4096;
+}

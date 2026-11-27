@@ -1,0 +1,8 @@
+name: pipeserve-test
+description: Qualify authored HTTP parsing and disposable mutual-TLS requests.
+docker_preflight: false
+steps:
+  - id: test
+    kind: host
+    cwd: repo
+    cmd: sh workflows/build/assets/scripts/run.sh test

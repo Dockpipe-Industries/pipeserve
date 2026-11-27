@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Class OriginTargetValidator {
+    public pure bool IsValid(string target) {
+        if (!string.StartsWith(target, "/"))
+            return false;
+        string allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@/";
+        string hex = "0123456789abcdefABCDEF";
+        int cursor = 0;
+        int size = string.Utf8Length(target);
+        while (cursor < size) {
+            string character = string.Utf8Slice(target, cursor, 1);
+            if (character == "%") {
+                if (cursor + 2 >= size
+                    || string.Utf8IndexOf(hex, string.Utf8Slice(target, cursor + 1, 1), 0) < 0
+                    || string.Utf8IndexOf(hex, string.Utf8Slice(target, cursor + 2, 1), 0) < 0)
+                    return false;
+                cursor = cursor + 3;
+            } else if (character == "?") {
+                cursor = cursor + 1;
+            } else {
+                if (string.Utf8IndexOf(allowed, character, 0) < 0)
+                    return false;
+                cursor = cursor + 1;
+            }
+        }
+        return true;
+    }
+}

@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Tls;
+
+public Record AcceptedConnection {
+    public int id = 0;
+    public string peerFingerprint = "";
+}

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Tls;
+
+public Interface ITlsTransport {
+    Task<Result<AcceptedConnection,string>> Accept(CancellationToken cancellation);
+    Task<Result<ByteBuffer,string>> Read(int connection, int maxReadBytes, CancellationToken cancellation);
+    Task<Result<int,string>> Write(int connection, ByteBuffer bytes, CancellationToken cancellation);
+    Result<void,string> Close(int connection);
+}

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Tls;
+
+public Class ClientIdentityPolicy {
+    private List<string> fingerprints;
+
+    public ClientIdentityPolicy(List<string> allowedFingerprints) {
+        if (allowedFingerprints.Count > 16)
+            throw Error("at most 16 client identities are admitted");
+        foreach (string fingerprint in allowedFingerprints) {
+            if (string.Utf8Length(fingerprint) != 64)
+                throw Error("client identities require lowercase SHA256 fingerprints");
+            int digitIndex = 0;
+            while (digitIndex < 64) {
+                if (string.Utf8IndexOf("0123456789abcdef", string.Utf8Slice(fingerprint, digitIndex, 1), 0) < 0)
+                    throw Error("client identities require lowercase SHA256 fingerprints");
+                digitIndex = digitIndex + 1;
+            }
+        }
+        fingerprints = allowedFingerprints;
+    }
+
+    public pure bool Authorized(string fingerprint) {
+        foreach (string allowed in fingerprints) {
+            if (allowed == fingerprint)
+                return true;
+        }
+        return false;
+    }
+
+}

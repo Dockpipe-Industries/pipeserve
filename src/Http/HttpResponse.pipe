@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Record HttpResponse {
+    public int status = 200;
+    public string contentType = "application/octet-stream";
+    public ByteBuffer body = ByteBuffer.Empty();
+    public Dictionary<string,string> headers = Dictionary<string,string>.Empty();
+}

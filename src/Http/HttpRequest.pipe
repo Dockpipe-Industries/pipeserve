@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Record HttpRequest {
+    public string method = "";
+    public string path = "";
+    public ByteBuffer body = ByteBuffer.Empty();
+    public string peerFingerprint = "";
+    public Dictionary<string,string> headers = Dictionary<string,string>.Empty();
+}

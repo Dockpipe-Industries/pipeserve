@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Class HttpAuthorityValidator {
+    private pure bool IsHex(string character)
+        => string.Utf8IndexOf("0123456789abcdefABCDEF", character, 0) >= 0;
+
+    private pure bool IsIpv4(string address) {
+        int cursor = 0;
+        int groups = 0;
+        int size = string.Utf8Length(address);
+        while (cursor < size) {
+            int end = string.Utf8IndexOf(address, ".", cursor);
+            if (end < 0)
+                end = size;
+            int digits = end - cursor;
+            if (digits < 1 || digits > 3)
+                return false;
+            if (digits > 1 && string.Utf8Slice(address, cursor, 1) == "0")
+                return false;
+            int value = 0;
+            while (cursor < end) {
+                int digit = string.Utf8IndexOf("0123456789", string.Utf8Slice(address, cursor, 1), 0);
+                if (digit < 0)
+                    return false;
+                value = value * 10 + digit;
+                cursor = cursor + 1;
+            }
+            if (value > 255)
+                return false;
+            groups = groups + 1;
+            if (end == size)
+                break;
+            cursor = end + 1;
+            if (cursor == size)
+                return false;
+        }
+        return groups == 4;
+    }
+
+    private pure bool IsIpv6(string address) {
+        int size = string.Utf8Length(address);
+        int compression = string.Utf8IndexOf(address, "::", 0);
+        if (compression >= 0 && string.Utf8IndexOf(address, "::", compression + 2) >= 0)
+            return false;
+        int cursor = 0;
+        int groups = 0;
+        while (cursor < size) {
+            if (cursor == compression) {
+                cursor = cursor + 2;
+                if (cursor == size)
+                    break;
+            }
+            int end = string.Utf8IndexOf(address, ":", cursor);
+            if (end < 0)
+                end = size;
+            int digits = end - cursor;
+            if (digits == 0)
+                return false;
+            string group = string.Utf8Slice(address, cursor, digits);
+            if (string.Utf8IndexOf(group, ".", 0) >= 0) {
+                if (end != size || !IsIpv4(group))
+                    return false;
+                groups = groups + 2;
+            } else {
+                if (digits > 4)
+                    return false;
+                int index = 0;
+                while (index < digits) {
+                    if (!IsHex(string.Utf8Slice(group, index, 1)))
+                        return false;
+                    index = index + 1;
+                }
+                groups = groups + 1;
+            }
+            if (groups > 8)
+                return false;
+            if (end == size)
+                break;
+            cursor = end;
+            if (cursor != compression) {
+                cursor = cursor + 1;
+                if (cursor == size)
+                    return false;
+            }
+        }
+        if (compression >= 0)
+            return groups < 8;
+        return groups == 8;
+    }
+
+    private pure bool IsIpLiteral(string address) {
+        int size = string.Utf8Length(address);
+        if (size == 0)
+            return false;
+        string first = string.Utf8Slice(address, 0, 1);
+        if (first != "v" && first != "V")
+            return IsIpv6(address);
+        int dot = string.Utf8IndexOf(address, ".", 1);
+        if (dot < 2 || dot == size - 1)
+            return false;
+        int cursor = 1;
+        while (cursor < dot) {
+            if (!IsHex(string.Utf8Slice(address, cursor, 1)))
+                return false;
+            cursor = cursor + 1;
+        }
+        cursor = dot + 1;
+        string allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:";
+        while (cursor < size) {
+            if (string.Utf8IndexOf(allowed, string.Utf8Slice(address, cursor, 1), 0) < 0)
+                return false;
+            cursor = cursor + 1;
+        }
+        return true;
+    }
+
+    private pure bool IsRegisteredName(string host) {
+        int size = string.Utf8Length(host);
+        if (size == 0)
+            return false;
+        string allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=";
+        int cursor = 0;
+        while (cursor < size) {
+            string character = string.Utf8Slice(host, cursor, 1);
+            if (character == "%") {
+                if (cursor + 2 >= size || !IsHex(string.Utf8Slice(host, cursor + 1, 1))
+                    || !IsHex(string.Utf8Slice(host, cursor + 2, 1)))
+                    return false;
+                cursor = cursor + 3;
+            } else {
+                if (string.Utf8IndexOf(allowed, character, 0) < 0)
+                    return false;
+                cursor = cursor + 1;
+            }
+        }
+        return true;
+    }
+
+    public pure bool IsValid(string authority) {
+        int size = string.Utf8Length(authority);
+        if (size == 0)
+            return false;
+        int portStart = size;
+        if (string.StartsWith(authority, "[")) {
+            int end = string.Utf8IndexOf(authority, "]", 1);
+            if (end < 0 || !IsIpLiteral(string.Utf8Slice(authority, 1, end - 1)))
+                return false;
+            portStart = end + 1;
+            if (portStart < size) {
+                if (string.Utf8Slice(authority, portStart, 1) != ":")
+                    return false;
+                portStart = portStart + 1;
+            }
+        } else {
+            int colon = string.Utf8IndexOf(authority, ":", 0);
+            int hostEnd = size;
+            if (colon >= 0) {
+                hostEnd = colon;
+                portStart = colon + 1;
+            }
+            if (!IsRegisteredName(string.Utf8Slice(authority, 0, hostEnd)))
+                return false;
+        }
+        while (portStart < size) {
+            if (string.Utf8IndexOf("0123456789", string.Utf8Slice(authority, portStart, 1), 0) < 0)
+                return false;
+            portStart = portStart + 1;
+        }
+        return true;
+    }
+}

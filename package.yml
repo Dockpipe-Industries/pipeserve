@@ -1,0 +1,16 @@
+schema: 1
+kind: package
+name: pipeserve
+version: 0.1.0
+title: PipeServe HTTPS Module
+license: Apache-2.0
+author: Dockpipe
+repository: https://github.com/Dockpipe-Industries/pipeserve
+description: PipeLang-owned bounded HTTP request framing and verified mTLS identity policy over generic OpenSSL transport primitives.
+platforms: [deb]
+tags: [http, tls, pipelang]
+dependencies:
+  host:
+    - id: cmake
+      command: cmake
+      description: CMake 3.21.1 or newer and a C++20 compiler.

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+public Class HttpResponseSerializer {
+    private HttpSyntax syntax;
+
+    public HttpResponseSerializer() {
+        syntax = new HttpSyntax();
+    }
+
+    private pure bool ValidHeaderName(string name) {
+        int size = string.Utf8Length(name);
+        if (size == 0 || size > HttpLimits.MaximumHeaderNameBytes)
+            return false;
+        string tokens = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        int cursor = 0;
+        while (cursor < size) {
+            if (string.Utf8IndexOf(tokens, string.Utf8Slice(name, cursor, 1), 0) < 0)
+                return false;
+            cursor = cursor + 1;
+        }
+        return true;
+    }
+
+    public pure Result<ByteBuffer,string> Serialize(HttpResponse response)
+        => SerializeForMethod(response, "GET");
+
+    public pure Result<ByteBuffer,string> SerializeForMethod(HttpResponse response, string method) {
+        try {
+            if (response.status < 200 || response.status > 599 || response.body.Length > HttpLimits.MaximumResponseBytes)
+                return Result<ByteBuffer,string>.Failure("invalid application response");
+            if (string.Utf8Length(response.contentType) > 256 || response.contentType == ""
+                || !syntax.SafeAscii(response.contentType, false))
+                return Result<ByteBuffer,string>.Failure("invalid content type");
+            if (response.headers.Count > HttpLimits.MaximumHeaderCount)
+                return Result<ByteBuffer,string>.Failure("too many response headers");
+            string reason = "Response";
+            if (response.status == 200)
+                reason = "OK";
+            else if (response.status == 202)
+                reason = "Accepted";
+            else if (response.status == 204)
+                reason = "No Content";
+            else if (response.status == 205)
+                reason = "Reset Content";
+            else if (response.status == 304)
+                reason = "Not Modified";
+            else if (response.status == 400)
+                reason = "Bad Request";
+            else if (response.status == 403)
+                reason = "Forbidden";
+            else if (response.status == 404)
+                reason = "Not Found";
+            else if (response.status == 405)
+                reason = "Method Not Allowed";
+            else if (response.status == 431)
+                reason = "Request Header Fields Too Large";
+            else if (response.status == 500)
+                reason = "Internal Server Error";
+            bool noContent = response.status == 204 || response.status == 304;
+            bool resetContent = response.status == 205;
+            string wire = "HTTP/1.1 " + string.FromInt(response.status) + " " + reason + "\r\n";
+            wire = wire + "Content-Type: " + response.contentType + "\r\n";
+            if (!noContent) {
+                int length = response.body.Length;
+                if (resetContent)
+                    length = 0;
+                wire = wire + "Content-Length: " + string.FromInt(length) + "\r\n";
+            }
+            HashSet<string> names = HashSet<string>.Empty();
+            foreach (KeyValuePair<string,string> header in response.headers) {
+                if (!ValidHeaderName(header.Key) || string.Utf8Length(header.Value) > 1024
+                    || !syntax.SafeAscii(header.Value, true))
+                    return Result<ByteBuffer,string>.Failure("invalid response header");
+                string name = syntax.LowerAscii(header.Key);
+                if (names.Contains(name) || name == "content-length" || name == "transfer-encoding"
+                    || name == "connection" || name == "content-type")
+                    return Result<ByteBuffer,string>.Failure("duplicate or reserved response header");
+                bool added = names.Add(name);
+                wire = wire + header.Key + ": " + header.Value + "\r\n";
+                if (string.Utf8Length(wire) > HttpLimits.MaximumResponseHeaderBytes - 128)
+                    return Result<ByteBuffer,string>.Failure("response headers exceed candidate bound");
+            }
+            if (!names.Contains("cache-control"))
+                wire = wire + "Cache-Control: no-store\r\n";
+            if (!names.Contains("x-content-type-options"))
+                wire = wire + "X-Content-Type-Options: nosniff\r\n";
+            wire = wire + "Connection: close\r\n\r\n";
+            ByteBuffer encoded = ByteBuffer.FromUtf8(wire);
+            if (!noContent && !resetContent && method != "HEAD")
+                encoded.Append(response.body);
+            return Result<ByteBuffer,string>.Success(encoded);
+        } catch (Error error) {
+            return Result<ByteBuffer,string>.Failure("invalid response header bytes");
+        }
+    }
+}
