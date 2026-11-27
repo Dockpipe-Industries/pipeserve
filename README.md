@@ -1,8 +1,8 @@
 # PipeServe — binary-safe HTTPS module candidate
 
-PipeServe is a PipeLang HTTP module in a separate source candidate for
-`https://github.com/Dockpipe-Industries/pipeserve`. It is not published or production
-certified. The compiler/runtime owns general binary values and source semantics;
+PipeServe is a PipeLang HTTP module. The development branch contains the source
+candidate ahead of release and production qualification. The compiler/runtime
+owns general binary values and source semantics;
 this module owns HTTP. There is no Qt, UI, WASM, Python, Go or knowledge-domain
 implementation dependency in the service.
 
@@ -120,6 +120,8 @@ are claimed. One request is processed per connection, which is then closed. Thes
 limits are not complete HTTP1.1 conformance. Documents/content never approve actions.
 
 ## Qualification and updates
+
+GitHub Actions builds the pinned PipeLang source revision on Ubuntu 24.04 x86-64 and runs the contained build, protocol tests, disposable mTLS tests and install for both OpenSSL and Rustls. CI records hashes from its SDK build. Local qualification defaults to the original `sdk.sha256` input lock.
 
 Use declared `workflows/build/config.yml` and `workflows/test/config.yml`, with exact
 SDK/provider inputs and a fresh absolute `PIPE_SERVE_PROOF`. Native work runs through

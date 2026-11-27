@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
+source_root=$(CDPATH='' cd -- "$(dirname -- "$0")/../../../.." && pwd)
 cd "$source_root"
 : "${PIPE_SERVE_SDK_PREFIX:?Select an exact installed PipeLang SDK}"
 : "${PIPE_SERVE_SDK_MANIFEST_SHA256:?Pin the installed SDK manifest SHA256}"
@@ -34,7 +34,12 @@ esac
 case "$PIPE_SERVE_PROOF/" in
     "$PWD/"*) echo 'Proof must be outside source' >&2; exit 1 ;;
 esac
-(cd "$PIPE_SERVE_SDK_PREFIX" && sha256sum -c "$source_root/sdk.sha256")
+sdk_hash_file=${PIPE_SERVE_SDK_HASH_FILE:-"$source_root/sdk.sha256"}
+case "$sdk_hash_file" in
+    /*) ;;
+    *) echo 'SDK hash file must be absolute' >&2; exit 1 ;;
+esac
+(cd "$PIPE_SERVE_SDK_PREFIX" && sha256sum -c "$sdk_hash_file")
 actual=$(sha256sum "$PIPE_SERVE_SDK_PREFIX/share/pipelang-model/sdk-manifest.json" | cut -d' ' -f1)
 test "$actual" = "$PIPE_SERVE_SDK_MANIFEST_SHA256"
 runner="$PIPE_SERVE_SDK_PREFIX/bin/pipelang-contained"
@@ -44,6 +49,7 @@ if [ "${2:-}" != --inside ]; then
     mkdir "$PIPE_SERVE_PROOF"
     exec "$runner" job --output "$PIPE_SERVE_PROOF/job" --estate "$PIPE_SERVE_PROOF" --timeout 900 -- \
         /usr/bin/env PATH=/usr/bin:/bin \
+        PIPE_SERVE_SDK_HASH_FILE="$sdk_hash_file" \
         PIPE_SERVE_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX" \
         PIPE_SERVE_SDK_MANIFEST_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256" \
         PIPE_SERVE_PROOF="$PIPE_SERVE_PROOF" \

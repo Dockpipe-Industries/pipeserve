@@ -1,0 +1,8 @@
+name: pipeserve-build
+description: Build the separately consumable PipeLang HTTPS module through exact contained tools.
+docker_preflight: false
+steps:
+  - id: build
+    kind: host
+    cwd: repo
+    cmd: sh workflows/build/assets/scripts/run.sh build

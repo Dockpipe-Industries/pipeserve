@@ -1,0 +1,53 @@
+name: PipeServe native CI
+on:
+  push:
+    branches: [dev, staging, master]
+  pull_request:
+    branches: [dev, staging, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-linux:
+    name: Linux x86-64 (OpenSSL and Rustls)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/pipelang
+          ref: ac8b60dc1681ba874477ffd5a63e6d4bf58fabb8
+          path: .ci-pipelang
+          persist-credentials: false
+      - name: Prepare native containment and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends cmake g++ libssl-dev openssl strace unzip
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Build the pinned PipeLang SDK
+        working-directory: .ci-pipelang
+        run: |
+          export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
+          sh workflows/build/assets/scripts/build.sh
+          sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
+          sdk_hashes="$RUNNER_TEMP/pipelang-sdk.sha256"
+          (
+            cd "$sdk"
+            sha256sum share/pipelang-model/sdk-manifest.json bin/pipelang-modelc bin/pipelang-contained
+          ) > "$sdk_hashes"
+          {
+            echo "PIPE_SERVE_SDK_PREFIX=$sdk"
+            echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
+            echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
+          } >> "$GITHUB_ENV"
+      - name: Qualify OpenSSL
+        run: sh workflows/test/assets/scripts/ci.sh OpenSSL
+      - name: Qualify Rustls
+        if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
+        run: sh workflows/test/assets/scripts/ci.sh Rustls
