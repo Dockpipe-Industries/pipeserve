@@ -8,8 +8,6 @@
 #include <openssl/ssl.h>
 
 #include <algorithm>
-#include <arpa/inet.h>
-#include <charconv>
 #include <chrono>
 #include <exception>
 #include <memory>
@@ -24,9 +22,12 @@ using pipelang::model::ByteBuffer;
 using pipelang::model::CancellationToken;
 using SendResult = pipelang::model::Result<ClientResponse>;
 
-constexpr std::size_t MaxHeaderBytes = 32 * 1024;
-constexpr std::size_t MaxHeaders = 128;
-constexpr std::size_t MaxPemBytes = 256 * 1024;
+using pipeserve_http_client::source::PipeServe::Client::ClientOrigin;
+using pipeserve_http_client::source::PipeServe::Client::ClientOriginPolicy;
+using pipeserve_http_client::source::PipeServe::Client::ClientRequestPolicy;
+namespace OriginLimits = pipeserve_http_client::constants::PipeServe::Client::ClientOriginPolicy;
+namespace RequestLimits = pipeserve_http_client::constants::PipeServe::Client::ClientRequestPolicy;
+static_assert(RequestLimits::MaximumBodyBytes == pipelang::model::maximumByteBufferBytes);
 constexpr auto CancellationInterval = 20ms;
 constexpr auto HybridGroup = "X25519MLKEM768";
 
@@ -45,29 +46,8 @@ std::string lowercase(std::string_view value) {
     return result;
 }
 
-bool validOrigin(std::string_view origin, bool tls) {
-    const auto prefix = tls ? std::string_view{"https://"} : "http://";
-    if (!origin.starts_with(prefix))
-        return false;
-    const auto authority = origin.substr(prefix.size());
-    const auto delimiter = authority.find(':');
-    if (delimiter == authority.npos || delimiter > 15)
-        return false;
-    const std::string host(authority.substr(0, delimiter));
-    in_addr address{};
-    if (!host.starts_with("127.") || inet_pton(AF_INET, host.c_str(), &address) != 1 ||
-        host.find('\0') != host.npos)
-        return false;
-    const auto portText = authority.substr(delimiter + 1);
-    if (portText.empty() || portText.size() > 5 || portText.front() == '0')
-        return false;
-    unsigned port = 0;
-    const auto parsed = std::from_chars(portText.data(), portText.data() + portText.size(), port);
-    return parsed.ec == std::errc{} && parsed.ptr == portText.data() + portText.size() && port <= 65535;
-}
-
 bool validTarget(std::string_view target) {
-    if (target.empty() || target.size() > 8192 || target.front() != '/')
+    if (target.empty() || target.size() > RequestLimits::MaximumTargetBytes || target.front() != '/')
         return false;
     return std::ranges::all_of(target, [](unsigned char character) {
         return character >= '!' && character <= '~' && character != '#' && character != '\\';
@@ -80,44 +60,34 @@ bool validHeaderValue(const ByteBuffer& value, bool asciiOnly) {
     });
 }
 
-const char* validateRequest(const ClientRequest& request, bool tls) {
-    if (!validOrigin(request.origin, tls) || !validTarget(request.target) ||
-        request.method.size() > 32 || !isToken(request.method) || request.method == "CONNECT" ||
-        (request.method == "HEAD" && request.body.length() != 0) ||
-        request.timeoutMilliseconds < 1 || request.timeoutMilliseconds > 60000 ||
-        request.maxRequestBytes < 0 || request.maxResponseBytes < 0 ||
-        request.maxRequestBytes > static_cast<std::int64_t>(pipelang::model::maximumByteBufferBytes) ||
-        request.maxResponseBytes > static_cast<std::int64_t>(pipelang::model::maximumByteBufferBytes))
+std::string validateRequest(const ClientRequest& request, bool tls) {
+    if (!validTarget(request.target) || request.method.size() > RequestLimits::MaximumMethodBytes ||
+        !isToken(request.method))
         return "http.invalid_request";
-    if (request.body.length() > request.maxRequestBytes)
-        return "http.request_body_limit";
+
+    const ClientRequestPolicy policy;
+    auto bodyError = policy.ValidateBody(request.method, request.body.length(), request.maxRequestBytes,
+                                         request.maxResponseBytes, request.timeoutMilliseconds);
+    if (!bodyError.empty())
+        return bodyError;
 
     const auto& identity = request.tls;
-    const bool hasAuthority = identity.authorityPem.length() != 0;
-    const bool hasCertificate = identity.certificatePem.length() != 0;
-    const bool hasKey = identity.privateKeyPem.length() != 0;
-    if (hasAuthority != tls || hasCertificate != hasKey || (!tls && (hasCertificate || identity.requireHybridKeyExchange)) ||
-        identity.authorityPem.values().size() > MaxPemBytes ||
-        identity.certificatePem.values().size() > MaxPemBytes ||
-        identity.privateKeyPem.values().size() > MaxPemBytes)
+    if (!policy.AllowsIdentity(tls, identity.requireHybridKeyExchange, identity.authorityPem.length(),
+                               identity.certificatePem.length(), identity.privateKeyPem.length()))
         return "http.invalid_tls_configuration";
 
-    if (request.headers.count() > static_cast<std::int64_t>(MaxHeaders))
+    if (request.headers.count() > RequestLimits::MaximumHeaderCount)
         return "http.request_header_limit";
     std::size_t headerBytes = 0;
     for (const auto& header : request.headers.values()) {
         headerBytes += header.name.size() + header.value.values().size() + 4;
-        if (headerBytes > MaxHeaderBytes)
+        if (headerBytes > RequestLimits::MaximumHeaderBytes)
             return "http.request_header_limit";
-        if (!isToken(header.name) || !validHeaderValue(header.value, true))
-            return "http.invalid_header";
-        const auto name = lowercase(header.name);
-        if (name == "host" || name == "content-length" || name == "transfer-encoding" ||
-            name == "connection" || name == "upgrade" || name == "expect" || name == "te" ||
-            name == "trailer" || name.starts_with("proxy-"))
+        if (!isToken(header.name) || !validHeaderValue(header.value, true) ||
+            !policy.AllowsHeader(lowercase(header.name)))
             return "http.invalid_header";
     }
-    return nullptr;
+    return {};
 }
 
 class CurlRuntime {
@@ -204,7 +174,7 @@ std::string_view trimFieldValue(std::string_view value) {
 std::size_t writeHeader(char* bytes, std::size_t size, std::size_t count, void* data) noexcept {
     auto& transfer = *static_cast<Transfer*>(data);
     const std::string_view line(bytes, size * count);
-    if (line.size() > MaxHeaderBytes - transfer.headerBytes) {
+    if (line.size() > RequestLimits::MaximumHeaderBytes - transfer.headerBytes) {
         transfer.failure = "http.response_header_limit";
         return 0;
     }
@@ -216,7 +186,7 @@ std::size_t writeHeader(char* bytes, std::size_t size, std::size_t count, void* 
         } else if (line == "\r\n" || line == "\n") {
             transfer.insideHeaders = false;
         } else if (transfer.insideHeaders) {
-            if (++transfer.headerCount > MaxHeaders) {
+            if (++transfer.headerCount > RequestLimits::MaximumHeaderCount) {
                 transfer.failure = "http.response_header_limit";
                 return 0;
             }
@@ -440,9 +410,17 @@ SendResult HttpClient::Send(ClientRequest request, CancellationToken cancellatio
         return SendResult::Cancelled("http.cancelled");
 
     try {
-        const bool tls = request.origin.starts_with("https://");
-        if (const auto* error = validateRequest(request, tls))
-            return SendResult::Failure(error);
+        if (request.origin.size() > OriginLimits::MaximumBytes ||
+            !std::ranges::all_of(request.origin, [](unsigned char byte) { return byte <= 127; }))
+            return SendResult::Failure("http.invalid_request");
+
+        const auto origin = ClientOriginPolicy{}.Classify(request.origin);
+        if (origin == ClientOrigin::Invalid)
+            return SendResult::Failure("http.invalid_request");
+        const bool tls = origin == ClientOrigin::Https;
+        auto error = validateRequest(request, tls);
+        if (!error.empty())
+            return SendResult::Failure(std::move(error));
 
         static const CurlRuntime runtime;
         if (!runtime.supportsClient())

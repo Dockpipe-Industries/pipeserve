@@ -97,8 +97,8 @@ if(PIPE_SERVE_BUILD_CLIENT)
     install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/client-generated/pipeserve-client-generated"
         DESTINATION include FILES_MATCHING PATTERN "*.hpp")
 
-    set(client_source_files ClientHeader.pipe ClientRequest.pipe ClientResponse.pipe
-        ClientTlsIdentity.pipe IHttpClient.pipe)
+    set(client_source_files ClientHeader.pipe ClientOrigin.pipe ClientOriginPolicy.pipe
+        ClientRequest.pipe ClientRequestPolicy.pipe ClientResponse.pipe ClientTlsIdentity.pipe IHttpClient.pipe)
     set(client_source_manifest_entries)
     foreach(source IN LISTS client_source_files)
         set(source_file "${CMAKE_CURRENT_SOURCE_DIR}/src/Client/${source}")

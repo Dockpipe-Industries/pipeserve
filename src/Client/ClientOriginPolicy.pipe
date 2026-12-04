@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+public model Class ClientOriginPolicy {
+    public const int MaximumBytes = 29;
+    private const uint32 Dot = 46u;
+    private const uint32 Colon = 58u;
+    private const uint32 Zero = 48u;
+    private const uint32 Nine = 57u;
+
+    public pure ClientOrigin Classify(string origin) {
+        ClientOrigin scheme = ClientOrigin.Invalid;
+        int prefixBytes = 0;
+        if (string.StartsWith(origin, "https://127.")) {
+            scheme = ClientOrigin.Https;
+            prefixBytes = 12;
+        } else if (string.StartsWith(origin, "http://127.")) {
+            scheme = ClientOrigin.Http;
+            prefixBytes = 11;
+        } else {
+            return ClientOrigin.Invalid;
+        }
+
+        int size = string.Utf8Length(origin);
+        if (size > MaximumBytes)
+            return ClientOrigin.Invalid;
+        ByteBuffer bytes = ByteBuffer.FromUtf8(origin);
+        int start = prefixBytes;
+        int cursor = start;
+        int components = 0;
+        int value = 0;
+        while (cursor < size) {
+            uint32 character = bytes.At(cursor);
+            if (character == Dot || character == Colon) {
+                if (cursor == start || value > 255)
+                    return ClientOrigin.Invalid;
+                components = components + 1;
+                if (character == Colon && components == 3)
+                    break;
+                if (character != Dot || components >= 3)
+                    return ClientOrigin.Invalid;
+
+                start = cursor + 1;
+                value = 0;
+            } else {
+                int digit = Digit(character);
+                if (digit < 0 || cursor - start >= 3 || (cursor > start && bytes.At(start) == Zero))
+                    return ClientOrigin.Invalid;
+                value = value * 10 + digit;
+            }
+            cursor = cursor + 1;
+        }
+
+        if (cursor == size || !HasPort(bytes, cursor + 1))
+            return ClientOrigin.Invalid;
+        return scheme;
+    }
+
+    private static pure bool HasPort(ByteBuffer bytes, int start) {
+        if (start == bytes.Length || bytes.Length - start > 5 || bytes.At(start) == Zero)
+            return false;
+
+        int port = 0;
+        int index = start;
+        while (index < bytes.Length) {
+            int digit = Digit(bytes.At(index));
+            if (digit < 0)
+                return false;
+            port = port * 10 + digit;
+            index = index + 1;
+        }
+        return port <= 65535;
+    }
+
+    private static pure int Digit(uint32 character) {
+        if (character < Zero || character > Nine)
+            return -1;
+        return int.FromUInt32(character - Zero);
+    }
+}

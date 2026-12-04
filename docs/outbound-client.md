@@ -67,7 +67,26 @@ The install includes a checksum-addressed `PipeServe.Client` source library with
 `ClientRequest`, `ClientResponse` and the `IHttpClient.Send` port. CMake exports
 `PipeServe_CLIENT_SOURCE_LIBRARY` and `PipeServe_CLIENT_SOURCE_LIBRARY_SHA256`
 for source-library references. The SDK admits that descriptor from an independent
-project. The CMake client implements the generated port.
+project. The CMake client implements the generated port. The installed source
+also owns loopback origin parsing, body and timeout policy, TLS credential
+and hybrid-policy admission, and the list of transport-controlled request
+headers. The client invokes that policy on every request.
+
+The Linux policy test imports the installed source manifest and runs as an
+ordinary direct-native executable. It configures with `LANGUAGES NONE`,
+needs only the native SDK and the installed client source, and links a
+standalone executable with no request fixture or C++ test host.
+
+```sh
+cmake -S tests/native-client-policy -B "$POLICY_TEST" \
+  -DCMAKE_PREFIX_PATH="$PIPELANG_PREFIX" \
+  -DPIPESERVE_CLIENT_LIBRARY="$PIPESERVE_PREFIX/share/pipeserve/client" \
+  -DPIPESERVE_CLIENT_LIBRARY_SHA256="$CLIENT_LIBRARY_SHA" \
+  -DPIPELANG_LLC="$LLC" -DPIPELANG_LINKER="$LD" \
+  -DPIPELANG_LINK_SDK="$LINK_SDK" -DPIPELANG_LINK_SDK_SHA256="$LINK_SHA"
+cmake --build "$POLICY_TEST" --parallel 1
+ctest --test-dir "$POLICY_TEST" --output-on-failure
+```
 
 At PipeLang `dev` revision `9a665e284c756bd2bcfe3ece775d8f33589d8e57`, an
 ordinary direct-native executable has no supported binding for this installed
@@ -113,6 +132,15 @@ records, handle the 404 and authenticated MCP responses, observe cancellation
 during a stalled request, and release native resources on every outcome.
 [PipeLang #152](https://github.com/Dockpipe-Industries/pipelang/issues/152) owns
 live child startup, isolated environments, readiness and reaping.
+
+The C++ adapter still owns libcurl/OpenSSL calls, callbacks, nonblocking socket
+waits and transfer cleanup. Its wire tests exercise the installed component
+through the live transport. Moving the Python loopback fixture to PipeLang also
+needs a listener with ephemeral-port discovery, bounded byte reads and writes,
+and a way to run it concurrently while the test exercises cancellation. A
+native MCP replay needs managed child startup and the client binding described
+above. Replacing these fixtures requires the same assertions against live
+services and synthetic credentials.
 
 The MCP browser's independent REST reference does two full-image requests.
 Its existing client admits up to 10 MiB. PipeLang bounds a single `ByteBuffer`
@@ -177,8 +205,8 @@ full-image reference returned 1,100,956 bytes of REST JSON.
 | --- | --- |
 | PipeLang installed SDK manifest | `1f2f3a784cfeebc0093f13138c111fa9f07ee18a186925da2b8ed2172fd6a949` |
 | PipeLang executable link SDK manifest | `1c7a8c2c0465b17495bd434c8c58b89d0127e15304960035b56486735abaeb5a` |
-| PipeServe installed client archive | `3de93a83dca7fce9e0fa703248cd8aac7a11bd3ade8ce017872932b5caf8a371` |
-| PipeServe installed client source manifest | `cc1885c5bc65e2eb4fd7f911f263eecf88f473d425da65d424509f71756472f6` |
+| PipeServe installed client archive | `3c52c58e89d4252873bb937194eb4c629df5ff42a0a0bd20571931043703ca31` |
+| PipeServe installed client source manifest | `a34d10c90bee641dec5d5ab75c2b2cfc2b35b5d9a15be787a679c975f44fb96a` |
 | libcurl 8.17.0 source archive | `955f6e729ad6b3566260e8fef68620e76ba3c31acf0a18524416a185acf77992` |
 | OpenSSL 3.5.10 source archive | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` |
 | DockPipe REST runtime binary | `91616ab3d23c1243d29a125989191530bf6e498f3b2a038d159d7b3d5acf4cad` |
