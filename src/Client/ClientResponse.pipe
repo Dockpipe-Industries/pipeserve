@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+public Record ClientResponse {
+    public int status = 0;
+    public List<ClientHeader> headers = List<ClientHeader>.Empty();
+    public ByteBuffer body = ByteBuffer.Empty();
+}

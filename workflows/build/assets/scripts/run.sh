@@ -107,4 +107,11 @@ if [ "$operation" = test ]; then
     unit tls /bin/sh "$PWD/workflows/test/assets/scripts/tls.sh" "$PIPE_SERVE_PROOF/build/pipeserve-tls-fixture" "$PIPE_SERVE_PROOF/tls"
 fi
 unit install /usr/bin/cmake --install "$PIPE_SERVE_PROOF/build"
+if [ "$operation" = test ]; then
+    unit installed-client-configure /usr/bin/cmake -S "$PWD/tests/installed-client" \
+        -B "$PIPE_SERVE_PROOF/client-consumer" \
+        -DCMAKE_PREFIX_PATH="$PIPE_SERVE_PROOF/install;$PIPE_SERVE_SDK_PREFIX"
+    unit installed-client-build /usr/bin/cmake --build "$PIPE_SERVE_PROOF/client-consumer" --parallel 1
+    unit installed-client-test /usr/bin/ctest --test-dir "$PIPE_SERVE_PROOF/client-consumer" --output-on-failure
+fi
 printf 'Installed %s native contract2 source candidate: %s\n' "$PIPE_SERVE_TLS_BACKEND" "$PIPE_SERVE_PROOF/install"

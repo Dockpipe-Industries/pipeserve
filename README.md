@@ -17,9 +17,17 @@ Every authored class, interface and record has its own `.pipe` file:
 
 The project compiler resolves explicit module identities/imports. There is no
 source concatenation, private generated-type inventory or handwritten native HTTP
-server. Native code is limited to POSIX socket/poll/signal ownership and maintained
-TLS libraries. Applications inject `IHttpApplication`; DorkPipe supplies its own
+server. The inbound native adapter owns POSIX sockets, polling, signals and the maintained
+TLS provider. Applications inject `IHttpApplication`; DorkPipe supplies its own
 PipeLang MCP dispatch and source permissions through that port.
+
+## Outbound client
+
+Build the installed CMake component `PipeServe::Client` with libcurl 7.85 or
+newer backed by OpenSSL. Pass `-DPIPE_SERVE_BUILD_CLIENT=OFF` for a server-only
+build. The client provider is independent of the inbound provider. Client
+configuration, examples, Linux x64 qualification and the remaining direct-native
+PipeLang integration are documented in [the outbound client guide](docs/outbound-client.md).
 
 ## Native TLS contract 2
 
