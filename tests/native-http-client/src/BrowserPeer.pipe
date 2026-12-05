@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+
+public Class BrowserPeer {
+    private const int Loopback = 2130706433;
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 1)
+            return Result<int,string>.Failure("expected browser fixture readiness path");
+
+        var deadline = Tcp.DeadlineAfter(300000);
+        var listener = Tcp.Listen(Loopback, 0, deadline.deadline, token);
+        if (listener.outcome != TcpOutcome.Success)
+            return Result<int,string>.Failure("browser fixture could not listen");
+        try {
+            var address = ByteBuffer.FromUtf8("127.0.0.1:" + string.FromInt(listener.port));
+            try File.WriteBytesAtomic(arguments.At(0), address, 32, token);
+            while (true) {
+                var peer = Tcp.Accept(listener.handle, deadline.deadline, token);
+                if (peer.outcome == TcpOutcome.Cancelled)
+                    return Result<int,string>.Cancelled("browser fixture cancelled");
+                if (peer.outcome != TcpOutcome.Success)
+                    return Result<int,string>.Failure("browser fixture could not accept a connection");
+                try {
+                    var elapsed = Tcp.DeadlineAfter(3000);
+                    Respond(peer.handle, elapsed.deadline, token);
+                } finally {
+                    var closed = Tcp.Close(peer.handle);
+                }
+            }
+        } finally {
+            var closed = Tcp.Close(listener.handle);
+        }
+    }
+
+    private static void Respond(int handle, int deadline, CancellationToken token) {
+        var request = ByteBuffer.Empty();
+        var ending = ByteBuffer.FromUtf8("\r\n\r\n");
+        while (request.IndexOf(ending, 0) < 0) {
+            var read = Tcp.Read(handle, 4096, deadline, token);
+            if (read.outcome != TcpOutcome.Success || request.Length > 16384 - read.count)
+                return;
+            request.Append(read.bytes);
+        }
+
+        string document = Control();
+        var dense = ByteBuffer.FromUtf8("GET /dense ");
+        if (request.IndexOf(dense, 0) == 0)
+            document = Dense();
+        var body = ByteBuffer.FromUtf8(document);
+        string header = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: ";
+        var reply = ByteBuffer.FromUtf8(header + string.FromInt(body.Length) + "\r\n\r\n");
+        reply.Append(body);
+        int offset = 0;
+        while (offset < reply.Length) {
+            var sent = Tcp.Write(handle, reply, offset, reply.Length - offset, deadline, token);
+            if (sent.outcome != TcpOutcome.Success || sent.count == 0)
+                return;
+            offset = offset + sent.count;
+        }
+    }
+
+    private static pure string Control()
+        => "<!doctype html><title>DockPipe fixture</title>\n"
+            + "<button style=\"margin-top:960px\" onclick=\"this.textContent = 'Fixture activated'\">"
+            + "Fixture control</button>";
+
+    private static pure string Dense()
+        => "<!doctype html><title>DockPipe media fixture</title>\n"
+            + "<canvas width=\"620\" height=\"440\"></canvas>\n"
+            + "<script>\n"
+            + "const canvas = document.querySelector(\"canvas\");\n"
+            + "const context = canvas.getContext(\"2d\");\n"
+            + "const pixels = context.createImageData(canvas.width, canvas.height);\n"
+            + "let sample = 7347;\n"
+            + "for (let index = 0; index < pixels.data.length; ++index) {\n"
+            + "    sample ^= sample << 13;\n"
+            + "    sample ^= sample >>> 17;\n"
+            + "    sample ^= sample << 5;\n"
+            + "    pixels.data[index] = index % 4 === 3 ? 255 : sample & 255;\n"
+            + "}\n"
+            + "context.putImageData(pixels, 0, 0);\n"
+            + "</script>";
+}

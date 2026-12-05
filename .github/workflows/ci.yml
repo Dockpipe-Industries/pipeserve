@@ -19,13 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: ac8b60dc1681ba874477ffd5a63e6d4bf58fabb8
+          ref: 78a046634b3c1f25b9b7ab407e922cc9a90788a6
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev openssl ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -36,6 +36,11 @@ jobs:
           export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
           sh workflows/build/assets/scripts/build.sh
           sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
+          link_sdk="$RUNNER_TEMP/pipelang-policy-link-sdk"
+          native_application="$sdk/share/pipelang-model/native-application"
+          bash workflows/native.debug/assets/scripts/stage-runtime-sdk.sh \
+            "$native_application/pipelang-objectc" "$native_application/libpipelang_native_app_runtime.a" \
+            "$link_sdk" "$PIPELANG_NATIVE_TOOLCHAIN_PROOF/build/native-app-runtime-compiler" "$sdk/bin/pipelang-sdk-tool"
           sdk_hashes="$RUNNER_TEMP/pipelang-sdk.sha256"
           (
             cd "$sdk"
@@ -43,6 +48,8 @@ jobs:
           ) > "$sdk_hashes"
           {
             echo "PIPE_SERVE_SDK_PREFIX=$sdk"
+            echo "PIPE_SERVE_POLICY_LINK_SDK=$link_sdk"
+            echo "PIPE_SERVE_POLICY_LLC=$(command -v llc)"
             echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
             echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
           } >> "$GITHUB_ENV"

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+public Record ClientTlsIdentity {
+    public bool requireHybridKeyExchange = false;
+    public ByteBuffer authorityPem = ByteBuffer.Empty();
+    public ByteBuffer certificatePem = ByteBuffer.Empty();
+    public ByteBuffer privateKeyPem = ByteBuffer.Empty();
+}

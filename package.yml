@@ -6,7 +6,7 @@ title: PipeServe HTTPS Module
 license: Apache-2.0
 author: Dockpipe
 repository: https://github.com/Dockpipe-Industries/pipeserve
-description: PipeLang-owned bounded HTTP request framing and verified mTLS identity policy over generic OpenSSL transport primitives.
+description: Bounded HTTP framing, verified inbound mTLS and an outbound loopback HTTP and mTLS client.
 platforms: [deb]
 tags: [http, tls, pipelang]
 dependencies:

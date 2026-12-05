@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "BlockSocketSignal.hpp"
 #include "TlsTransport.hpp"
 #include <arpa/inet.h>
 #include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <csignal>
 #include <fstream>
 #include <limits>
 #include <mutex>
 #include <netinet/in.h>
 #include <poll.h>
-#include <pthread.h>
 #include <stdexcept>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -21,32 +20,6 @@
 namespace pipeserve::detail {
 using Clock = std::chrono::steady_clock;
 using pipelang::model::CancellationToken;
-
-class BlockSocketSignal {
-public:
-    BlockSocketSignal() {
-        sigemptyset(&blocked_);
-        sigaddset(&blocked_, SIGPIPE);
-        sigset_t pending;
-        sigpending(&pending);
-        wasPending_ = sigismember(&pending, SIGPIPE) == 1;
-        if (pthread_sigmask(SIG_BLOCK, &blocked_, &previous_) != 0)
-            throw std::runtime_error("tls.signal_mask: unavailable");
-    }
-
-    ~BlockSocketSignal() {
-        if (!wasPending_) {
-            const timespec immediate{0, 0};
-            while (sigtimedwait(&blocked_, nullptr, &immediate) < 0 && errno == EINTR) {}
-        }
-        pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
-    }
-
-private:
-    sigset_t blocked_;
-    sigset_t previous_;
-    bool wasPending_ = false;
-};
 
 inline bool waitFor(int descriptor, short events, Clock::time_point deadline, CancellationToken cancellation) {
     while (!cancellation.is_cancelled() && Clock::now() < deadline) {

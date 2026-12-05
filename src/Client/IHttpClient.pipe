@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+public Interface IHttpClient {
+    Task<Result<ClientResponse,string>> Send(ClientRequest request, CancellationToken cancellation);
+}

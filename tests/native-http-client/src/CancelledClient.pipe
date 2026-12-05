@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+public Class CancelledClient {
+    public static Result<int,string> Run(CancellationToken token) {
+        var bytes = try File.ReadBytes("origin", ClientOriginPolicy.MaximumBytes, token);
+        var request = new ClientRequest { origin = bytes.DecodeUtf8(), target = "/cancel" };
+        var response = HttpClient.Send(request, token);
+        if (!response.IsCancelled)
+            return Result<int,string>.Failure("expected in-flight cancellation");
+        if (response.Error != "http.cancelled" || Tcp.OpenCount().count != 0)
+            return Result<int,string>.Failure("cancelled HTTP request retained an owned socket");
+        return Result<int,string>.Success(0);
+    }
+}

@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Replay MCP PR #6 with the installed PipeServe client in its wire requests."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+MCP_REVISION = "658fc0bb46310b4a6f9ab809d8ae5a9e80a29227"
+
+OPENER = """        self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=tls_context),
+            RejectRedirects(),
+        )"""
+
+CLIENT_CONTEXTS = {
+    "adapter_contract.py": 4,
+    "inventory_contract.py": 1,
+    "mcp_contract.py": 1,
+    "modern_contract.py": 1,
+}
+
+
+def replace_exact(text, old, new, count):
+    if text.count(old) != count:
+        raise ValueError("Pinned MCP transport hook has changed")
+    return text.replace(old, new)
+
+
+def stage(harness, directory):
+    revision = subprocess.check_output(["git", "-C", harness, "rev-parse", "HEAD"], text=True).strip()
+    if revision != MCP_REVISION:
+        raise ValueError("Select the pinned MCP acceptance checkout")
+    relative = Path("workflows/acceptance/assets/scripts")
+    diff = subprocess.check_output(["git", "-C", harness, "status", "--porcelain", "--", relative])
+    if diff:
+        raise ValueError("Pinned MCP acceptance scripts have local modifications")
+
+    shutil.copytree(harness / relative, directory)
+    shutil.copyfile(Path(__file__).with_name("pipeserve_wire.py"), directory / "pipeserve_wire.py")
+    for name, count in CLIENT_CONTEXTS.items():
+        path = directory / name
+        source = path.read_text(encoding="utf-8")
+        source = replace_exact(source, "import ssl\n", "import ssl\nimport pipeserve_wire\n", 1)
+        source, replacements = re.subn(
+            r"(tls(?:_context)? = )ssl.create_default_context\(cafile=",
+            r"\1pipeserve_wire.context(cafile=", source)
+        if replacements != count:
+            raise ValueError("Pinned MCP certificate context has changed")
+        source, replacements = re.subn(
+            r"\b(tls(?:_context)?)\.load_cert_chain\((?!root / \"server.crt\")",
+            r"pipeserve_wire.load_identity(\1, ", source)
+        if replacements != count:
+            raise ValueError("Pinned MCP client certificate hook has changed")
+        if name == "mcp_contract.py":
+            source = replace_exact(source, OPENER, "        self.opener = pipeserve_wire.Opener(tls_context, preview_bounds)", 1)
+        if name == "adapter_contract.py":
+            call = '            verify_certificate_required(tls_port, str(root / "ca.crt"))'
+            source = replace_exact(source, call, call + '''
+            pipeserve_wire.require_certificate(origin, root / "ca.crt")''', 1)
+            reference = '        baseline = ServiceClient(backend_origin, env["DOCKPIPE_MCP_TOKEN"], None, {}, False, backend_origin)'
+            source = replace_exact(source, reference, reference + '''
+        baseline.opener = pipeserve_wire.browser_reference_opener()''', 1)
+        path.write_text(source, encoding="utf-8")
+
+    path = directory / "verify.py"
+    source = path.read_text(encoding="utf-8")
+    source = replace_exact(source, "import adapter_contract as fixture\n",
+                           "import adapter_contract as fixture\nimport pipeserve_wire\n", 1)
+    source = replace_exact(source, "fixture.browser_fixture_page()", "pipeserve_wire.browser_fixture_page()", 1)
+    path.write_text(source, encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mcp_checkout", type=Path)
+    parser.add_argument("installed_client_request", type=Path)
+    args = parser.parse_args()
+    request = args.installed_client_request.resolve(strict=True)
+    env = {
+        **os.environ,
+        "PIPE_SERVE_MCP_REQUEST": str(request),
+        "PIPE_SERVE_BROWSER_PEER": str(request.with_name("BrowserPeer")),
+    }
+    with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:
+        scripts = Path(directory) / "scripts"
+        stage(args.mcp_checkout.resolve(strict=True), scripts)
+        subprocess.run([sys.executable, scripts / "verify.py"], env=env, check=True, timeout=300)
+
+
+if __name__ == "__main__":
+    main()

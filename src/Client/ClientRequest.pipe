@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+public Record ClientRequest {
+    public string origin = "";
+    public string target = "/";
+    public string method = "GET";
+    public List<ClientHeader> headers = List<ClientHeader>.Empty();
+    public ByteBuffer body = ByteBuffer.Empty();
+    public int maxRequestBytes = 16384;
+    public int maxResponseBytes = 65536;
+    public int timeoutMilliseconds = 8000;
+    public ClientTlsIdentity tls;
+}

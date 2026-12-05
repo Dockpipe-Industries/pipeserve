@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeLang.Networking;
+import PipeLang.Tls;
+
+public Class ClientConnection {
+    private int tcp;
+    private int deadline;
+    private bool encrypted;
+    private TlsSession session = TlsSession(0, 0, "", "", "");
+
+    public ClientConnection(int handle, int expires) {
+        tcp = handle;
+        deadline = expires;
+        encrypted = false;
+    }
+
+    public Result<void,string> Upgrade(string ip, TlsCredentials credentials, TlsKeyExchange exchange, CancellationToken token) {
+        var result = Tls.Connect(tcp, ip, credentials, exchange, token);
+        if (!result.IsSuccess) {
+            if (result.Error.tcpTicketConsumed)
+                tcp = 0;
+            if (result.IsCancelled)
+                return Result<void,string>.Cancelled("http.cancelled");
+            return Result<void,string>.Failure(TlsFailure(result.Error.code));
+        }
+
+        tcp = 0;
+        session = result.Value;
+        encrypted = true;
+        return Result<void,string>.Success();
+    }
+
+    public Result<ByteBuffer,string> Read(int maximumBytes, CancellationToken token) {
+        if (encrypted) {
+            var result = Tls.Read(session, maximumBytes, token);
+            if (result.IsCancelled)
+                return Result<ByteBuffer,string>.Cancelled("http.cancelled");
+            if (result.IsFailure)
+                return Result<ByteBuffer,string>.Failure(TlsFailure(result.Error.code));
+            return Result<ByteBuffer,string>.Success(result.Value);
+        }
+
+        var result = Tcp.Read(tcp, maximumBytes, deadline, token);
+        if (result.outcome == TcpOutcome.Success || result.outcome == TcpOutcome.EndOfStream)
+            return Result<ByteBuffer,string>.Success(result.bytes);
+        if (result.outcome == TcpOutcome.Cancelled)
+            return Result<ByteBuffer,string>.Cancelled("http.cancelled");
+        if (result.outcome == TcpOutcome.TimedOut)
+            return Result<ByteBuffer,string>.Failure("http.timeout");
+        return Result<ByteBuffer,string>.Failure("http.transport_failure");
+    }
+
+    public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
+        int offset = 0;
+        while (offset < bytes.Length) {
+            int count = bytes.Length - offset;
+            if (count > 65536)
+                count = 65536;
+            var chunk = WriteChunk(bytes, offset, count, token);
+            if (chunk.IsCancelled)
+                return Result<void,string>.Cancelled(chunk.Error);
+            if (chunk.IsFailure)
+                return Result<void,string>.Failure(chunk.Error);
+            if (chunk.Value < 1 || chunk.Value > count)
+                return Result<void,string>.Failure("http.transport_failure");
+            offset = offset + chunk.Value;
+        }
+        return Result<void,string>.Success();
+    }
+
+    private Result<int,string> WriteChunk(ByteBuffer bytes, int offset, int count, CancellationToken token) {
+        if (encrypted) {
+            var result = Tls.Write(session, bytes.Slice(offset, count), token);
+            if (result.IsCancelled)
+                return Result<int,string>.Cancelled("http.cancelled");
+            if (result.IsFailure)
+                return Result<int,string>.Failure(TlsFailure(result.Error.code));
+            return Result<int,string>.Success(result.Value);
+        }
+
+        var result = Tcp.Write(tcp, bytes, offset, count, deadline, token);
+        if (result.outcome == TcpOutcome.Success)
+            return Result<int,string>.Success(result.count);
+        if (result.outcome == TcpOutcome.Cancelled)
+            return Result<int,string>.Cancelled("http.cancelled");
+        if (result.outcome == TcpOutcome.TimedOut)
+            return Result<int,string>.Failure("http.timeout");
+        return Result<int,string>.Failure("http.transport_failure");
+    }
+
+    public void Release() {
+        if (encrypted) {
+            var aborted = Tls.Abort(session);
+        } else if (tcp != 0) {
+            var closed = Tcp.Close(tcp);
+        }
+    }
+
+    private static pure string TlsFailure(string code) {
+        if (code == "tls.timed_out")
+            return "http.timeout";
+        if (code == "tls.provider_unsupported")
+            return "http.hybrid_key_exchange_unavailable";
+        if (code == "tls.peer_verification_failed")
+            return "http.tls_peer_verification";
+        if (code == "tls.invalid_argument" || code == "tls.invalid_credentials")
+            return "http.invalid_tls_configuration";
+        if (code == "tls.no_shared_group" || code == "tls.protocol_mismatch" || code == "tls.handshake_failed")
+            return "http.tls_handshake";
+        return "http.transport_failure";
+    }
+}
