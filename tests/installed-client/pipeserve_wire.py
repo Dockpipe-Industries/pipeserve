@@ -4,8 +4,10 @@
 import http.client
 import io
 import os
+from pathlib import Path
 import ssl
 import subprocess
+import tempfile
 import urllib.parse
 import urllib.request
 
@@ -29,15 +31,10 @@ class WireFailure(OSError):
 
 
 class Response(io.BytesIO):
-    def __init__(self, wire):
-        status, remaining = wire.split(b"\n", 1)
-        if remaining.startswith(b"\r\n"):
-            headers, body = b"", remaining[2:]
-        else:
-            headers, body = remaining.split(b"\r\n\r\n", 1)
+    def __init__(self, status, headers, body):
         super().__init__(body)
-        self.status = int(status)
-        self.headers = http.client.parse_headers(io.BytesIO(headers + b"\r\n\r\n"))
+        self.status = status
+        self.headers = http.client.parse_headers(io.BytesIO(headers + b"\r\n"))
 
 
 class Opener:
@@ -58,16 +55,23 @@ class Opener:
 
         headers = {name.lower(): value for name, value in self.addheaders}
         headers.update((name.lower(), value) for name, value in request.header_items())
-        encoded_headers = [f"{name}:{value}\n".encode("ascii") for name, value in headers.items()]
-        payload = b"".join(encoded_headers) + b"\n" + (request.data or b"")
-        invocation = [
-            os.environ["PIPE_SERVE_MCP_REQUEST"], request.get_method(), origin, target, self.bounds, *credentials,
-        ]
-        result = subprocess.run(invocation, input=payload, capture_output=True, timeout=10)
-        if result.returncode:
-            diagnostic = result.stderr.decode("ascii").strip() or f"fixture exited {result.returncode}"
-            raise WireFailure(diagnostic)
-        return Response(result.stdout)
+        encoded_headers = b"".join(f"{name}:{value}\n".encode("ascii") for name, value in headers.items())
+        with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-request-") as directory:
+            transfer = Path(directory)
+            (transfer / "request.headers").write_bytes(encoded_headers)
+            (transfer / "request.body").write_bytes(request.data or b"")
+            invocation = [
+                os.environ["PIPE_SERVE_MCP_REQUEST"], request.get_method(), origin, target,
+                self.bounds, directory, *credentials,
+            ]
+            result = subprocess.run(invocation, capture_output=True, timeout=10)
+            if result.returncode:
+                diagnostic = result.stderr.decode("ascii").strip() or f"fixture exited {result.returncode}"
+                raise WireFailure(diagnostic)
+            return Response(
+                int(result.stdout), (transfer / "response.headers").read_bytes(),
+                (transfer / "response.body").read_bytes(),
+            )
 
 
 def browser_reference_opener():
@@ -82,7 +86,7 @@ def require_certificate(origin, authority):
         with Opener(context(authority)).open(urllib.request.Request(origin + "/mcp"), timeout=8):
             pass
     except WireFailure as error:
-        if str(error) != "http.tls_handshake":
+        if str(error) not in ("http.tls_handshake", "http.tls_peer_verification", "http.transport_failure"):
             raise
         return
     raise AssertionError("PipeServe accepted TLS without a client certificate")

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+public Record ClientEndpoint {
+    public string authority;
+    public string ip;
+    public int address;
+    public int port;
+}

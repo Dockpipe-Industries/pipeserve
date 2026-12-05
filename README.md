@@ -23,11 +23,11 @@ PipeLang MCP dispatch and source permissions through that port.
 
 ## Outbound client
 
-Build the installed CMake component `PipeServe::Client` with libcurl 7.85 or
-newer backed by OpenSSL. Pass `-DPIPE_SERVE_BUILD_CLIENT=OFF` for a server-only
-build. The client provider is independent of the inbound provider. Client
-configuration, examples, Linux x64 qualification and the remaining direct-native
-PipeLang integration are documented in [the outbound client guide](docs/outbound-client.md).
+Linux x64 standalone PipeLang applications can import the installed native HTTP
+client source libraries and link the PipeLang TLS SDK. The optional C++ outbound
+component `PipeServe::Client` requires `-DPIPE_SERVE_BUILD_CLIENT=ON` and
+OpenSSL-backed libcurl 7.85 or newer. Configuration and qualification are
+documented in [the outbound client guide](docs/outbound-client.md).
 
 ## Native TLS contract 2
 

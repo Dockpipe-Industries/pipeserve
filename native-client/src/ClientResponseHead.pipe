@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeServe.Client;
+
+public Record ClientResponseHead {
+    public int status;
+    public List<ClientHeader> headers;
+    public int length;
+    public bool chunked;
+}

@@ -9,6 +9,9 @@ are lowercase in the result. Repeated fields retain their order and header
 values are bytes. Informational headers and trailers count toward the wire
 header budget.
 
+The examples below use the optional C++ compatibility component. Enable it
+when building PipeServe with `-DPIPE_SERVE_BUILD_CLIENT=ON`.
+
 ```cmake
 find_package(PipeServe 0.1.0 EXACT CONFIG REQUIRED COMPONENTS Client)
 target_link_libraries(example PRIVATE PipeServe::Client)
@@ -61,7 +64,65 @@ certificate and signature algorithms still govern peer authentication.
   wall-clock bound after initiating cancellation or a short deadline, peer
   closure for stalled HTTP and TLS handshakes, descriptor counts, and recovery.
 
-## Standalone PipeLang integration
+## Ordinary direct-native client
+
+Import `PipeServe.Client` and `PipeServe.Client.Native` from the two installed
+source descriptors. Call `HttpClient.Send(request, token)` from a synchronous
+ordinary native method. This implementation uses the installed PipeLang TCP and
+TLS APIs and writes HTTP/1.1 framing in PipeLang. It handles fixed-length,
+chunked, and connection-close responses, including informational responses
+and repeated headers. The installed source descriptor for the implementation
+is `share/pipeserve/client-native/library.json`. The source libraries install by default and use the PipeLang TLS provider.
+
+Select PipeLang dev at `78a046634b3c1f25b9b7ab407e922cc9a90788a6` or a
+qualified descendant with the same APIs. Build the pinned OpenSSL TLS library
+using the [PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
+The native application uses the SDK’s network and native binding libraries and
+the pinned TLS dependency manifest. Set the artifact variables checked by
+`tests/native-http-client/build.sh` to compile the installed-source HTTP
+contract, cancellation test, two-service MCP smoke, and MCP wire helper.
+
+The SDK reports selection of an untrusted peer and a remote
+`certificate_required` alert through the same TLS peer-verification outcome.
+The PipeLang client returns `http.tls_peer_verification` when it receives
+that result. The pinned MCP adapter also closes an unauthenticated TLS
+connection abruptly, which can surface as `http.transport_failure`. The
+smoke pairs the rejection with an authenticated request to the same peer.
+Transport timeouts, cancellations, and body limits retain separate outcomes.
+
+To run the direct MCP smoke, supply the pinned runtime and adapter paths
+described below and run `tests/native-http-client/verify-mcp.sh`. The PipeLang
+test creates private workspaces, launches both services with separate explicit
+environments, reads both startup origins, verifies the runtime’s 404 and the
+adapter’s certificate requirement, and exercises MCP initialization and tool
+discovery. It stops and reaps the children before disposing of its workspace.
+Set `DOCKPIPE_MCP_WORKFLOW_WORKDIR` to a prepared package consumer workspace to
+repeat the smoke through the installed workflow.
+
+### Linux x64 native client qualification
+
+The exact merged SDK built and passed its contained SDK verification. The
+installed PipeLang client passed status and redirect handling, binary chunked
+framing, repeated headers, body limits, a stalled response, in-flight
+cancellation with peer-observed socket close, verified mTLS, untrusted peers,
+and required hybrid TLS 1.3. Both classical-only TLS 1.3 and TLS 1.2 were
+refused in hybrid mode.
+
+The native MCP smoke passed with the pinned direct host and installed
+workflow. The full pinned acceptance replay also passed with `WireRequest`,
+including per-request MCP, browser PNG reconstruction and all 129 installed
+descriptor digests. Its two independent full-image reference calls still
+use the reference transport because that response exceeds the PipeLang
+scalar body limit.
+
+| Native proof input | SHA-256 |
+| --- | --- |
+| PipeLang SDK manifest at `78a0466` | `16a7d01334afcad6781137d2acac099c61d8bfed061bb9b559bf6138026cb86b` |
+| PipeLang native link SDK manifest | `3299a3a0010c26644a93cd4bef6dcb8c79df02948f4cd091d8ae53351bed3e7f` |
+| OpenSSL 3.5.10 TLS dependency manifest | `69d15ff58989671b1988355a5c8707b56b2e4609bdfb816cadd13944d4de11ff` |
+| PipeServe native source library manifest | `7f4e27746617d3511e8816e17ef375287b45410c7f0bc9728defcdd717e1e72a` |
+
+## SDK prerequisites and earlier compiler evidence
 
 The install includes a checksum-addressed `PipeServe.Client` source library with
 `ClientRequest`, `ClientResponse` and the `IHttpClient.Send` port. CMake exports
@@ -125,22 +186,11 @@ Probe.pipe --entry ClientInterop.Probe.Run --target linux-x64 --profile release
 with `--c-interop-cxx /usr/bin/c++ --c-interop-symbol probe
 --c-interop-include "$INCLUDE" --output probe.o`.
 
-The interop acceptance gate is a clean ordinary direct-native test that
-resolves the pinned installed package, links its native implementation and calls
-`Send` from a regular test method. It must carry owned request and response
-records, handle the 404 and authenticated MCP responses, observe cancellation
-during a stalled request, and release native resources on every outcome.
-[PipeLang #152](https://github.com/Dockpipe-Industries/pipelang/issues/152) owns
-live child startup, isolated environments, readiness and reaping.
-
-The C++ adapter still owns libcurl/OpenSSL calls, callbacks, nonblocking socket
-waits and transfer cleanup. Its wire tests exercise the installed component
-through the live transport. Moving the Python loopback fixture to PipeLang also
-needs a listener with ephemeral-port discovery, bounded byte reads and writes,
-and a way to run it concurrently while the test exercises cancellation. A
-native MCP replay needs managed child startup and the client binding described
-above. Replacing these fixtures requires the same assertions against live
-services and synthetic credentials.
+This compiler probe describes the SDK before the installed native binding,
+TCP, TLS and managed-process stories merged. The native implementation uses
+those SDK contracts. The original acceptance runner still hosts the full
+workflow, browser, cancellation and descriptor assertions in Python. It
+invokes an ordinary PipeLang executable for its bounded wire requests.
 
 The MCP browser's independent REST reference does two full-image requests.
 Its existing client admits up to 10 MiB. PipeLang bounds a single `ByteBuffer`
@@ -185,11 +235,12 @@ DOCKPIPE_MCP_RUNTIME_BIN="$RUNTIME" \
 DOCKPIPE_MCP_HOST_BIN="$ADAPTER" \
 DOCKPIPE_MCP_WORKFLOW_ARCHIVE="$ARCHIVE" \
 DOCKPIPE_MCP_TEST_CHROMIUM="$CHROMIUM" \
-python3 tests/installed-client/qualify_mcp.py "$MCP_CHECKOUT" "$CONSUMER/mcp-client-request"
+python3 tests/installed-client/qualify_mcp.py "$MCP_CHECKOUT" "$PIPESERVE_NATIVE_PROOF/WireRequest"
 ```
 
 The replay preserves the pinned assertions and substitutes the installed
-native client at the request boundary. The existing Python harness supervises
+PipeLang client at the request boundary. The helper receives request bytes in
+private temporary files and returns the status, headers, and body. The existing Python harness supervises
 the services. Omitting the Chromium variable runs the standard harness without
 the optional browser lane.
 

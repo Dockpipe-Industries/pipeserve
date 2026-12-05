@@ -1,6 +1,6 @@
 {
   "protocol": "pipelang.source-library.v1",
-  "name": "PipeServe.Client",
+  "name": "@library_name@",
   "version": "@PROJECT_VERSION@",
   "source_root": "src",
   "sources": [

@@ -86,11 +86,16 @@ unit() {
     tail -c 3000 "$prefix.launcher.log" >&2
     exit 1
 }
+compatibility_client=OFF
+if [ "$operation" = test ]; then
+    compatibility_client=ON
+fi
 unit configure /usr/bin/cmake -S "$PWD" -B "$PIPE_SERVE_PROOF/build" \
     -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0" \
     -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" \
     -DCMAKE_INSTALL_PREFIX="$PIPE_SERVE_PROOF/install" \
     -DPIPE_SERVE_TLS_BACKEND="$PIPE_SERVE_TLS_BACKEND" -DPIPE_SERVE_SANITIZE="$sanitize" \
+    -DPIPE_SERVE_BUILD_CLIENT="$compatibility_client" \
     -DPIPE_SERVE_OPENSSL_INCLUDE="${PIPE_SERVE_OPENSSL_INCLUDE:-}" \
     -DPIPE_SERVE_OPENSSL_ARCH_INCLUDE="${PIPE_SERVE_OPENSSL_ARCH_INCLUDE:-}" \
     -DPIPE_SERVE_OPENSSL_SSL_LIBRARY="${PIPE_SERVE_OPENSSL_SSL_LIBRARY:-}" \

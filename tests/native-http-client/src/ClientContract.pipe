@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+public Class ClientContract {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        string action = arguments.At(0);
+        string origin = arguments.At(1);
+        var request = new ClientRequest { origin = origin, target = arguments.At(2) };
+        if (action == "echo" || action == "limit") {
+            request.method = "POST";
+            request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer synthetic-fixture")));
+            request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/octet-stream")));
+            request.headers.Add(ClientHeader("Mcp-Session-Id", ByteBuffer.FromUtf8("session-value")));
+            request.headers.Add(ClientHeader("MCP-Protocol-Version", ByteBuffer.FromUtf8("2025-11-25")));
+            var body = ByteBuffer.Empty();
+            body.Add(0u);
+            body.Add(255u);
+            body.Add(195u);
+            request.body = body;
+            request.maxResponseBytes = 3;
+            if (action == "limit")
+                request.maxResponseBytes = 2;
+        }
+        if (action == "timeout")
+            request.timeoutMilliseconds = 150;
+        if (arguments.Length == 6) {
+            var trust = try File.ReadBytes(arguments.At(3), 262144, token);
+            var certificate = try File.ReadBytes(arguments.At(4), 262144, token);
+            var key = try File.ReadBytes(arguments.At(5), 262144, token);
+            request.tls = ClientTlsIdentity(action == "hybrid" || action == "downgrade", trust, certificate, key);
+        }
+        if (action == "missing-certificate") {
+            var trust = try File.ReadBytes(arguments.At(3), 262144, token);
+            request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
+        }
+
+        var result = HttpClient.Send(request, token);
+        if (action == "limit") {
+            if (!result.IsFailure || result.Error != "http.response_body_limit")
+                return Result<int,string>.Failure("response limit returned an unexpected outcome");
+            return Result<int,string>.Success(0);
+        }
+        if (action == "timeout" || action == "missing-certificate" || action == "untrusted" || action == "downgrade") {
+            string expected = "http.timeout";
+            if (action == "missing-certificate" || action == "untrusted")
+                expected = "http.tls_peer_verification";
+            if (action == "downgrade")
+                expected = "http.tls_handshake";
+            if (!result.IsFailure)
+                return Result<int,string>.Failure("expected transport failure: " + expected);
+            if (result.Error != expected)
+                return Result<int,string>.Failure("unexpected error: " + result.Error);
+            return Result<int,string>.Success(0);
+        }
+        if (!result.IsSuccess)
+            return Result<int,string>.Failure(result.Error);
+
+        var response = result.Value;
+        if (action == "echo") {
+            if (response.status != 200 || response.body.Length != 3 || response.body.At(0) != 0u ||
+                response.body.At(1) != 255u || response.body.At(2) != 195u)
+                return Result<int,string>.Failure("chunked binary response mismatch");
+            int repeated = 0;
+            foreach (ClientHeader field in response.headers) {
+                if (field.name == "interim" || field.name == "trailer-value")
+                    return Result<int,string>.Failure("non-final response headers escaped");
+                if (field.name == "repeated")
+                    repeated = repeated + 1;
+            }
+            if (repeated != 2)
+                return Result<int,string>.Failure("response lost a repeated header");
+        }
+        if (action == "hybrid" && response.body.DecodeUtf8() != "hybrid fixture")
+            return Result<int,string>.Failure("hybrid peer returned unexpected response bytes");
+        return Result<int,string>.Success(response.status);
+    }
+}

@@ -62,7 +62,7 @@ endif()
 set_target_properties(pipeserve_tls PROPERTIES EXPORT_NAME PipeServe POSITION_INDEPENDENT_CODE ON)
 add_library(PipeServe::PipeServe ALIAS pipeserve_tls)
 
-option(PIPE_SERVE_BUILD_CLIENT "Build and install the outbound HTTP client" ON)
+option(PIPE_SERVE_BUILD_CLIENT "Build the C++ outbound compatibility component" OFF)
 if(PIPE_SERVE_BUILD_CLIENT)
     find_package(CURL 7.85 REQUIRED)
     find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS SSL)
@@ -96,25 +96,17 @@ if(PIPE_SERVE_BUILD_CLIENT)
     install(FILES native/HttpClient.hpp DESTINATION include)
     install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/client-generated/pipeserve-client-generated"
         DESTINATION include FILES_MATCHING PATTERN "*.hpp")
-
-    set(client_source_files ClientHeader.pipe ClientOrigin.pipe ClientOriginPolicy.pipe
-        ClientRequest.pipe ClientRequestPolicy.pipe ClientResponse.pipe ClientTlsIdentity.pipe IHttpClient.pipe)
-    set(client_source_manifest_entries)
-    foreach(source IN LISTS client_source_files)
-        set(source_file "${CMAKE_CURRENT_SOURCE_DIR}/src/Client/${source}")
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source_file}")
-        file(SHA256 "${source_file}" source_digest)
-        list(APPEND client_source_manifest_entries
-            "    {\"path\": \"${source}\", \"sha256\": \"${source_digest}\"}")
-        install(FILES "${source_file}" DESTINATION share/pipeserve/client/src)
-    endforeach()
-    list(JOIN client_source_manifest_entries ",\n" client_source_manifest_sources)
-    configure_file(cmake/ClientSourceLibrary.json.in "${CMAKE_CURRENT_BINARY_DIR}/client-library.json" @ONLY)
-
-    file(SHA256 "${CMAKE_CURRENT_BINARY_DIR}/client-library.json" client_source_manifest_digest)
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/client-library.json"
-        DESTINATION share/pipeserve/client RENAME library.json)
 endif()
+
+include(cmake/InstallClientSourceLibrary.cmake)
+pipeserve_install_client_source_library(
+    PipeServe.Client src/Client client client_source_manifest_digest
+    ClientHeader.pipe ClientOrigin.pipe ClientOriginPolicy.pipe ClientRequest.pipe
+    ClientRequestPolicy.pipe ClientResponse.pipe ClientTlsIdentity.pipe IHttpClient.pipe)
+pipeserve_install_client_source_library(
+    PipeServe.Client.Native native-client/src client-native native_client_manifest_digest
+    ClientConnection.pipe ClientEndpoint.pipe ClientRequestHead.pipe
+    ClientResponseHead.pipe ClientResponseReader.pipe HttpClient.pipe)
 
 option(PIPE_SERVE_BUILD_TESTS "Build bounded parser and lifecycle fixtures" ON)
 if(PIPE_SERVE_BUILD_TESTS)
