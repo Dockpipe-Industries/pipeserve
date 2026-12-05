@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeServe.Client.Native;
+
+public Class FileBodySink : IHttpBodySink {
+    private const int ChunkBytes = 65536;
+    private string directory;
+    private ByteBuffer buffered = ByteBuffer.Empty();
+    private int files = 0;
+
+    public FileBodySink(string path) {
+        directory = path;
+    }
+
+    public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
+        if (bytes.Length > ChunkBytes)
+            return Result<void,string>.Failure("fixture chunk exceeded its buffer budget");
+        if (buffered.Length + bytes.Length > ChunkBytes)
+            try Flush(token);
+        buffered.Append(bytes);
+        return Result<void,string>.Success();
+    }
+
+    public Result<void,string> Finish(CancellationToken token) {
+        try Flush(token);
+        return File.WriteBytesAtomic(directory + "/response.parts",
+            ByteBuffer.FromUtf8(string.FromInt(files)), 8, token);
+    }
+
+    private Result<void,string> Flush(CancellationToken token) {
+        if (buffered.Length == 0)
+            return Result<void,string>.Success();
+        string path = directory + "/response.body." + string.FromInt(files);
+        try File.WriteBytesAtomic(path, buffered, ChunkBytes, token);
+        files = files + 1;
+        buffered = ByteBuffer.Empty();
+        return Result<void,string>.Success();
+    }
+}

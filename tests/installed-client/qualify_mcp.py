@@ -68,15 +68,24 @@ def stage(harness, directory):
         baseline.opener = pipeserve_wire.browser_reference_opener()''', 1)
         path.write_text(source, encoding="utf-8")
 
+    path = directory / "verify.py"
+    source = path.read_text(encoding="utf-8")
+    source = replace_exact(source, "import adapter_contract as fixture\n",
+                           "import adapter_contract as fixture\nimport pipeserve_wire\n", 1)
+    source = replace_exact(source, "fixture.browser_fixture_page()", "pipeserve_wire.browser_fixture_page()", 1)
+    path.write_text(source, encoding="utf-8")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mcp_checkout", type=Path)
     parser.add_argument("installed_client_request", type=Path)
     args = parser.parse_args()
+    request = args.installed_client_request.resolve(strict=True)
     env = {
         **os.environ,
-        "PIPE_SERVE_MCP_REQUEST": str(args.installed_client_request.resolve(strict=True)),
+        "PIPE_SERVE_MCP_REQUEST": str(request),
+        "PIPE_SERVE_BROWSER_PEER": str(request.with_name("BrowserPeer")),
     }
     with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:
         scripts = Path(directory) / "scripts"

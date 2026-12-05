@@ -4,6 +4,7 @@ module PipeServe.Client.Native;
 import PipeServe.Client;
 
 public Class ClientResponseReader {
+    private const int BodyChunkBytes = 65536;
     private ClientConnection connection;
     private ByteBuffer buffered = ByteBuffer.Empty();
     private ByteBuffer delimiter = ByteBuffer.FromUtf8("\r\n");
@@ -14,29 +15,29 @@ public Class ClientResponseReader {
         connection = stream;
     }
 
-    public Result<ClientResponse,string> Receive(string method, int limit, CancellationToken token) {
+    public Result<StreamedResponse,string> Receive(string method, int limit, IHttpBodySink sink, CancellationToken token) {
         var head = ReadHead(token);
         while (head.IsSuccess && head.Value.status < 200) {
             if (head.Value.status == 101)
-                return Result<ClientResponse,string>.Failure("http.transport_failure");
+                return Result<StreamedResponse,string>.Failure("http.transport_failure");
             head = ReadHead(token);
         }
 
         if (head.IsCancelled)
-            return Result<ClientResponse,string>.Cancelled(head.Error);
+            return Result<StreamedResponse,string>.Cancelled(head.Error);
         if (head.IsFailure)
-            return Result<ClientResponse,string>.Failure(head.Error);
+            return Result<StreamedResponse,string>.Failure(head.Error);
 
         int status = head.Value.status;
         if (method == "HEAD" || status == 204 || status == 205 || status == 304)
-            return Result<ClientResponse,string>.Success(ClientResponse(status, head.Value.headers, ByteBuffer.Empty()));
+            return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, 0));
 
-        var body = ReadBody(head.Value, limit, token);
+        var body = TransferBody(head.Value, limit, sink, token);
         if (body.IsCancelled)
-            return Result<ClientResponse,string>.Cancelled(body.Error);
+            return Result<StreamedResponse,string>.Cancelled(body.Error);
         if (body.IsFailure)
-            return Result<ClientResponse,string>.Failure(body.Error);
-        return Result<ClientResponse,string>.Success(ClientResponse(status, head.Value.headers, body.Value));
+            return Result<StreamedResponse,string>.Failure(body.Error);
+        return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, body.Value));
     }
 
     private Result<ClientResponseHead,string> ReadHead(CancellationToken token) {
@@ -87,70 +88,89 @@ public Class ClientResponseReader {
         return Result<ClientResponseHead,string>.Success(ClientResponseHead(status, headers, length, chunked));
     }
 
-    private Result<ByteBuffer,string> ReadBody(ClientResponseHead head, int limit, CancellationToken token) {
+    private Result<int,string> TransferBody(ClientResponseHead head, int limit, IHttpBodySink sink, CancellationToken token) {
         if (head.chunked)
-            return ReadChunks(limit, token);
+            return TransferChunks(limit, sink, token);
         if (head.length > limit)
-            return Result<ByteBuffer,string>.Failure("http.response_body_limit");
+            return Result<int,string>.Failure("http.response_body_limit");
         if (head.length >= 0)
-            return ReadExact(head.length, token);
+            return TransferExact(head.length, sink, token);
 
-        var body = ByteBuffer.Empty();
+        int written = 0;
         while (true) {
-            if (buffered.Length > limit - body.Length)
-                return Result<ByteBuffer,string>.Failure("http.response_body_limit");
-            body.Append(buffered);
-            buffered = ByteBuffer.Empty();
-            var data = connection.Read(4096, token);
-            if (!data.IsSuccess)
-                return data;
-            if (data.Value.Length == 0)
-                return Result<ByteBuffer,string>.Success(body);
-            buffered = data.Value;
+            if (buffered.Length > limit - written)
+                return Result<int,string>.Failure("http.response_body_limit");
+            if (buffered.Length != 0) {
+                int count = buffered.Length;
+                try AcceptBytes(count, sink, token);
+                written = written + count;
+                continue;
+            }
+            var data = try connection.Read(BodyChunkBytes, token);
+            if (data.Length == 0)
+                return Result<int,string>.Success(written);
+            buffered = data;
         }
     }
 
-    private Result<ByteBuffer,string> ReadChunks(int limit, CancellationToken token) {
-        var body = ByteBuffer.Empty();
+    private Result<int,string> TransferChunks(int limit, IHttpBodySink sink, CancellationToken token) {
+        int written = 0;
         var semicolon = ByteBuffer.FromUtf8(";");
         while (true) {
-            var line = ReadLine(1024, token);
-            if (!line.IsSuccess)
-                return line;
-            int digits = line.Value.IndexOf(semicolon, 0);
-            if (digits < 0)
-                digits = line.Value.Length;
-            int length = ReadNumber(line.Value, 16, 0, digits);
-            if (length < 0 || !ClientRequestHead.ValidHeaderValue(line.Value, true))
-                return Result<ByteBuffer,string>.Failure("http.transport_failure");
-            if (length > limit - body.Length)
-                return Result<ByteBuffer,string>.Failure("http.response_body_limit");
+            var line = try ReadLine(1024, token);
+            int digits = line.IndexOf(semicolon, 0);
+            if (digits < 0) {
+                digits = line.Length;
+            } else if (!ClientRequestHead.ValidHeaderValue(line.Slice(digits + 1, line.Length - digits - 1), true)) {
+                return Result<int,string>.Failure("http.transport_failure");
+            }
+            int length = ReadNumber(line, 16, 0, digits);
+            if (length < 0)
+                return Result<int,string>.Failure("http.transport_failure");
+            if (length > limit - written)
+                return Result<int,string>.Failure("http.response_body_limit");
             if (length == 0)
                 break;
 
-            var data = ReadExact(length, token);
-            if (!data.IsSuccess)
-                return data;
-            body.Append(data.Value);
-            var ending = ReadExact(2, token);
-            if (!ending.IsSuccess)
-                return ending;
-            if (ending.Value.At(0) != 13u || ending.Value.At(1) != 10u)
-                return Result<ByteBuffer,string>.Failure("http.transport_failure");
+            var accepted = try TransferExact(length, sink, token);
+            written = written + accepted;
+            var ending = try ReadExact(2, token);
+            if (ending.At(0) != 13u || ending.At(1) != 10u)
+                return Result<int,string>.Failure("http.transport_failure");
         }
 
         while (true) {
-            var trailer = ReadHeaderLine(token);
-            if (!trailer.IsSuccess)
-                return trailer;
-            if (trailer.Value.Length == 0)
-                return Result<ByteBuffer,string>.Success(body);
+            var trailer = try ReadHeaderLine(token);
+            if (trailer.Length == 0)
+                return Result<int,string>.Success(written);
             if (!CountHeader())
-                return Result<ByteBuffer,string>.Failure("http.response_header_limit");
-            var field = ParseHeader(trailer.Value);
-            if (field.IsFailure)
-                return Result<ByteBuffer,string>.Failure(field.Error);
+                return Result<int,string>.Failure("http.response_header_limit");
+            var field = try ParseHeader(trailer);
         }
+    }
+
+    private Result<int,string> TransferExact(int length, IHttpBodySink sink, CancellationToken token) {
+        int written = 0;
+        while (written < length) {
+            if (buffered.Length == 0) {
+                var data = try connection.Read(BodyChunkBytes, token);
+                if (data.Length == 0)
+                    return Result<int,string>.Failure("http.transport_failure");
+                buffered = data;
+            }
+            int count = length - written;
+            if (count > buffered.Length)
+                count = buffered.Length;
+            try AcceptBytes(count, sink, token);
+            written = written + count;
+        }
+        return Result<int,string>.Success(written);
+    }
+
+    private Result<void,string> AcceptBytes(int count, IHttpBodySink sink, CancellationToken token) {
+        try sink.Write(buffered.Slice(0, count), token);
+        buffered = buffered.Slice(count, buffered.Length - count);
+        return Result<void,string>.Success();
     }
 
     private Result<ByteBuffer,string> ReadExact(int length, CancellationToken token) {

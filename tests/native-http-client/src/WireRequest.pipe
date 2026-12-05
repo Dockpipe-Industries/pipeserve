@@ -14,7 +14,7 @@ public Class WireRequest {
             target = arguments.At(2)
         };
         string bounds = arguments.At(3);
-        if (bounds == "full") {
+        if (bounds == "full" || bounds == "stream") {
             request.maxRequestBytes = ClientRequestPolicy.MaximumBodyBytes;
             request.maxResponseBytes = ClientRequestPolicy.MaximumBodyBytes;
         } else if (bounds != "preview") {
@@ -32,16 +32,27 @@ public Class WireRequest {
         request.headers = try ReadHeaders(wireHeaders);
         request.body = try File.ReadBytes(directory + "/request.body", request.maxRequestBytes, token);
 
+        if (bounds == "stream") {
+            var sink = new FileBodySink(directory);
+            var streamed = try HttpClient.SendStream(request, HttpClient.MaximumStreamBytes, sink, token);
+            try sink.Finish(token);
+            try WriteHeaders(directory, streamed.headers, token);
+            return Result<int,string>.Success(streamed.status);
+        }
         var response = try HttpClient.Send(request, token);
+        try WriteHeaders(directory, response.headers, token);
+        try File.WriteBytesAtomic(directory + "/response.body", response.body, request.maxResponseBytes, token);
+        return Result<int,string>.Success(response.status);
+    }
+
+    private static Result<void,string> WriteHeaders(string directory, List<ClientHeader> fields, CancellationToken token) {
         var headers = ByteBuffer.Empty();
-        foreach (ClientHeader field in response.headers) {
+        foreach (ClientHeader field in fields) {
             headers.Append(ByteBuffer.FromUtf8(field.name + ": "));
             headers.Append(field.value);
             headers.Append(ByteBuffer.FromUtf8("\r\n"));
         }
-        try File.WriteBytesAtomic(directory + "/response.headers", headers, ClientRequestPolicy.MaximumHeaderBytes, token);
-        try File.WriteBytesAtomic(directory + "/response.body", response.body, request.maxResponseBytes, token);
-        return Result<int,string>.Success(response.status);
+        return File.WriteBytesAtomic(directory + "/response.headers", headers, ClientRequestPolicy.MaximumHeaderBytes, token);
     }
 
     private static Result<ByteBuffer,string> ReadOptionalPem(string path, CancellationToken token) {

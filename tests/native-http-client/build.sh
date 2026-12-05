@@ -48,3 +48,5 @@ compile ClientContract
 compile McpSmoke
 compile CancelledClient
 compile WireRequest
+compile StreamingPeer
+compile BrowserPeer

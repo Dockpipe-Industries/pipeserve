@@ -6,36 +6,51 @@ import PipeLang.Tls;
 import PipeServe.Client;
 
 public Class HttpClient {
+    public const int MaximumStreamBytes = 10485760;
+
     public static Result<ClientResponse,string> Send(ClientRequest request, CancellationToken token) {
+        var sink = new MemoryBodySink();
+        var response = SendStream(request, request.maxResponseBytes, sink, token);
+        if (response.IsCancelled)
+            return Result<ClientResponse,string>.Cancelled(response.Error);
+        if (response.IsFailure)
+            return Result<ClientResponse,string>.Failure(response.Error);
+        return Result<ClientResponse,string>.Success(ClientResponse(response.Value.status, response.Value.headers, sink.Bytes()));
+    }
+
+    public static Result<StreamedResponse,string> SendStream(ClientRequest request, int limit, IHttpBodySink sink,
+                                                             CancellationToken token) {
+        if (limit < 0 || limit > MaximumStreamBytes)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
         if (token.IsCancellationRequested)
-            return Result<ClientResponse,string>.Cancelled("http.cancelled");
+            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
         var origins = new ClientOriginPolicy();
         var scheme = origins.Classify(request.origin);
         if (scheme == ClientOrigin.Invalid)
-            return Result<ClientResponse,string>.Failure("http.invalid_request");
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
 
         bool encrypted = scheme == ClientOrigin.Https;
         var endpoint = ClientRequestHead.Endpoint(request.origin, encrypted);
         var head = ClientRequestHead.Build(request, endpoint);
         if (head.IsFailure)
-            return Result<ClientResponse,string>.Failure(head.Error);
+            return Result<StreamedResponse,string>.Failure(head.Error);
 
         var policy = new ClientRequestPolicy();
         var tls = request.tls;
         if (!policy.AllowsIdentity(encrypted, tls.requireHybridKeyExchange, tls.authorityPem.Length,
                                    tls.certificatePem.Length, tls.privateKeyPem.Length))
-            return Result<ClientResponse,string>.Failure("http.invalid_tls_configuration");
+            return Result<StreamedResponse,string>.Failure("http.invalid_tls_configuration");
 
         var deadline = Tcp.DeadlineAfter(request.timeoutMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
-            return Result<ClientResponse,string>.Failure("http.invalid_request");
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
         var opened = Tcp.Connect(endpoint.address, endpoint.port, deadline.deadline, token);
         if (opened.outcome == TcpOutcome.Cancelled)
-            return Result<ClientResponse,string>.Cancelled("http.cancelled");
+            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
         if (opened.outcome == TcpOutcome.TimedOut)
-            return Result<ClientResponse,string>.Failure("http.timeout");
+            return Result<StreamedResponse,string>.Failure("http.timeout");
         if (opened.outcome != TcpOutcome.Success)
-            return Result<ClientResponse,string>.Failure("http.transport_failure");
+            return Result<StreamedResponse,string>.Failure("http.transport_failure");
 
         var stream = new ClientConnection(opened.handle, deadline.deadline);
         try {
@@ -46,20 +61,20 @@ public Class HttpClient {
                 var secured = stream.Upgrade(endpoint.ip, TlsCredentials(tls.authorityPem, tls.certificatePem, tls.privateKeyPem),
                                              exchange, token);
                 if (secured.IsCancelled)
-                    return Result<ClientResponse,string>.Cancelled(secured.Error);
+                    return Result<StreamedResponse,string>.Cancelled(secured.Error);
                 if (secured.IsFailure)
-                    return Result<ClientResponse,string>.Failure(secured.Error);
+                    return Result<StreamedResponse,string>.Failure(secured.Error);
             }
 
             var sent = stream.Write(head.Value, token);
             if (sent.IsSuccess && request.body.Length != 0)
                 sent = stream.Write(request.body, token);
             if (sent.IsCancelled)
-                return Result<ClientResponse,string>.Cancelled(sent.Error);
+                return Result<StreamedResponse,string>.Cancelled(sent.Error);
             if (sent.IsFailure)
-                return Result<ClientResponse,string>.Failure(sent.Error);
+                return Result<StreamedResponse,string>.Failure(sent.Error);
             var receiver = new ClientResponseReader(stream);
-            return receiver.Receive(request.method, request.maxResponseBytes, token);
+            return receiver.Receive(request.method, limit, sink, token);
         } finally {
             stream.Release();
         }

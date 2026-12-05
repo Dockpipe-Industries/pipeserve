@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Adapter for the pinned MCP fixture's urllib response interface."""
 
+import contextlib
 import http.client
 import io
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import ssl
 import subprocess
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 
@@ -38,10 +40,12 @@ class Response(io.BytesIO):
 
 
 class Opener:
-    def __init__(self, tls, preview_bounds=True):
+    def __init__(self, tls, preview_bounds=True, stream=False):
         self.tls = tls
         self.addheaders = []
         self.bounds = "preview" if preview_bounds else "full"
+        if stream:
+            self.bounds = "stream"
 
     def open(self, request, timeout):
         if timeout != 8:
@@ -68,17 +72,38 @@ class Opener:
             if result.returncode:
                 diagnostic = result.stderr.decode("ascii").strip() or f"fixture exited {result.returncode}"
                 raise WireFailure(diagnostic)
-            return Response(
-                int(result.stdout), (transfer / "response.headers").read_bytes(),
-                (transfer / "response.body").read_bytes(),
-            )
+            if self.bounds == "stream":
+                count = int((transfer / "response.parts").read_text(encoding="ascii"))
+                body = b"".join((transfer / f"response.body.{part}").read_bytes() for part in range(count))
+            else:
+                body = (transfer / "response.body").read_bytes()
+            return Response(int(result.stdout), (transfer / "response.headers").read_bytes(), body)
+
+
+@contextlib.contextmanager
+def browser_fixture_page():
+    with tempfile.TemporaryDirectory(prefix="pipeserve-browser-peer-") as directory:
+        ready = Path(directory) / "listener"
+        with subprocess.Popen([os.environ["PIPE_SERVE_BROWSER_PEER"], ready], stdout=subprocess.DEVNULL) as peer:
+            try:
+                deadline = time.monotonic() + 5
+                while not ready.is_file():
+                    if peer.poll() is not None or time.monotonic() >= deadline:
+                        raise WireFailure("native browser fixture did not publish its listener")
+                    time.sleep(0.02)
+                yield ready.read_text(encoding="ascii")
+            finally:
+                if peer.poll() is None:
+                    peer.terminate()
+                try:
+                    peer.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    peer.kill()
+                    peer.wait(timeout=2)
 
 
 def browser_reference_opener():
-    # The independent REST reference returns a full PNG in one JSON body.
-    # The tested MCP path and paged REST reads use the installed client.
-    from mcp_contract import RejectRedirects
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), RejectRedirects())
+    return Opener(None, preview_bounds=False, stream=True)
 
 
 def require_certificate(origin, authority):

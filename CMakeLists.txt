@@ -106,7 +106,7 @@ pipeserve_install_client_source_library(
 pipeserve_install_client_source_library(
     PipeServe.Client.Native native-client/src client-native native_client_manifest_digest
     ClientConnection.pipe ClientEndpoint.pipe ClientRequestHead.pipe
-    ClientResponseHead.pipe ClientResponseReader.pipe HttpClient.pipe)
+    ClientResponseHead.pipe ClientResponseReader.pipe HttpClient.pipe IHttpBodySink.pipe MemoryBodySink.pipe StreamedResponse.pipe)
 
 option(PIPE_SERVE_BUILD_TESTS "Build bounded parser and lifecycle fixtures" ON)
 if(PIPE_SERVE_BUILD_TESTS)

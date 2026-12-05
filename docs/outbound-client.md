@@ -111,16 +111,17 @@ refused in hybrid mode.
 The native MCP smoke passed with the pinned direct host and installed
 workflow. The full pinned acceptance replay also passed with `WireRequest`,
 including per-request MCP, browser PNG reconstruction and all 129 installed
-descriptor digests. Its two independent full-image reference calls still
-use the reference transport because that response exceeds the PipeLang
-scalar body limit.
+descriptor digests. The reference navigation and full-image capture now
+use the same native HTTP transport. The full capture transferred 1,100,956
+JSON bytes and retained the existing byte-for-byte check of the 825,648-byte
+PNG across MCP and REST readback.
 
 | Native proof input | SHA-256 |
 | --- | --- |
 | PipeLang SDK manifest at `78a0466` | `16a7d01334afcad6781137d2acac099c61d8bfed061bb9b559bf6138026cb86b` |
 | PipeLang native link SDK manifest | `3299a3a0010c26644a93cd4bef6dcb8c79df02948f4cd091d8ae53351bed3e7f` |
 | OpenSSL 3.5.10 TLS dependency manifest | `69d15ff58989671b1988355a5c8707b56b2e4609bdfb816cadd13944d4de11ff` |
-| PipeServe native source library manifest | `7f4e27746617d3511e8816e17ef375287b45410c7f0bc9728defcdd717e1e72a` |
+| PipeServe native source library manifest | `47b175af963865da6d6a89a1c607e9747f2e2b788f9ea840da4bacdd108b6ce7` |
 
 ## SDK prerequisites and earlier compiler evidence
 
@@ -190,18 +191,43 @@ This compiler probe describes the SDK before the installed native binding,
 TCP, TLS and managed-process stories merged. The native implementation uses
 those SDK contracts. The original acceptance runner still hosts the full
 workflow, browser, cancellation and descriptor assertions in Python. It
-invokes an ordinary PipeLang executable for its bounded wire requests.
+invokes an ordinary PipeLang executable for its bounded and streamed wire requests.
 
-The MCP browser's independent REST reference does two full-image requests.
-Its existing client admits up to 10 MiB. PipeLang bounds a single `ByteBuffer`
-and the aggregate owned storage of a list at 1 MiB each. The dense navigation
-response exceeds the client limit and returns `http.response_body_limit`.
-The harness therefore retains its independent reference transport for those
-two calls and sends the MCP and paged REST screenshot calls through PipeServe.
-To move the full-image reference to an ordinary PipeLang test, qualify a
-bounded streaming reader or sink that processes at least 10 MiB without
-retaining the complete response, rejects an over-limit stream and propagates
-deadline and cancellation with cleanup.
+## Streaming responses and replay parity
+
+`HttpClient.SendStream(request, limit, sink, token)` transfers up to 10 MiB
+to an `IHttpBodySink` in ordered chunks of at most 64 KiB. It reports status,
+final headers, and the accepted body byte count on success. The limit is
+inclusive and separate from `ClientRequest.maxResponseBytes`, which still
+governs buffered `Send`. Sink writes are synchronous. A late transport error,
+sink failure, or cancellation can leave a prefix with the sink. The sink owns
+that prefix and any publication or rollback policy. The fixture writes private
+parts of at most 64 KiB and publishes a part count only after success.
+
+Run `tests/native-http-client/verify-stream.sh` with the compiled native test
+directory in `PIPESERVE_NATIVE_PROOF`. The PipeLang peers exercise fixed-length,
+chunked and close-delimited 10 MiB bodies and one excess byte after the limit.
+A checksum derived from the independent zero-byte source verifies the accepted
+body. The pinned MCP replay uses the native browser page server and streams
+the large REST reference through the same client.
+
+The existing Python replay still owns the complete test assertions, including
+structural JSON equality, canonical tool descriptor digests, and PNG/Base64
+comparison. Keep that harness as the parity gate until the native replay
+produces the same evidence.
+
+At PipeLang dev `78a046634b3c1f25b9b7ab407e922cc9a90788a6`, a clean
+ordinary `pipelang build` with the pinned `PipeLang.Json` source library
+imports the JSON declarations and runs a static integer control. Adding
+`var reader = new JsonReader();` to that entry fails before publication with
+`new constructor syntax requires an ordinary non-exported Class`. The
+installed reader is a host interface. [PipeLang #148](https://github.com/Dockpipe-Industries/pipelang/issues/148)
+tracks the ordinary native JSON binding. The MCP consumer also needs owned
+member and array traversal, structural comparison, canonical rendering that
+reproduces all 129 pinned descriptor digests, and streamed handling of the
+browser image's large JSON string. The catalog fixture still uses server-only
+HTTPS for the DockPipe CLI's checksum-checked package install. The current
+PipeLang `Tls.Accept` requires a client certificate.
 
 ## Linux x64 qualification
 
