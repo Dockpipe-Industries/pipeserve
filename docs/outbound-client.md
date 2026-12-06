@@ -242,13 +242,14 @@ tracks the async I/O and consumer compatibility requirements for this port.
 ## Linux x64 qualification
 
 The canonical PipeServe GitHub Actions workflow provisions the pinned installed
-PipeLang SDK, link SDK and OpenSSL native dependency manifest before compiling
-`tooling/native-build/src/Entry.pipe` as `PipeServe.Build.Entry.Run`. The
-compile uses `PipeLang.Native`, `PipeLang.Processes`, and `PipeLang.Json`
-from that SDK. The CI test step passes a declarative file with one argument
-per line to the compiled entry, runs it under an independent timeout, and
-audits its process tree. SDK and provider provisioning remain separate upstream
-build steps.
+PipeLang SDK, link SDK, and native dependency manifests for OpenSSL and Rustls.
+The compile step passes a declarative argument file directly to `pipelang build`
+to build `tooling/native-build/src/Entry.pipe` as `PipeServe.Build.Entry.Run`.
+The source-library reference document pins `PipeLang.Native`,
+`PipeLang.Processes`, and `PipeLang.Json` to that SDK. Each CI test step passes
+a declarative file with one argument per line to the compiled entry and runs
+under an independent timeout. CI audits the compile and outbound test process
+tree. SDK and provider provisioning remain separate upstream build steps.
 
 For local qualification, copy the compile command and source-library reference
 definition from the workflow, using the installed SDK and link SDK from the

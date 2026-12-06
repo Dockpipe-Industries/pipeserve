@@ -78,6 +78,7 @@ jobs:
           {
             echo "PIPE_SERVE_SDK_PREFIX=$sdk"
             echo "PIPE_SERVE_POLICY_LINK_SDK=$link_sdk"
+            echo "PIPE_SERVE_LINK_SHA256=$(cat "$link_sdk/link-sdk.sha256")"
             echo "PIPE_SERVE_POLICY_LLC=$(command -v llc)"
             echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
             echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
@@ -150,28 +151,53 @@ jobs:
             echo "PIPE_SERVE_NATIVE_PROVIDER=$provider"
             echo "PIPE_SERVE_NATIVE_PROVIDER_SHA256=$(digest "$provider/native.json")"
           } >> "$GITHUB_ENV"
-      - name: Compile the PipeServe tooling with the pinned installed SDK
+      - name: Write the pinned source references for PipeServe tooling
+        shell: /usr/bin/cp {0} .ci-pipeserve-build-libraries.json
         run: |
-          sdk="$PIPE_SERVE_SDK_PREFIX"
-          link="$PIPE_SERVE_POLICY_LINK_SDK"
-          sdk_pin="$PIPE_SERVE_SDK_MANIFEST_SHA256"
-          link_pin="$(cat "$link/link-sdk.sha256")"
-          refs="$RUNNER_TEMP/pipeserve-build-libraries.json"
-          jq -n --arg pin "$sdk_pin" '{
-            protocol: "pipelang.source-library-references.v1",
-            libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
-              map({sdk_library: ., sdk_manifest_sha256: $pin}))
-          }' > "$refs"
-          /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec \
-            "$sdk/bin/pipelang" build \
-            --project-root "$GITHUB_WORKSPACE/tooling/native-build" --project-entry Entry.pipe \
-            --source-libraries "$refs" --sdk-prefix "$sdk" \
-            --sdk-manifest "$sdk/share/pipelang-model/sdk-manifest.json" --sdk-manifest-sha256 "$sdk_pin" \
-            --link-sdk "$link" --link-sdk-sha256 "$link_pin" \
-            --llc "$PIPE_SERVE_POLICY_LLC" --linker /usr/bin/ld \
-            --target linux-x64 --profile release --entry PipeServe.Build.Entry.Run \
-            --output "$GITHUB_WORKSPACE/.ci-pipeserve-build"
-          echo "PIPE_SERVE_LINK_SHA256=$link_pin" >> "$GITHUB_ENV"
+          {
+            "protocol": "pipelang.source-library-references.v1",
+            "libraries": [
+              {"sdk_library": "PipeLang.Native", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
+              {"sdk_library": "PipeLang.Processes", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
+              {"sdk_library": "PipeLang.Json", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"}
+            ]
+          }
+      - name: Compile the PipeServe tooling with the pinned installed SDK
+        shell: >-
+          /usr/bin/timeout --kill-after=5s 150s
+          /usr/bin/xargs --delimiter=\n --arg-file={0}
+          /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec --
+        run: |
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}/bin/pipelang
+          build
+          --project-root
+          ${{ github.workspace }}/tooling/native-build
+          --project-entry
+          Entry.pipe
+          --source-libraries
+          ${{ github.workspace }}/.ci-pipeserve-build-libraries.json
+          --sdk-prefix
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          --sdk-manifest
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}/share/pipelang-model/sdk-manifest.json
+          --sdk-manifest-sha256
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          --link-sdk
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          --link-sdk-sha256
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          --llc
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          --linker
+          /usr/bin/ld
+          --target
+          linux-x64
+          --profile
+          release
+          --entry
+          PipeServe.Build.Entry.Run
+          --output
+          ${{ github.workspace }}/.ci-pipeserve-build
       - name: Qualify the installed native outbound client
         env:
           http_proxy: http://127.0.0.1:1
