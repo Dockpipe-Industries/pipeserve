@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+public Class SdkAdmission {
+    public static Result<void,string> Verify(BuildInputs inputs, CancellationToken token) {
+        string manifest = inputs.sdk + "/share/pipelang-model/sdk-manifest.json";
+        try Command.VerifyDigest(manifest, inputs.sdkDigest, token);
+        try VerifyVerifier(inputs.sdk, manifest, token);
+        string verifier = inputs.sdk + "/bin/pipelang-sdk-tool";
+        try Command.Execute(verifier, ["verify", "--prefix", inputs.sdk, "--manifest", manifest,
+            "--sha256", inputs.sdkDigest], "/", 30000, token);
+        return Command.Execute(verifier, ["verify", "--prefix", inputs.linkSdk, "--manifest",
+            inputs.linkSdk + "/link-sdk.json", "--sha256", inputs.linkDigest], "/", 30000, token);
+    }
+
+    private static Result<void,string> VerifyVerifier(string sdk, string manifestPath, CancellationToken token) {
+        var reader = Json.CreateReader();
+        try {
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+            try {
+                var manifest = new Manifest(reader);
+                var root = try manifest.Read(document, manifestPath, token);
+                var files = try manifest.Member(root, "files");
+                int count = try manifest.Count(files);
+                for (int index = 0; index < count; index = index + 1) {
+                    var file = try manifest.At(files, index);
+                    string path = try manifest.Text(file, "path");
+                    if (path == "bin/pipelang-sdk-tool") {
+                        string pin = try manifest.Text(file, "sha256");
+                        return Command.VerifyDigest(sdk + "/" + path, pin, token);
+                    }
+                }
+                return Result<void,string>.Failure("pinned SDK manifest has no verifier executable");
+            } finally {
+                var closed = reader.CloseDocument(document);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+}

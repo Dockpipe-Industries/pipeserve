@@ -13,7 +13,8 @@ public Class Entry {
         if (operation != "install" && operation != "test" && operation != "test-hybrid" && operation != "test-installed")
             return Usage();
         var inputs = try BuildArguments.Parse(values, token);
-        try ClientBuild.VerifyTools(inputs, token);
+        try SdkAdmission.Verify(inputs, token);
+        try Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
 
         string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", inputs.output + ".stage.XXXXXXXX"],
             "/", 3000, token);
