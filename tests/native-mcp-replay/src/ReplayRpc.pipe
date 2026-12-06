@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+import PipeLang.Processes;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+public Class ReplayRpc {
+    public const string ModernVersion = "2026-07-28";
+    private const string ModernMetadata = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
+        + "\"io.modelcontextprotocol/clientInfo\":{\"name\":\"dockpipe-modern-fixture\",\"version\":\"1\"},"
+        + "\"io.modelcontextprotocol/clientCapabilities\":{}}";
+
+    private JsonReader reader;
+    private ReplayJson json;
+    private ReplaySession session;
+    private string executable;
+    private string workspace;
+    private string origin;
+    private string restOrigin;
+    private string credentials;
+    private string caller;
+    private string operatorFile;
+
+    public ReplayRpc(JsonReader reader, ReplaySession session, Array<string> arguments, string workspace) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.session = session;
+        this.origin = arguments.At(1);
+        this.caller = arguments.At(2);
+        this.credentials = arguments.At(3);
+        this.restOrigin = arguments.At(4);
+        this.operatorFile = arguments.At(5);
+        this.executable = arguments.At(7);
+        this.workspace = workspace;
+    }
+
+    public Result<JsonNode,string> Modern(int document, string method, string tool, string parameters, CancellationToken token) {
+        string path = workspace + "/rpc-request.json";
+        string resultPath = workspace + "/rpc-response.json";
+        if (parameters == "{}")
+            parameters = "{" + ModernMetadata + "}";
+        else
+            parameters = WithModernMetadata(parameters);
+
+        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(parameters), 16384, token);
+        try RunWorker(["modern-rpc", origin, caller, credentials, method, tool, path, resultPath], token);
+
+        var body = try File.ReadBytes(resultPath, 65536, token);
+        var result = try session.ReadResult(document, body, "1", token);
+        if (!(try reader.FindMember(result, "error")).HasValue) {
+            if ((try json.Text(try json.Member(result, "resultType"))) != "complete")
+                return Result<JsonNode,string>.Failure(method + " omitted the result type");
+            var metadata = try json.Member(result, "_meta");
+            var serverInfo = try json.Member(metadata, "io.modelcontextprotocol/serverInfo");
+        }
+        return Result<JsonNode,string>.Success(result);
+    }
+
+    public Result<JsonNode,string> ModernTool(int document, string tool, string arguments, CancellationToken token) {
+        string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
+        var result = try Modern(document, "tools/call", tool, parameters, token);
+        return Structured(result);
+    }
+
+    private static pure string WithModernMetadata(string parameters) {
+        var bytes = ByteBuffer.FromUtf8(parameters);
+        return "{" + ModernMetadata + "," + bytes.Slice(1, bytes.Length - 1).DecodeUtf8();
+    }
+
+    public Result<JsonNode,string> LegacyTool(int document, string tool, string arguments, CancellationToken token) {
+        string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
+        string path = workspace + "/rpc-request.json";
+        string resultPath = workspace + "/rpc-response.json";
+        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(parameters), 16384, token);
+        try RunWorker(["legacy-rpc", origin, caller, credentials, path, resultPath], token);
+        var body = try File.ReadBytes(resultPath, 65536, token);
+        var result = try session.ReadResult(document, body, "1", token);
+        return Structured(result);
+    }
+
+    public Result<void,string> Unauthorized(string method, string route, string payload, CancellationToken token) {
+        string keyFile = workspace + "/denied-bearer";
+        string path = workspace + "/rest-request.json";
+        string resultPath = workspace + "/rest-response.json";
+        try File.WriteBytesAtomic(keyFile, ByteBuffer.FromUtf8("fixture-invalid-bearer"), 256, token);
+        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(payload), 16384, token);
+        return RunWorker(["rest-rpc", restOrigin, keyFile, method, route, path, resultPath, "401"], token);
+    }
+
+    public Result<JsonNode,string> Structured(JsonNode result) {
+        var failed = try reader.FindMember(result, "isError");
+        if (failed.HasValue && try reader.BoolValue(failed.Value))
+            return Result<JsonNode,string>.Failure("MCP tool reported an error");
+        var content = try json.Member(result, "structuredContent");
+        if (try reader.Kind(content) != JsonKind.Object)
+            return Result<JsonNode,string>.Failure("MCP supplied malformed structured content");
+        return Result<JsonNode,string>.Success(content);
+    }
+
+    public Result<JsonNode,string> Rest(int document, bool approver, string method, string route,
+                                       string payload, int status, CancellationToken token) {
+        string keyFile = caller;
+        if (approver)
+            keyFile = operatorFile;
+        string path = workspace + "/rest-request.json";
+        string resultPath = workspace + "/rest-response.json";
+        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(payload), 16384, token);
+        try RunWorker(["rest-rpc", restOrigin, keyFile, method, route, path, resultPath, string.FromInt(status)], token);
+
+        var body = try File.ReadBytes(resultPath, 65536, token);
+        if (status >= 400)
+            body = ByteBuffer.FromUtf8("{}");
+        return json.Read(document, body, token);
+    }
+
+    public static Result<int,string> RunRest(Array<string> arguments, CancellationToken token) {
+        var bearer = try File.ReadBytes(arguments.At(2), 256, token);
+        var request = new ClientRequest { method = arguments.At(3), origin = arguments.At(1), target = arguments.At(4) };
+        request.body = try File.ReadBytes(arguments.At(5), 16384, token);
+        request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer.DecodeUtf8())));
+        if (request.body.Length != 0)
+            request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
+
+        var response = try HttpClient.Send(request, token);
+        if (string.FromInt(response.status) != arguments.At(7))
+            return Result<int,string>.Failure(arguments.At(4) + " returned HTTP " + string.FromInt(response.status));
+        if (response.status < 400 && response.body.Length != 0) {
+            bool jsonContent = false;
+            foreach (ClientHeader header in response.headers) {
+                if (header.name == "content-type")
+                    jsonContent = header.value.DecodeUtf8() == "application/json";
+            }
+            if (!jsonContent)
+                return Result<int,string>.Failure("REST response omitted JSON content type");
+        }
+        try File.WriteBytesAtomic(arguments.At(6), response.body, 65536, token);
+        return Result<int,string>.Success(0);
+    }
+
+    public Result<void,string> Negotiate(CancellationToken token) => session.Connect(token);
+
+    public Result<void,string> Wait(string seconds, CancellationToken token) {
+        var result = Process.Run("/usr/bin/sleep", [seconds], workspace, 1000, 0, 0, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("run poll cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<void,string>.Failure("run poll wait failed");
+        return Result<void,string>.Success();
+    }
+
+    public Result<void,string> WorkflowPhase(string phase, string mode, CancellationToken token) {
+        Array<string> arguments = [phase, origin, caller, credentials, restOrigin, operatorFile, workspace, executable, mode];
+        return RunWorkerWithDeadline(arguments, 42000, token);
+    }
+
+    private Result<void,string> RunWorker(Array<string> arguments, CancellationToken token) {
+        return RunWorkerWithDeadline(arguments, 10000, token);
+    }
+
+    private Result<void,string> RunWorkerWithDeadline(Array<string> arguments, int timeout, CancellationToken token) {
+        var result = Process.Run(executable, arguments, workspace, timeout, 16, 1024, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("MCP wire worker cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.cleanupError != 0 || result.exitCode != 0)
+            return Result<void,string>.Failure("MCP wire worker failed: " + result.stderr.DecodeUtf8());
+        if (result.stdout.DecodeUtf8() != "0\n")
+            return Result<void,string>.Failure("MCP wire worker returned an invalid result");
+        return Result<void,string>.Success();
+    }
+}

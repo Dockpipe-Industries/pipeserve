@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+import PipeLang.Networking;
+
+public Class ReplayCancellation {
+    private const string Source = "{\"yaml\":\"name: transport-cancellation\\nsteps:\\n  - kind: host\\n    cmd: |\\n"
+        + "      printf 'dockpipe-cancellation-started\\\\n'\\n      sleep 25\\n      printf 'dockpipe-cancellation-missed\\\\n'\\n\"}";
+
+    private JsonReader reader;
+    private ReplayJson json;
+    private ReplayRpc rpc;
+
+    public ReplayCancellation(JsonReader reader, ReplayRpc rpc) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.rpc = rpc;
+    }
+
+    public Result<int,string> Run(CancellationToken token) {
+        string id = try StartRun(token);
+        string reference = "{\"run_id\":" + (try ReplayJson.Quote(id)) + "}";
+        string route = "/api/v1/runs/" + id;
+        try WaitForLiveLog(reference, id, token);
+        try RequestCancellation(reference, route, id, token);
+        try WaitForTerminal(reference, route, token);
+        try VerifyEvents(route, id, token);
+        try VerifyBroker(id, token);
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<string,string> StartRun(CancellationToken token) {
+        string revision = "";
+        string digest = "";
+        int validationDocument = try Open();
+        try {
+            var validation = try rpc.LegacyTool(validationDocument, "dockpipe.workflow.validate", Source, token);
+            revision = try Text(validation, "revision_id");
+            digest = try Text(validation, "digest");
+        } finally {
+            json.Close(validationDocument);
+        }
+
+        string quotedRevision = try ReplayJson.Quote(revision);
+        string review = "{\"revision_id\":" + quotedRevision + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+        int approvalDocument = try Open();
+        string approval = "";
+        try {
+            var response = try rpc.Rest(approvalDocument, true, "POST", "/api/v1/approvals", review, 201, token);
+            approval = try Text(response, "id");
+        } finally {
+            json.Close(approvalDocument);
+        }
+
+        int runDocument = try Open();
+        try {
+            string request = "{\"revision_id\":" + quotedRevision + ",\"target\":\"local\",\"approval_id\":"
+                + (try ReplayJson.Quote(approval)) + ",\"idempotency_key\":\"pipeserve-native-cancellation\"}";
+            var run = try rpc.Rest(runDocument, false, "POST", "/api/v1/runs", request, 202, token);
+            if ((try Text(run, "status")) != "running")
+                return Result<string,string>.Failure("cancellable workflow was not accepted");
+            return Text(run, "id");
+        } finally {
+            json.Close(runDocument);
+        }
+    }
+
+    private Result<void,string> WaitForLiveLog(string reference, string id, CancellationToken token) {
+        var deadline = Tcp.DeadlineAfter(8000);
+        int attempt = 0;
+        while (attempt < 160 && Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
+            attempt = attempt + 1;
+            int document = try Open();
+            try {
+                var content = try rpc.LegacyTool(document, "dockpipe.run.monitor.log", reference, token);
+                var live = try json.Member(content, "result");
+                if ((try Text(live, "id")) != id)
+                    return Result<void,string>.Failure("live log changed the run identity");
+                var log = try json.Member(live, "log");
+                var data = try reader.FindMember(log, "data");
+                if (data.HasValue && (try reader.ScalarLength(data.Value)) != 0) {
+                    var bytes = try ReplayBase64.Decode(ByteBuffer.FromUtf8(try json.Text(data.Value)), token);
+                    if ((try Text(live, "status")) == "running" &&
+                        bytes.IndexOf(ByteBuffer.FromUtf8("dockpipe-cancellation-started\n"), 0) >= 0)
+                        return Result<void,string>.Success();
+                }
+            } finally {
+                json.Close(document);
+            }
+            try rpc.Wait("0.1", token);
+        }
+        return Result<void,string>.Failure("worker did not report an active cancellable step");
+    }
+
+    private Result<void,string> RequestCancellation(string reference, string route, string id, CancellationToken token) {
+        try rpc.Unauthorized("POST", route + "/cancel", "", token);
+        int activeDocument = try Open();
+        try {
+            var active = try rpc.Rest(activeDocument, false, "GET", route, "", 200, token);
+            if ((try Text(active, "status")) != "running" || try Flag(active, "cancel_requested"))
+                return Result<void,string>.Failure("unauthorized cancellation affected the run");
+        } finally {
+            json.Close(activeDocument);
+        }
+
+        int requestDocument = try Open();
+        try {
+            var requested = try rpc.LegacyTool(requestDocument, "dockpipe.run.cancel", reference, token);
+            if ((try Text(requested, "id")) != id || !(try Flag(requested, "cancel_requested")))
+                return Result<void,string>.Failure("MCP did not record cancellation");
+        } finally {
+            json.Close(requestDocument);
+        }
+
+        int retryDocument = try Open();
+        try {
+            var retried = try rpc.Rest(retryDocument, false, "POST", route + "/cancel", "", 202, token);
+            if ((try Text(retried, "id")) != id || !(try Flag(retried, "cancel_requested")))
+                return Result<void,string>.Failure("REST cancellation retry changed the run");
+        } finally {
+            json.Close(retryDocument);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> WaitForTerminal(string reference, string route, CancellationToken token) {
+        var deadline = Tcp.DeadlineAfter(10000);
+        int attempt = 0;
+        while (attempt < 160 && Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
+            attempt = attempt + 1;
+            int document = try Open();
+            try {
+                var result = try rpc.LegacyTool(document, "dockpipe.run.get", reference, token);
+                string status = try Text(result, "status");
+                if (status != "running") {
+                    if (status != "cancelled" || !(try Flag(result, "cancel_requested")) ||
+                        (try Text(result, "finished_at")) == "")
+                        return Result<void,string>.Failure("run did not retain the cancelled outcome");
+                    string output = try Text(result, "output");
+                    if (ByteBuffer.FromUtf8(output).IndexOf(ByteBuffer.FromUtf8("dockpipe-cancellation-missed"), 0) >= 0)
+                        return Result<void,string>.Failure("cancelled step reached its final command");
+                    return MatchRest(result, route, token);
+                }
+            } finally {
+                json.Close(document);
+            }
+            try rpc.Wait("0.1", token);
+        }
+        return Result<void,string>.Failure("cancelled workflow did not settle");
+    }
+
+    private Result<void,string> VerifyEvents(string route, string id, CancellationToken token) {
+        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"after\":1}";
+        int document = try Open();
+        try {
+            var resumed = try rpc.LegacyTool(document, "dockpipe.run.events", input, token);
+            try MatchRest(resumed, route + "/events?after=1", token);
+            try Number(resumed, "next_after", "3");
+            if (!(try Flag(resumed, "terminal")))
+                return Result<void,string>.Failure("cancellation cursor was not terminal");
+            var events = try json.Member(resumed, "events");
+            if (try reader.Count(events) != 2)
+                return Result<void,string>.Failure("cancellation was recorded more than once");
+            var requested = try reader.At(events, 0);
+            var finished = try reader.At(events, 1);
+            try Number(requested, "sequence", "2");
+            try Number(finished, "sequence", "3");
+            if ((try Text(requested, "type")) != "cancellation_requested" || (try Text(finished, "type")) != "finished" ||
+                (try Text(finished, "status")) != "cancelled")
+                return Result<void,string>.Failure("cancellation events lost their order or terminal status");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyBroker(string id, CancellationToken token) {
+        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"summary\":true}";
+        int document = try Open();
+        try {
+            var content = try rpc.LegacyTool(document, "dockpipe.run.monitor", input, token);
+            var result = try json.Member(content, "result");
+            if ((try Text(result, "id")) != id || (try Text(result, "status")) != "cancelled")
+                return Result<void,string>.Failure("broker disagreed with the cancelled run");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> MatchRest(JsonNode mcp, string route, CancellationToken token) {
+        int document = try Open();
+        try {
+            var rest = try rpc.Rest(document, false, "GET", route, "", 200, token);
+            var options = new JsonRenderOptions { maximumBytes = 65536, ascii = true };
+            var expected = try Json.RenderValue(reader, mcp, options, token);
+            var received = try Json.RenderValue(reader, rest, options, token);
+            if (expected != received)
+                return Result<void,string>.Failure("MCP and REST disagreed on " + route);
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<bool,string> Flag(JsonNode node, string name) {
+        var field = try reader.FindMember(node, name);
+        if (!field.HasValue)
+            return Result<bool,string>.Success(false);
+        return reader.BoolValue(field.Value);
+    }
+
+    private Result<void,string> Number(JsonNode node, string name, string expected) {
+        var field = try json.Member(node, name);
+        if (try reader.Kind(field) != JsonKind.Number ||
+            (try reader.ScalarSlice(field, 0, try reader.ScalarLength(field))).DecodeUtf8() != expected)
+            return Result<void,string>.Failure("unexpected cancellation value for " + name);
+        return Result<void,string>.Success();
+    }
+
+    private Result<int,string> Open() => reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
+    private Result<string,string> Text(JsonNode object, string name)
+        => json.Text(try json.Member(object, name));
+}

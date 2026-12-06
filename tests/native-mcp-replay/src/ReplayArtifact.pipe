@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public Class ReplayArtifact {
+    private const int ArtifactBytes = 262144;
+    private const int PageBytes = 16384;
+    private const string ExpectedDigest = "8a39d2abd3999ab73c34db2476849cddf303ce389b35826850f9a700589b4a90";
+    private const string ListRoute = "/api/v1/capabilities/dockpipe.run.artifacts.list";
+    private const string ReadRoute = "/api/v1/capabilities/dockpipe.run.artifacts.read";
+
+    private JsonReader reader;
+    private ReplayJson json;
+    private ReplayRpc rpc;
+    private string directory;
+    private string executable;
+
+    public ReplayArtifact(JsonReader reader, ReplayRpc rpc, string directory, string executable) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.rpc = rpc;
+        this.directory = directory;
+        this.executable = executable;
+    }
+
+    public Result<int,string> Verify(CancellationToken token) {
+        string runId = try RunId(token);
+        try VerifyManifest(runId, token);
+        for (int offset = 0; offset < ArtifactBytes; offset = offset + PageBytes)
+            try rpc.WorkflowPhase("verify-artifact-page", string.FromInt(offset), token);
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<void,string> VerifyManifest(string runId, CancellationToken token) {
+        string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + "}";
+        int mcpDocument = try json.Open();
+        try {
+            var tool = try rpc.LegacyTool(mcpDocument, "dockpipe.run.artifacts.list", input, token);
+            var manifest = try json.Member(tool, "result");
+            if (try reader.Count(manifest) != 1)
+                return Result<void,string>.Failure("fixture did not retain exactly one artifact");
+            var file = try reader.At(manifest, 0);
+            try ExpectNumber(file, "size", ArtifactBytes);
+            if ((try json.Text(try json.Member(file, "sha256"))) != ExpectedDigest)
+                return Result<void,string>.Failure("artifact manifest changed the zero-filled fixture digest");
+
+            int restDocument = try json.Open();
+            try {
+                var rest = try rpc.Rest(restDocument, false, "POST", ListRoute, input, 200, token);
+                return json.Match(manifest, rest, "artifact manifest", token);
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(mcpDocument);
+        }
+    }
+
+    public Result<int,string> VerifyPage(int offset, CancellationToken token) {
+        if (offset < 0 || offset >= ArtifactBytes || offset % PageBytes != 0)
+            return Result<int,string>.Failure("invalid artifact offset");
+
+        string runId = try RunId(token);
+        string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + ",\"path\":\"wire.bin\",\"offset\":"
+            + string.FromInt(offset) + ",\"limit\":" + string.FromInt(PageBytes) + "}";
+        int restDocument = try json.Open();
+        try {
+            var rest = try rpc.Rest(restDocument, false, "POST", ReadRoute, input, 200, token);
+            int mcpDocument = try json.Open();
+            try {
+                var content = try rpc.LegacyTool(mcpDocument, "dockpipe.run.artifacts.read", input, token);
+                var page = try json.Member(content, "result");
+                try json.Match(rest, page, "artifact page", token);
+                try VerifyPageContent(page, offset, token);
+                return Result<int,string>.Success(0);
+            } finally {
+                json.Close(mcpDocument);
+            }
+        } finally {
+            json.Close(restDocument);
+        }
+    }
+
+    private Result<void,string> VerifyPageContent(JsonNode page, int offset, CancellationToken token) {
+        try ExpectNumber(page, "offset", offset);
+        try ExpectNumber(page, "next_offset", offset + PageBytes);
+        bool done = try reader.BoolValue(try json.Member(page, "done"));
+        if (done != (offset + PageBytes == ArtifactBytes))
+            return Result<void,string>.Failure("artifact page published the wrong completion state");
+
+        var data = try json.Member(page, "data");
+        int encoded = try reader.ScalarLength(data);
+        if (try reader.Kind(data) != JsonKind.String || encoded != ((PageBytes + 2) / 3) * 4)
+            return Result<void,string>.Failure("artifact page encoded the wrong amount of data");
+        var bytes = try reader.ScalarSlice(data, 0, encoded);
+        var decoded = try ReplayPng.DecodeEncoded(bytes, directory, executable, true, token);
+        var zero = ByteBuffer.Empty();
+        zero.Add(0u);
+        while (zero.Length < PageBytes) {
+            var copy = zero;
+            zero.Append(copy);
+        }
+        if (decoded != zero)
+            return Result<void,string>.Failure("artifact page changed the fixture bytes at " + string.FromInt(offset));
+        return Result<void,string>.Success();
+    }
+
+    private Result<string,string> RunId(CancellationToken token) {
+        var id = try File.ReadBytes(directory + "/run-id", 256, token);
+        return Result<string,string>.Success(id.DecodeUtf8());
+    }
+
+    private Result<void,string> ExpectNumber(JsonNode object, string name, int expected) {
+        var field = try json.Member(object, name);
+        if (try reader.Kind(field) != JsonKind.Number ||
+            (try reader.ScalarSlice(field, 0, try reader.ScalarLength(field))).DecodeUtf8() != string.FromInt(expected))
+            return Result<void,string>.Failure("artifact page changed " + name);
+        return Result<void,string>.Success();
+    }
+}

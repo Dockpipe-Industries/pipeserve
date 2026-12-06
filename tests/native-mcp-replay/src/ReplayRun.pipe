@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+import PipeLang.Networking;
+
+public Class ReplayRun {
+    private const string Marker = "dockpipe-transport-contract\n";
+    private JsonReader reader;
+    private ReplayJson json;
+    private ReplayRpc rpc;
+
+    public ReplayRun(JsonReader reader, ReplayRpc rpc) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.rpc = rpc;
+    }
+
+    public Result<int,string> VerifyStored(string directory, bool artifact, CancellationToken token) {
+        var revision = try File.ReadBytes(directory + "/revision-id", 256, token);
+        var id = try File.ReadBytes(directory + "/run-id", 256, token);
+        var request = try File.ReadBytes(directory + "/start-request.json", 16384, token);
+        var worker = try File.ReadBytes(directory + "/worker.json", 4096, token);
+        return Verify(ReviewedRun(revision.DecodeUtf8(), id.DecodeUtf8(), request.DecodeUtf8(), worker), artifact, token);
+    }
+
+    private Result<int,string> Verify(ReviewedRun run, bool artifact, CancellationToken token) {
+        string reference = "{\"run_id\":" + (try ReplayJson.Quote(run.id)) + "}";
+        string route = "/api/v1/runs/" + run.id;
+        try FirstEvent(reference, run.id, token);
+        try Reconcile(run, reference, route, token);
+        try AwaitResult(run.id, reference, route, token);
+        try VerifyList(run.id, token);
+        try VerifyEvents(run.id, route, token);
+        try VerifyBroker(run, artifact, token);
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<void,string> FirstEvent(string reference, string id, CancellationToken token) {
+        int document = try json.Open();
+        try {
+            var receipt = try rpc.LegacyTool(document, "dockpipe.run.events", reference, token);
+            var events = try json.Member(receipt, "events");
+            if (try reader.Count(events) == 0 || (try Text(receipt, "run_id")) != id)
+                return Result<void,string>.Failure("run did not publish its acceptance event");
+            var first = try reader.At(events, 0);
+            if ((try Text(first, "type")) != "accepted" || !(try NumberIs(first, "sequence", "1")))
+                return Result<void,string>.Failure("run did not publish acceptance first");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> Reconcile(ReviewedRun run, string reference, string route, CancellationToken token) {
+        try rpc.Negotiate(token);
+        int approvalDocument = try json.Open();
+        try {
+            string input = "{\"revision_id\":" + (try ReplayJson.Quote(run.revision)) + "}";
+            var review = try rpc.LegacyTool(approvalDocument, "dockpipe.approval.status", input, token);
+            if ((try Text(review, "status")) != "consumed" || (try Text(review, "run_id")) != run.id)
+                return Result<void,string>.Failure("reconnected client could not reconcile approval consumption");
+        } finally {
+            json.Close(approvalDocument);
+        }
+
+        int statusDocument = try json.Open();
+        try {
+            var status = try rpc.LegacyTool(statusDocument, "dockpipe.run.get", reference, token);
+            if ((try Text(status, "id")) != run.id)
+                return Result<void,string>.Failure("independently connected client did not recover the run");
+        } finally {
+            json.Close(statusDocument);
+        }
+
+        try rpc.Unauthorized("GET", route, "", token);
+        int retryDocument = try json.Open();
+        try {
+            var retry = try rpc.Rest(retryDocument, false, "POST", "/api/v1/runs", run.startRequest, 202, token);
+            if ((try Text(retry, "id")) != run.id)
+                return Result<void,string>.Failure("idempotent retry changed the run ID");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(retryDocument);
+        }
+    }
+
+    private Result<void,string> AwaitResult(string id, string reference, string route, CancellationToken token) {
+        var deadline = Tcp.DeadlineAfter(15000);
+        while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
+            int document = try json.Open();
+            try {
+                var result = try rpc.LegacyTool(document, "dockpipe.run.get", reference, token);
+                string status = try Text(result, "status");
+                if (status != "running") {
+                    if (status != "succeeded" || (try Text(result, "id")) != id ||
+                        !(try NumberIs(result, "exit_code", "0")) || (try Text(result, "output")) != Marker)
+                        return Result<void,string>.Failure("approved workflow did not retain its exact successful result");
+                    return CompareRest(result, route, token);
+                }
+            } finally {
+                json.Close(document);
+            }
+            try rpc.Wait("0.1", token);
+        }
+        return Result<void,string>.Failure("approved workflow did not reach a terminal state");
+    }
+
+    private Result<void,string> VerifyList(string id, CancellationToken token) {
+        int document = try json.Open();
+        try {
+            var list = try rpc.LegacyTool(document, "dockpipe.run.list", "{}", token);
+            try CompareRest(list, "/api/v1/runs", token);
+            var runs = try json.Member(list, "runs");
+            int count = try reader.Count(runs);
+            for (int index = 0; index < count; index = index + 1) {
+                if ((try Text(try reader.At(runs, index), "id")) == id)
+                    return Result<void,string>.Success();
+            }
+            return Result<void,string>.Failure("retained run list omitted the approved run");
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyEvents(string id, string route, CancellationToken token) {
+        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"after\":1}";
+        string eventsRoute = route + "/events?after=1";
+        try rpc.Unauthorized("GET", eventsRoute, "", token);
+
+        int document = try json.Open();
+        try {
+            var result = try rpc.LegacyTool(document, "dockpipe.run.events", input, token);
+            try CompareRest(result, eventsRoute, token);
+            if (!(try reader.BoolValue(try json.Member(result, "terminal"))) || !(try NumberIs(result, "next_after", "2")))
+                return Result<void,string>.Failure("resumed run events did not advance to the terminal cursor");
+            var events = try json.Member(result, "events");
+            if (try reader.Count(events) != 1 || (try Text(try reader.At(events, 0), "status")) != "succeeded")
+                return Result<void,string>.Failure("terminal event lost the successful outcome");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyBroker(ReviewedRun run, bool artifact, CancellationToken token) {
+        string route = "/api/v1/capabilities/dockpipe.run.monitor";
+        string id = try ReplayJson.Quote(run.id);
+        string input = "{\"run_id\":" + id + ",\"summary\":true}";
+        try rpc.Unauthorized("POST", route, "{\"run_id\":" + id + "}", token);
+        int document = try json.Open();
+        try {
+            var content = try rpc.LegacyTool(document, "dockpipe.run.monitor", input, token);
+            var summary = try json.Member(content, "result");
+            if ((try Text(summary, "id")) != run.id || (try Text(summary, "status")) != "success" ||
+                (try Text(summary, "requested_by")) == "" || (try Text(summary, "bundle_hash")) == "")
+                return Result<void,string>.Failure("broker omitted the public run identity or successful result");
+
+            var body = try json.Member(summary, "result");
+            if ((try Text(body, "log")) != "" || (try reader.FindMember(body, "artifacts")).HasValue)
+                return Result<void,string>.Failure("broker summary included logs or artifacts");
+            try VerifyBrokerTarget(run.worker, summary, token);
+
+            int restDocument = try json.Open();
+            try {
+                var rest = try rpc.Rest(restDocument, false, "POST", route, input, 200, token);
+                try json.Match(summary, rest, "broker summary", token);
+            } finally {
+                json.Close(restDocument);
+            }
+
+            if (!artifact)
+                try VerifyFullBroker(summary, route, "{\"run_id\":" + id + "}", token);
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyBrokerTarget(ByteBuffer planned, JsonNode summary, CancellationToken token) {
+        int document = try json.Open();
+        try {
+            var worker = try json.Read(document, planned, token);
+            var target = try json.Member(summary, "target");
+            if (try reader.Count(target) != 3)
+                return Result<void,string>.Failure("broker returned an unexpected worker identity");
+            Array<string> identity = ["node", "fingerprint", "generation"];
+            foreach (string name in identity) {
+                var field = try json.Member(worker, name);
+                if ((try reader.ScalarLength(field)) == 0)
+                    return Result<void,string>.Failure("broker worker omitted " + name);
+                try json.Match(field, try json.Member(target, name), "broker worker " + name, token);
+            }
+            var root = try reader.FindMember(worker, "root");
+            var actual = try reader.FindMember(summary, "root");
+            string plannedRoot = "";
+            if (root.HasValue)
+                plannedRoot = try json.Text(root.Value);
+            string actualRoot = "";
+            if (actual.HasValue)
+                actualRoot = try json.Text(actual.Value);
+            if (plannedRoot != actualRoot)
+                return Result<void,string>.Failure("broker differed from the reviewed root");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyFullBroker(JsonNode summary, string route, string input, CancellationToken token) {
+        int mcpDocument = try json.Open();
+        try {
+            var content = try rpc.LegacyTool(mcpDocument, "dockpipe.run.monitor", input, token);
+            var job = try json.Member(content, "result");
+            var result = try json.Member(job, "result");
+            if ((try Text(result, "log")) != Marker)
+                return Result<void,string>.Failure("broker did not retain the approved workflow output");
+
+            int restDocument = try json.Open();
+            try {
+                var rest = try rpc.Rest(restDocument, false, "POST", route, input, 200, token);
+                try json.Match(job, rest, "complete broker job", token);
+                try CompareMembers(summary, job, "result", "", token);
+                var projected = try json.Member(summary, "result");
+                return CompareMembers(projected, result, "log", "artifacts", token);
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(mcpDocument);
+        }
+    }
+
+    private Result<void,string> CompareMembers(JsonNode summary, JsonNode full, string projected, string removed,
+                                               CancellationToken token) {
+        int count = try reader.Count(summary);
+        int expected = try reader.Count(full);
+        if (removed != "" && (try reader.FindMember(full, removed)).HasValue)
+            expected = expected - 1;
+        if (count != expected)
+            return Result<void,string>.Failure("broker projection changed returned fields");
+
+        for (int index = 0; index < count; index = index + 1) {
+            var node = try reader.At(summary, index);
+            var bytes = try reader.NameSlice(node, 0, try reader.NameLength(node));
+            string name = bytes.DecodeUtf8();
+            if (name != projected)
+                try json.Match(node, try json.Member(full, name), "broker field " + name, token);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> CompareRest(JsonNode mcp, string route, CancellationToken token) {
+        int document = try json.Open();
+        try {
+            var rest = try rpc.Rest(document, false, "GET", route, "", 200, token);
+            return json.Match(mcp, rest, route, token);
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<string,string> Text(JsonNode object, string name) => json.Text(try json.Member(object, name));
+
+    private Result<bool,string> NumberIs(JsonNode object, string name, string expected) {
+        var value = try json.Member(object, name);
+        if (try reader.Kind(value) != JsonKind.Number)
+            return Result<bool,string>.Success(false);
+        var bytes = try reader.ScalarSlice(value, 0, try reader.ScalarLength(value));
+        return Result<bool,string>.Success(bytes.DecodeUtf8() == expected);
+    }
+}

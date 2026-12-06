@@ -177,6 +177,33 @@ jobs:
           "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml
+      - name: Qualify managed native MCP workflows
+        run: |
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-fixture.XXXXXXXX")"
+          trap 'rmdir "$scratch"' EXIT
+          proof="$RUNNER_TEMP/pipeserve-native-mcp"
+          for scenario in modern approval approval-preview cancellation; do
+            result="$(timeout --kill-after=5s 110s "$proof/McpFixture" \
+              "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" \
+              /usr/bin/openssl "$scenario")"
+            test "$result" = 0
+            printf 'Native %s workflow passed\n' "$scenario"
+          done
+      - name: Qualify native direct and installed MCP inventory
+        run: |
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-inventory.XXXXXXXX")"
+          trap 'rmdir "$scratch"' EXIT
+          read -r digest filename < "$DOCKPIPE_MCP_WORKFLOW_ARCHIVE.sha256"
+          test "$filename" = "${DOCKPIPE_MCP_WORKFLOW_ARCHIVE##*/}"
+          proof="$RUNNER_TEMP/pipeserve-native-mcp"
+          result="$(timeout --kill-after=5s 150s "$proof/McpFixture" \
+            "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" /usr/bin/openssl \
+            inventory "$proof/CatalogPeer" "$DOCKPIPE_MCP_WORKFLOW_ARCHIVE" "$digest" \
+            "$PWD/tests/native-mcp-replay/legacy-tool-descriptors.sha256.json")"
+          test "$result" = 0
+          printf '%s\n' 'Native direct and installed MCP paths each matched all 129 descriptor hashes'
       - name: Run the native MCP replay and pinned browser baseline
         run: |
           export DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"

@@ -73,6 +73,39 @@ public Class ReplaySession {
         return Result<int,string>.Success(0);
     }
 
+    public Result<int,string> LegacyTool(string input, string output, CancellationToken token) {
+        protocol = "2025-11-25";
+        var parameters = try File.ReadBytes(input, 16384, token);
+        var response = try Call("1", "tools/call", parameters.DecodeUtf8(), token);
+        try File.WriteBytesAtomic(output, response.body, 65536, token);
+        return Result<int,string>.Success(0);
+    }
+
+    public Result<int,string> ModernCall(string method, string tool, string input, string output, CancellationToken token) {
+        protocol = ReplayRpc.ModernVersion;
+        var parameters = try File.ReadBytes(input, 16384, token);
+        var request = Request(Envelope("1", method, parameters.DecodeUtf8()));
+        request.headers.Add(ClientHeader("Mcp-Method", ByteBuffer.FromUtf8(method)));
+        if (method == "tools/call")
+            request.headers.Add(ClientHeader("Mcp-Name", ByteBuffer.FromUtf8(tool)));
+
+        var response = try HttpClient.Send(request, token);
+        if (response.status != 200)
+            return Result<int,string>.Failure(method + " returned HTTP " + string.FromInt(response.status));
+
+        bool jsonContent = false;
+        foreach (ClientHeader header in response.headers) {
+            if (header.name == "mcp-session-id")
+                return Result<int,string>.Failure("per-request MCP set a session cookie");
+            if (header.name == "content-type")
+                jsonContent = header.value.DecodeUtf8() == "application/json";
+        }
+        if (!jsonContent)
+            return Result<int,string>.Failure(method + " returned non-JSON content");
+        try File.WriteBytesAtomic(output, response.body, 65536, token);
+        return Result<int,string>.Success(0);
+    }
+
     public ClientRequest ToolRequest(string parameters) {
         protocol = "2025-11-25";
         return Request(Envelope("1", "tools/call", parameters));

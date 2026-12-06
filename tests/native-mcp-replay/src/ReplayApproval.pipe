@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public Class ReplayApproval {
+    private const string Source = "name: transport-contract\nsteps:\n  - kind: host\n    cmd: |\n"
+        + "      sleep 4\n      printf 'dockpipe-transport-contract\\n'\n";
+    private const string EncodedSource = "name: transport-contract\\nsteps:\\n  - kind: host\\n    cmd: |\\n"
+        + "      sleep 4\\n      printf 'dockpipe-transport-contract\\\\n'\\n";
+    private const string ArtifactSource = "      head -c 262144 /dev/zero > \"$DOCKPIPE_ARTIFACT_ROOT/wire.bin\"\n#";
+    private const string EncodedArtifactSource = "      head -c 262144 /dev/zero > \\\"$DOCKPIPE_ARTIFACT_ROOT/wire.bin\\\"\\n#";
+
+    private JsonReader reader;
+    private ReplayJson json;
+    private ReplayRpc rpc;
+
+    public ReplayApproval(JsonReader reader, ReplayRpc rpc) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.rpc = rpc;
+    }
+
+    public Result<int,string> StoreRun(string directory, bool artifact, CancellationToken token) {
+        var run = try Start(artifact, token);
+        try File.WriteBytesAtomic(directory + "/revision-id", ByteBuffer.FromUtf8(run.revision), 256, token);
+        try File.WriteBytesAtomic(directory + "/run-id", ByteBuffer.FromUtf8(run.id), 256, token);
+        try File.WriteBytesAtomic(directory + "/start-request.json", ByteBuffer.FromUtf8(run.startRequest), 16384, token);
+        try File.WriteBytesAtomic(directory + "/worker.json", run.worker, 4096, token);
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<ReviewedRun,string> Start(bool artifact, CancellationToken token) {
+        try RejectInvalidSource(token);
+
+        string yaml = Source;
+        string encoded = EncodedSource;
+        string suffix = "";
+        if (artifact) {
+            string padding = Padding(15360 - ByteBuffer.FromUtf8(Source + ArtifactSource).Length);
+            yaml = Source + ArtifactSource + padding;
+            encoded = EncodedSource + EncodedArtifactSource + padding;
+            suffix = ",\"artifacts\":[\"wire.bin\"]";
+        }
+
+        int document = try json.Open();
+        string revision = "";
+        string digest = "";
+        try {
+            var validation = try rpc.LegacyTool(document, "dockpipe.workflow.validate", "{\"yaml\":\"" + encoded + "\"" + suffix + "}", token);
+            revision = try json.Text(try json.Member(validation, "revision_id"));
+            digest = try json.Text(try json.Member(validation, "digest"));
+            if (revision == "" || digest == "")
+                return Result<ReviewedRun,string>.Failure("validation omitted the revision under review");
+        } finally {
+            json.Close(document);
+        }
+
+        string reference = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + "}";
+        var worker = try CheckPlan(revision, reference, digest, token);
+        try CheckRetainedSource(revision, reference, yaml, token);
+        try CheckPending(revision, reference, digest, worker, token);
+        string approval = try IssueApproval(revision, digest, artifact, token);
+        return StartApproved(revision, approval, artifact, worker, token);
+    }
+
+    private Result<void,string> RejectInvalidSource(CancellationToken token) {
+        int document = try json.Open();
+        try {
+            var result = try rpc.LegacyTool(document, "dockpipe.workflow.validate", "{\"yaml\":\"steps: [\"}", token);
+            var revision = try reader.FindMember(result, "revision_id");
+            var diagnostics = try json.Member(result, "diagnostics");
+            if (try reader.Count(diagnostics) == 0)
+                return Result<void,string>.Failure("invalid workflow omitted its diagnostics");
+            if (revision.HasValue && try reader.Kind(revision.Value) != JsonKind.Null &&
+                (try json.Text(revision.Value)) != "")
+                return Result<void,string>.Failure("invalid workflow was retained");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<ByteBuffer,string> CheckPlan(string revision, string reference, string digest, CancellationToken token) {
+        int restDocument = try json.Open();
+        try {
+            var rest = try rpc.Rest(restDocument, false, "GET", "/api/v1/workflow-plans/" + revision, "", 200, token);
+            if ((try json.Text(try json.Member(rest, "digest"))) != digest)
+                return Result<ByteBuffer,string>.Failure("REST plan did not identify the reviewed revision");
+            int mcpDocument = try json.Open();
+            try {
+                var mcp = try rpc.LegacyTool(mcpDocument, "dockpipe.workflow.plan", reference, token);
+                try json.Match(rest, mcp, "workflow plan", token);
+                return json.Render(try json.Member(rest, "worker"), token);
+            } finally {
+                json.Close(mcpDocument);
+            }
+        } finally {
+            json.Close(restDocument);
+        }
+    }
+
+    private Result<void,string> CheckRetainedSource(string revision, string reference, string yaml, CancellationToken token) {
+        int restDocument = try json.Open();
+        try {
+            var retained = try rpc.Rest(restDocument, false, "GET", "/api/v1/workflow-revisions/" + revision, "", 200, token);
+            if ((try json.Text(try json.Member(retained, "yaml"))) != yaml)
+                return Result<void,string>.Failure("REST review changed the submitted YAML");
+            int mcpDocument = try json.Open();
+            try {
+                var mcp = try rpc.LegacyTool(mcpDocument, "dockpipe.workflow.revision.get", reference, token);
+                return json.Match(retained, mcp, "retained revision", token);
+            } finally {
+                json.Close(mcpDocument);
+            }
+        } finally {
+            json.Close(restDocument);
+        }
+    }
+
+    private Result<void,string> CheckPending(string revision, string reference, string digest, ByteBuffer worker,
+                                              CancellationToken token) {
+        string route = "/api/v1/approval-requests/" + revision;
+        try rpc.Unauthorized("GET", route, "", token);
+
+        int callerDocument = try json.Open();
+        try {
+            var review = try rpc.LegacyTool(callerDocument, "dockpipe.approval.status", reference, token);
+            if ((try json.Text(try json.Member(review, "status"))) != "pending" ||
+                (try json.Text(try json.Member(review, "digest"))) != digest ||
+                (try json.Render(try json.Member(review, "worker"), token)) != worker)
+                return Result<void,string>.Failure("pending review changed the planned revision or target");
+            int operatorDocument = try json.Open();
+            try {
+                var view = try rpc.Rest(operatorDocument, true, "GET", route, "", 200, token);
+                return json.Match(review, view, "pending review", token);
+            } finally {
+                json.Close(operatorDocument);
+            }
+        } finally {
+            json.Close(callerDocument);
+        }
+    }
+
+    private Result<string,string> IssueApproval(string revision, string digest, bool artifact, CancellationToken token) {
+        string request = try StartInput(revision, "", artifact);
+        string input = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+        int deniedDocument = try json.Open();
+        try {
+            var rejected = try rpc.Rest(deniedDocument, false, "POST", "/api/v1/runs", request, 403, token);
+        } finally {
+            json.Close(deniedDocument);
+        }
+        int callerDocument = try json.Open();
+        try {
+            var denied = try rpc.Rest(callerDocument, false, "POST", "/api/v1/approvals", input, 401, token);
+        } finally {
+            json.Close(callerDocument);
+        }
+        int operatorDocument = try json.Open();
+        string approval = "";
+        try {
+            var approved = try rpc.Rest(operatorDocument, true, "POST", "/api/v1/approvals", input, 201, token);
+            approval = try json.Text(try json.Member(approved, "id"));
+        } finally {
+            json.Close(operatorDocument);
+        }
+        int receiptDocument = try json.Open();
+        try {
+            var receipt = try rpc.Rest(receiptDocument, false, "GET", "/api/v1/approval-requests/" + revision, "", 200, token);
+            if ((try json.Text(try json.Member(receipt, "status"))) != "approved")
+                return Result<string,string>.Failure("review did not reflect operator approval");
+            var serialized = try json.Render(receipt, token);
+            if (approval == "" || (try reader.FindMember(receipt, "approval_id")).HasValue ||
+                serialized.IndexOf(ByteBuffer.FromUtf8(approval), 0) >= 0)
+                return Result<string,string>.Failure("review disclosed or omitted the approval credential");
+            return Result<string,string>.Success(approval);
+        } finally {
+            json.Close(receiptDocument);
+        }
+    }
+
+    private Result<ReviewedRun,string> StartApproved(string revision, string approval, bool artifact, ByteBuffer worker,
+                                                      CancellationToken token) {
+        int document = try json.Open();
+        try {
+            string input = try StartInput(revision, approval, artifact);
+            var started = try rpc.LegacyTool(document, "dockpipe.workflow.run", input, token);
+            string runId = try json.Text(try json.Member(started, "id"));
+            if (runId == "" || (try json.Text(try json.Member(started, "status"))) != "running")
+                return Result<ReviewedRun,string>.Failure("approved workflow did not return an active run ID");
+            return Result<ReviewedRun,string>.Success(ReviewedRun(revision, runId, input, worker));
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private static Result<string,string> StartInput(string revision, string approval, bool artifact) {
+        string suffix = "full";
+        if (artifact)
+            suffix = "preview";
+        return Result<string,string>.Success("{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"target\":\"local\","
+            + "\"approval_id\":" + (try ReplayJson.Quote(approval)) + ",\"idempotency_key\":\"pipeserve-native-approved-" + suffix + "\"}");
+    }
+
+    private static pure string Padding(int count) {
+        var block = ByteBuffer.FromUtf8("x");
+        while (block.Length < count) {
+            var duplicate = block;
+            block.Append(duplicate);
+        }
+        return block.Slice(0, count).DecodeUtf8();
+    }
+}

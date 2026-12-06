@@ -94,8 +94,12 @@ if [ "${1:-replay}" = mcp-replay ]; then
     for name in CatalogPeer BrowserPeer; do
         compile "$name" "$references" "$PIPELANG_TLS_DEPENDENCIES" "$PIPELANG_TLS_SHA256" "$root"
     done
-    compile McpReplay "$replay_references" "$provider/native.json" "$(digest "$provider/native.json")" \
+    replay_provider_pin="$(digest "$provider/native.json")"
+    compile McpReplay "$replay_references" "$provider/native.json" "$replay_provider_pin" \
         "$replay_project" PipeServe.McpReplay
+    fixture_project=$(CDPATH='' cd -- "$root/../native-mcp-fixture" && pwd)
+    compile McpFixture "$replay_references" "$provider/native.json" "$replay_provider_pin" \
+        "$fixture_project" PipeServe.McpFixture
     exit 0
 fi
 

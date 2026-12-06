@@ -7,6 +7,7 @@ import PipeServe.Client;
 
 public Class McpReplay {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+
         if (arguments.Length == 3 && arguments.At(0) == "decode")
             return ReplayBase64.RunFile(arguments.At(1), arguments.At(2), token);
 
@@ -17,6 +18,9 @@ public Class McpReplay {
 
         if (arguments.Length == 5 && arguments.At(0) == "png-part")
             return ReplayPng.DecodePart(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4) == "last", token);
+
+        if (arguments.Length == 8 && arguments.At(0) == "rest-rpc")
+            return ReplayRpc.RunRest(arguments, token);
 
         var service = Json.CreateReader();
         try {
@@ -41,6 +45,20 @@ public Class McpReplay {
                 return screenshot.CompareChunk(session, arguments.At(7), bearer.DecodeUtf8(), arguments.At(4),
                                                 arguments.At(5), arguments.At(6), offset, size, token);
             }
+            if (arguments.Length == 8 && arguments.At(0) == "modern-rpc") {
+                var session = try proof.OpenSession(arguments, token);
+                return session.ModernCall(arguments.At(4), arguments.At(5), arguments.At(6), arguments.At(7), token);
+            }
+            if (arguments.Length == 6 && arguments.At(0) == "legacy-rpc") {
+                var session = try proof.OpenSession(arguments, token);
+                return session.LegacyTool(arguments.At(4), arguments.At(5), token);
+            }
+            if (arguments.Length == 9 && (arguments.At(0) == "approve-run" || arguments.At(0) == "verify-run" ||
+                arguments.At(0) == "verify-artifacts" || arguments.At(0) == "verify-artifact-page"))
+                return proof.VerifyLegacyPhase(arguments, token);
+            if (arguments.Length == 8 && (arguments.At(0) == "modern" || arguments.At(0) == "cancellation" ||
+                arguments.At(0) == "approval" || arguments.At(0) == "approval-preview"))
+                return proof.VerifyWorkflow(arguments, token);
             if (arguments.Length == 7 && arguments.At(0) == "page") {
                 var session = try proof.OpenSession(arguments, token);
                 return session.FetchDiscoveryPage(arguments.At(4), arguments.At(5), arguments.At(6), token);
@@ -73,6 +91,61 @@ public Class McpReplay {
     }
 
     private JsonReader reader;
+
+    private Result<int,string> VerifyWorkflow(Array<string> arguments, CancellationToken token) {
+        string workspace = try Workspace.Create(arguments.At(6), token);
+        var result = Result<int,string>.Failure("per-request MCP did not run");
+        var cleanup = Result<void,string>.Success();
+        try {
+            var session = try OpenSession(arguments, token);
+            var rpc = new ReplayRpc(reader, session, arguments, workspace);
+            if (arguments.At(0) == "modern") {
+                var modern = new ReplayModern(reader, rpc);
+                result = modern.Run(token);
+            } else {
+                result = VerifyLegacy(rpc, arguments.At(0), token);
+            }
+        } finally {
+            cleanup = Workspace.Dispose(workspace);
+        }
+        if (result.IsSuccess && !cleanup.IsSuccess)
+            return Result<int,string>.Failure("per-request workspace cleanup failed");
+        return result;
+    }
+
+    private Result<int,string> VerifyLegacy(ReplayRpc rpc, string mode, CancellationToken token) {
+        try rpc.Negotiate(token);
+        if (mode == "cancellation") {
+            var cancellation = new ReplayCancellation(reader, rpc);
+            return cancellation.Run(token);
+        }
+
+        try rpc.WorkflowPhase("approve-run", mode, token);
+        try rpc.WorkflowPhase("verify-run", mode, token);
+        if (mode == "approval-preview")
+            try rpc.WorkflowPhase("verify-artifacts", mode, token);
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<int,string> VerifyLegacyPhase(Array<string> arguments, CancellationToken token) {
+        var session = try OpenSession(arguments, token);
+        string directory = arguments.At(6);
+        var rpc = new ReplayRpc(reader, session, arguments, directory);
+        bool artifact = arguments.At(8) == "approval-preview";
+        if (arguments.At(0) == "approve-run") {
+            var approval = new ReplayApproval(reader, rpc);
+            return approval.StoreRun(directory, artifact, token);
+        }
+        if (arguments.At(0) == "verify-run") {
+            var lifecycle = new ReplayRun(reader, rpc);
+            return lifecycle.VerifyStored(directory, artifact, token);
+        }
+        var artifacts = new ReplayArtifact(reader, rpc, directory, arguments.At(7));
+        if (arguments.At(0) == "verify-artifacts")
+            return artifacts.Verify(token);
+        int offset = try ReplayDigest.Decimal(arguments.At(8));
+        return artifacts.VerifyPage(offset, token);
+    }
 
     private Result<int,string> VerifyInventory(Array<string> arguments, string workspace, CancellationToken token) {
         var session = try OpenSession(arguments, token);

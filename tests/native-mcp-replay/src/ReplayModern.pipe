@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+import PipeLang.Networking;
+
+public Class ReplayModern {
+    private JsonReader reader;
+    private ReplayJson json;
+    private ReplayRpc rpc;
+
+    public ReplayModern(JsonReader reader, ReplayRpc rpc) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.rpc = rpc;
+    }
+
+    public Result<int,string> Run(CancellationToken token) {
+        try VerifyCapabilities(token);
+        try VerifyTools(token);
+        string reference = try StartRun(token);
+        return Monitor(reference, token);
+    }
+
+    private Result<void,string> VerifyCapabilities(CancellationToken token) {
+        int document = try Open();
+        try {
+            var discovered = try rpc.Modern(document, "server/discover", "", "{}", token);
+            var versions = try json.Member(discovered, "supportedVersions");
+            int count = try reader.Count(versions);
+            for (int index = 0; index < count; index = index + 1) {
+                if ((try json.Text(try reader.At(versions, index))) == ReplayRpc.ModernVersion) {
+                    var advertised = try json.Member(try json.Member(discovered, "capabilities"), "tools");
+                    return Result<void,string>.Success();
+                }
+            }
+            return Result<void,string>.Failure("per-request MCP version was not advertised");
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyTools(CancellationToken token) {
+        var names = HashSet<string>.Empty();
+        var seen = HashSet<string>.Empty();
+        string parameters = "{}";
+        for (int page = 0; page < 16; page = page + 1) {
+            int document = try Open();
+            try {
+                var result = try rpc.Modern(document, "tools/list", "", parameters, token);
+                var tools = try json.Member(result, "tools");
+                int count = try reader.Count(tools);
+                for (int index = 0; index < count; index = index + 1) {
+                    var descriptor = try reader.At(tools, index);
+                    string name = try json.Text(try json.Member(descriptor, "name"));
+                    if (name == "" || !names.Add(name))
+                        return Result<void,string>.Failure("per-request discovery repeated a tool name");
+                }
+                var next = try reader.FindMember(result, "nextCursor");
+                if (!next.HasValue) {
+                    if (!names.Contains("dockpipe.workflow.validate") || !names.Contains("dockpipe.workflow.run") ||
+                        !names.Contains("dockpipe.system.snapshot"))
+                        return Result<void,string>.Failure("per-request discovery lost fixed tools or the live REST registry");
+                    return Result<void,string>.Success();
+                }
+                string cursor = try json.Text(next.Value);
+                if (cursor == "" || !seen.Add(cursor))
+                    return Result<void,string>.Failure("per-request discovery cursor did not advance");
+                parameters = "{\"cursor\":" + (try ReplayJson.Quote(cursor)) + "}";
+            } finally {
+                json.Close(document);
+            }
+        }
+        return Result<void,string>.Failure("per-request discovery exceeded sixteen pages");
+    }
+
+    private Result<string,string> StartRun(CancellationToken token) {
+        int document = try Open();
+        string revision = "";
+        string digest = "";
+        try {
+            string submitted = "{\"yaml\":\"name: modern-fixture\\nsteps:\\n  - kind: host\\n    cmd: 'printf modern-rest-marker'\\n\"}";
+            var review = try rpc.ModernTool(document, "dockpipe.workflow.validate", submitted, token);
+            revision = try ReadText(review, "revision_id");
+            digest = try ReadText(review, "digest");
+            if (revision == "" || digest == "")
+                return Result<string,string>.Failure("per-request validation did not retain the revision");
+        } finally {
+            json.Close(document);
+        }
+
+        string input = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+        int approvalDocument = try Open();
+        string approval = "";
+        try {
+            var approved = try rpc.Rest(approvalDocument, true, "POST", "/api/v1/approvals", input, 201, token);
+            approval = try ReadText(approved, "id");
+        } finally {
+            json.Close(approvalDocument);
+        }
+
+        int runDocument = try Open();
+        try {
+            string request = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"target\":\"local\","
+                + "\"approval_id\":" + (try ReplayJson.Quote(approval))
+                + ",\"idempotency_key\":\"pipeserve-native-modern-run\"}";
+            var started = try rpc.ModernTool(runDocument, "dockpipe.workflow.run", request, token);
+            return ReadText(started, "id");
+        } finally {
+            json.Close(runDocument);
+        }
+    }
+
+    private Result<int,string> Monitor(string runId, CancellationToken token) {
+        string reference = "{\"run_id\":" + (try ReplayJson.Quote(runId)) + "}";
+        var deadline = Tcp.DeadlineAfter(10000);
+        for (int attempt = 0; attempt < 160 && Tcp.DeadlineAfter(1).deadline < deadline.deadline; attempt = attempt + 1) {
+            int document = try Open();
+            try {
+                var run = try rpc.ModernTool(document, "dockpipe.run.get", reference, token);
+                string status = try ReadText(run, "status");
+                if (status != "running") {
+                    string output = try ReadText(run, "output");
+                    if (status != "succeeded" || (try ReadText(run, "id")) != runId ||
+                        ByteBuffer.FromUtf8(output).IndexOf(ByteBuffer.FromUtf8("modern-rest-marker"), 0) < 0)
+                        return Result<int,string>.Failure("fresh per-request client did not recover the successful run");
+                    try VerifyBroker(runId, token);
+                    return Result<int,string>.Success(0);
+                }
+            } finally {
+                json.Close(document);
+            }
+            try rpc.Wait("0.05", token);
+        }
+        return Result<int,string>.Failure("per-request run did not settle within its deadline");
+    }
+
+    private Result<void,string> VerifyBroker(string runId, CancellationToken token) {
+        int document = try Open();
+        try {
+            string request = "{\"run_id\":" + (try ReplayJson.Quote(runId)) + ",\"summary\":true}";
+            var content = try rpc.ModernTool(document, "dockpipe.run.monitor", request, token);
+            var result = try json.Member(content, "result");
+            if ((try ReadText(result, "id")) != runId || (try ReadText(result, "status")) != "success")
+                return Result<void,string>.Failure("per-request broker monitor disagreed with the retained result");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<int,string> Open() => reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
+    private Result<string,string> ReadText(JsonNode object, string name)
+        => json.Text(try json.Member(object, name));
+}
