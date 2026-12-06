@@ -3,7 +3,7 @@ on:
   push:
     branches: [dev, staging, master]
   pull_request:
-    branches: [dev, staging, master]
+    branches: [dev, staging, master, codex/pipeserve-outbound-http]
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,7 +58,7 @@ jobs:
       - name: Qualify Rustls
         if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
         run: sh workflows/test/assets/scripts/ci.sh Rustls
-      - name: Qualify the installed native outbound client
+      - name: Provision pinned OpenSSL native binding
         run: |
           digest() { sha256sum "$1" | cut -d ' ' -f 1; }
           export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
@@ -83,18 +83,53 @@ jobs:
             cd .ci-pipelang
             bash workflows/tls.stream/assets/scripts/handoff.sh
           )
-          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-OpenSSL/install"
-          export PIPESERVE_COMMON_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client/library.json")"
-          export PIPESERVE_NATIVE_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client-native/library.json")"
-          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
-          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
-          export PIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK"
-          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
-          export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
-          export PIPELANG_TLS_DEPENDENCIES="$PIPELANG_TLS_STREAM_PROOF/provider/pipeserve-native.json"
-          cp "$PIPELANG_TLS_STREAM_PROOF/openssl-native.json" "$PIPELANG_TLS_DEPENDENCIES"
-          export PIPELANG_TLS_SHA256="$(digest "$PIPELANG_TLS_DEPENDENCIES")"
-          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-client"
-          timeout --kill-after=5s 180s sh tests/native-http-client/build.sh contract
-          timeout --kill-after=5s 45s sh tests/native-http-client/verify-client.sh
-          timeout --kill-after=5s 90s sh tests/native-http-client/verify-stream.sh
+          provider="$PIPELANG_TLS_STREAM_PROOF/provider"
+          cp "$PIPELANG_TLS_STREAM_PROOF/openssl-native.json" "$provider/native.json"
+          {
+            echo "PIPE_SERVE_NATIVE_PROVIDER=$provider"
+            echo "PIPE_SERVE_NATIVE_PROVIDER_SHA256=$(digest "$provider/native.json")"
+          } >> "$GITHUB_ENV"
+      - name: Compile the PipeServe tooling with the pinned installed SDK
+        run: |
+          sdk="$PIPE_SERVE_SDK_PREFIX"
+          link="$PIPE_SERVE_POLICY_LINK_SDK"
+          sdk_pin="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          link_pin="$(cat "$link/link-sdk.sha256")"
+          refs="$RUNNER_TEMP/pipeserve-build-libraries.json"
+          jq -n --arg pin "$sdk_pin" '{
+            protocol: "pipelang.source-library-references.v1",
+            libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
+              map({sdk_library: ., sdk_manifest_sha256: $pin}))
+          }' > "$refs"
+          "$sdk/bin/pipelang" build \
+            --project-root "$GITHUB_WORKSPACE/tooling/native-build" --project-entry Entry.pipe \
+            --source-libraries "$refs" --sdk-prefix "$sdk" \
+            --sdk-manifest "$sdk/share/pipelang-model/sdk-manifest.json" --sdk-manifest-sha256 "$sdk_pin" \
+            --link-sdk "$link" --link-sdk-sha256 "$link_pin" \
+            --llc "$PIPE_SERVE_POLICY_LLC" --linker /usr/bin/ld \
+            --target linux-x64 --profile release --entry PipeServe.Build.Entry.Run \
+            --output "$GITHUB_WORKSPACE/.ci-pipeserve-build"
+          echo "PIPE_SERVE_LINK_SHA256=$link_pin" >> "$GITHUB_ENV"
+      - name: Qualify the installed native outbound client
+        env:
+          http_proxy: http://127.0.0.1:1
+          https_proxy: http://127.0.0.1:1
+          NO_PROXY: ''
+        shell: /usr/bin/timeout --kill-after=5s 420s /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec ./.ci-pipeserve-build config {0}
+        run: |
+          test
+          ${{ github.workspace }}
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          /usr/bin/ld
+          /usr/bin/openssl
+          OpenSSL
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER }}
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
+          ${{ runner.temp }}/pipeserve-installed-client
+      - name: Audit the outbound build, install, and test process tree
+        shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
+        run: .ci-pipeserve-native.exec

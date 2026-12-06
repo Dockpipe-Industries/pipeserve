@@ -207,11 +207,9 @@ sink failure, or cancellation can leave a prefix with the sink. The sink owns
 that prefix and any publication or rollback policy. The fixture writes private
 parts of at most 64 KiB and publishes a part count only after success.
 
-Run `tests/native-http-client/verify-stream.sh` with the compiled native test
-directory in `PIPESERVE_NATIVE_PROOF`. The PipeLang peers exercise fixed-length,
-chunked and close-delimited 10 MiB bodies and one excess byte after the limit.
-A checksum derived from the independent zero-byte source verifies the accepted
-body. The pinned MCP replay uses the native browser page server and streams
+The compiled qualification below exercises fixed-length, chunked and
+close-delimited 10 MiB bodies and one excess byte after the limit. It verifies
+each accepted byte against the synthetic zero-byte source. The pinned MCP replay uses the native browser page server and streams
 the large REST reference through the same client.
 
 The pinned replay serves the package catalog and workflow archive through a
@@ -260,23 +258,47 @@ tracks the async I/O and consumer compatibility requirements for this port.
 
 ## Linux x64 qualification
 
-Point the fixture at the installed PipeServe prefix and the pinned PipeLang
-SDK, link SDK, and TLS native provider. Run the outbound and streaming
-contracts independently of the MCP replay.
+The canonical PipeServe GitHub Actions workflow provisions the pinned installed
+PipeLang SDK, link SDK and OpenSSL native dependency manifest before compiling
+`tooling/native-build/src/Entry.pipe` as `PipeServe.Build.Entry.Run`. The
+compile uses `PipeLang.Native`, `PipeLang.Processes`, and `PipeLang.Json`
+from that SDK. The CI test step passes a declarative file with one argument
+per line to the compiled entry, runs it under an independent timeout, and
+audits its process tree. SDK and provider provisioning remain separate upstream
+build steps.
 
-```sh
-sh tests/native-http-client/build.sh contract
-sh tests/native-http-client/verify-client.sh
-sh tests/native-http-client/verify-stream.sh
+For local qualification, copy the compile command and source-library reference
+definition from the workflow, using the installed SDK and link SDK from the
+same revision. Run the resulting executable from a clean output directory:
+
+```text
+native-build test REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT
 ```
 
-Set `PIPE_SERVE_TEST_OPENSSL` to the fixture's OpenSSL executable. The normal
-test covers compatible TLS 1.2 and 1.3, verifies mTLS and rejects invalid
-identities. For the positive hybrid case, select OpenSSL 3.5 and set
-`PIPE_SERVE_TEST_HYBRID=1`. Link the client with a hybrid-capable provider.
-The peer offers only `X25519MLKEM768`, requires the fixture client certificate,
-and serves a known response. Required hybrid also refuses classical-only TLS
-1.3 and TLS 1.2 peers.
+Use absolute paths and supply the trusted SHA-256 digests of the installed SDK
+manifest, the link SDK manifest, and `PROVIDER_DIRECTORY/native.json`.
+The provider argument selects `OpenSSL` or `Rustls` and must match the
+explicitly pinned native archives. The linker argument retains its invocation
+name for multi-call binaries such as LLD. The fixture OpenSSL binary generates
+temporary credentials and acts as the peer for either client provider.
+
+`install` verifies the pins and compiles an installed client from a relocated
+staging directory before publishing the package prefix. `test` also runs the
+HTTP, cancellation, mTLS and streaming contracts before publication.
+`test-installed` takes an existing installed prefix in the last argument and
+runs the same contracts without rewriting it. Move the SDK, link SDK, provider
+directory and PipeServe install to new locations and pass their original pins
+to exercise relocation. A failed verification cannot publish a new prefix.
+
+The test covers compatible TLS 1.2 and 1.3, verifies mTLS and rejects invalid
+identities. For the positive hybrid case, use `test-hybrid` with an OpenSSL
+3.5 peer and a hybrid-capable client provider. The peer offers only
+`X25519MLKEM768`. Required hybrid also refuses classical-only TLS 1.3 and TLS
+1.2 peers.
+
+The inbound CMake export remains available pending the PipeServe #19 host and
+DockPipe MCP #7 consumer cutover. PipeServe #20 owns the full MCP acceptance
+replay and its browser parity.
 
 The installed consumer can replay [MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6)
 at `658fc0bb46310b4a6f9ab809d8ae5a9e80a29227` with two live loopback services
