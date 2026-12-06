@@ -3,7 +3,7 @@ on:
   push:
     branches: [dev, staging, master]
   pull_request:
-    branches: [dev, staging, master]
+    branches: [dev, staging, master, codex/pipeserve-outbound-http]
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,6 +58,17 @@ jobs:
       - name: Qualify Rustls
         if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
         run: sh workflows/test/assets/scripts/ci.sh Rustls
+      - name: Qualify the installed native host dispatch
+        run: |
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-OpenSSL/install"
+          export PIPESERVE_HOST_SHA256="$(sha256sum native-host/library.json | cut -d ' ' -f 1)"
+          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK"
+          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
+          export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-native-host"
+          timeout --kill-after=5s 90s sh tests/native-host/build.sh
       - name: Qualify the installed native outbound client
         run: |
           digest() { sha256sum "$1" | cut -d ' ' -f 1; }

@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHostProof;
+
+import PipeServe.Http;
+
+public Class EchoApplication : IHttpApplication {
+    public int requests = 0;
+
+    public Result<HttpResponse,string> Handle(HttpRequest request) {
+        if (request.method != "POST" || request.path != "/echo")
+            return Result<HttpResponse,string>.Failure("unexpected request");
+        requests = requests + 1;
+        return Result<HttpResponse,string>.Success(new HttpResponse { body = request.body });
+    }
+}

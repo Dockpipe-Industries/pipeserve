@@ -69,6 +69,27 @@ install(DIRECTORY src/Client/ DESTINATION share/pipeserve/client/src FILES_MATCH
 install(FILES native-client/src/library.json DESTINATION share/pipeserve/client-native)
 install(DIRECTORY native-client/src/ DESTINATION share/pipeserve/client-native/src FILES_MATCHING PATTERN "*.pipe")
 
+# The installed compiler needs source-owned ports. The compatibility emitter
+# still needs the original host ports to support its existing C++ overrides.
+set(native_host_source "${CMAKE_CURRENT_BINARY_DIR}/native-host/src")
+foreach(port IN ITEMS Http/IHttpApplication Tls/ITlsTransport)
+    set(port_path "${CMAKE_CURRENT_SOURCE_DIR}/src/${port}.pipe")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${port_path}")
+    file(READ "${port_path}" port_source)
+    if(NOT port_source MATCHES "public Interface ")
+        message(FATAL_ERROR "Expected a compatibility Interface declaration in ${port_path}")
+    endif()
+    string(REPLACE "public Interface " "public source Interface " port_source "${port_source}")
+    file(CONFIGURE OUTPUT "${native_host_source}/${port}.pipe" CONTENT "${port_source}" @ONLY)
+endforeach()
+
+set(native_host_install share/pipeserve/host)
+install(FILES native-host/library.json DESTINATION "${native_host_install}")
+install(DIRECTORY src/Hosting src/Http src/Tls DESTINATION "${native_host_install}/src"
+    FILES_MATCHING PATTERN "*.pipe" PATTERN "IHttpApplication.pipe" EXCLUDE
+    PATTERN "ITlsTransport.pipe" EXCLUDE)
+install(DIRECTORY "${native_host_source}/" DESTINATION "${native_host_install}/src")
+
 option(PIPE_SERVE_BUILD_TESTS "Build bounded parser and lifecycle fixtures" ON)
 if(PIPE_SERVE_BUILD_TESTS)
     enable_testing()
