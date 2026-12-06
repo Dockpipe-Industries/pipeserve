@@ -40,6 +40,8 @@ def credentials(directory):
                 f"{authority}.crt", "-CAkey", f"{authority}.key", "-CAcreateserial",
                 "-extfile", f"{identity}.ext", "-out", f"{identity}.crt")
 
+    openssl(directory, "x509", "-req", "-days", "-1", "-in", "client.csr", "-CA", "ca.crt",
+            "-CAkey", "ca.key", "-CAcreateserial", "-extfile", "client.ext", "-out", "expired.crt")
     pem = (directory / "client.crt").read_text(encoding="ascii")
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
 
@@ -80,6 +82,10 @@ def host(binary, directory, fingerprint, mode, cancel=False):
                     process.kill()
                     stdout, stderr = process.communicate(timeout=3)
                 raise RuntimeError(f"{mode}: {error}\n{stdout}{stderr}") from error
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=3)
     finally:
         if reader is not None:
             os.close(reader)
@@ -94,7 +100,8 @@ def tls_peer(directory, port, identity, classical=False):
     else:
         context.minimum_version = ssl.TLSVersion.TLSv1_3
     if identity:
-        context.load_cert_chain(directory / f"{identity}.crt", directory / f"{identity}.key")
+        key = "client" if identity == "expired" else identity
+        context.load_cert_chain(directory / f"{identity}.crt", directory / f"{key}.key")
     with socket.create_connection(("127.0.0.1", port), timeout=3) as stream:
         with context.wrap_socket(stream, server_hostname="127.0.0.1", suppress_ragged_eofs=False) as encrypted:
             yield encrypted
@@ -133,10 +140,29 @@ def require_closed(stream):
         pass
 
 
+def require_idle_listener(descriptors):
+    deadline = time.monotonic() + 2
+    while True:
+        sockets = 0
+        for descriptor in descriptors.iterdir():
+            try:
+                target = descriptor.readlink()
+            except FileNotFoundError:
+                continue
+            if str(target).startswith("socket:["):
+                sockets += 1
+        if sockets == 1:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"expected only the listener socket after cleanup, found {sockets}")
+        time.sleep(0.02)
+
+
 def check_wire(binary, directory, fingerprint):
-    with host(binary, directory, fingerprint, "wire") as (port, _, _):
-        require_refusal(directory, port, None)
-        require_refusal(directory, port, "untrusted")
+    with host(binary, directory, fingerprint, "wire") as (port, _, descriptors):
+        for identity in (None, "untrusted", "expired"):
+            require_refusal(directory, port, identity)
+            require_idle_listener(descriptors)
         with socket.create_connection(("127.0.0.1", port), timeout=3) as raw:
             raw.sendall(b"not a TLS record\n")
         with tls_peer(directory, port, "denied") as stream:
@@ -178,6 +204,7 @@ def check_interrupt(binary, directory, fingerprint, mode):
                     time.sleep(0.1)
                     os.write(writer, b"x")
                 require_closed(stream)
+        require_idle_listener(descriptors)
         with tls_peer(directory, port, "client") as stream:
             stream.sendall(REQUEST)
             require_response(stream, 200, BODY)

@@ -32,7 +32,7 @@ public Class WireHost {
             try File.WriteBytesAtomic("listener.port", ByteBuffer.FromUtf8(string.FromInt(host.Port())), 5, cancellation);
 
             if (mode == "wire") {
-                Array<int> expected = [-1, -1, -1, 403, 400, 200, 200];
+                Array<int> expected = [-1, -1, -1, -1, 403, 400, 200, 200];
                 for (int index = 0; index < expected.Length; index = index + 1) {
                     var result = await host.ProcessNext(cancellation);
                     if (expected.At(index) == -1 && !result.IsFailure)

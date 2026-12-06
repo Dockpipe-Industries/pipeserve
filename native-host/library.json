@@ -54,7 +54,7 @@
     },
     {
       "path": "Native/TlsTransport.pipe",
-      "sha256": "0b3b025c2ab32c6a420e9dc8014c504b6ca085de4358a47f407407e5666c7b98"
+      "sha256": "38f87fbf8d32cb34a56009ce5aef7c74b2b776bb305224c91e2e8d37be951d1d"
     },
     {
       "path": "Tls/AcceptedConnection.pipe",

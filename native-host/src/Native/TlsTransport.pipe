@@ -7,7 +7,8 @@ import PipeServe.Http;
 import PipeServe.Tls;
 
 public Class TlsTransport : ITlsTransport {
-    private const int MaximumTlsWriteBytes = 65536;
+    private const int MaximumWriteChunkBytes = 65536;
+    private const int MaximumResponseWriteBytes = 131072;
     private const int MaximumPemBytes = 262144;
     private const int BindMilliseconds = 5000;
     private const int ConnectionMilliseconds = 30000;
@@ -101,11 +102,14 @@ public Class TlsTransport : ITlsTransport {
         if (connection == 0 || session.ticket != connection || finished)
             return Result<int,string>.Failure("tls.invalid_handle");
 
+        if (bytes.Length > MaximumResponseWriteBytes)
+            return Result<int,string>.Failure("tls.invalid_write_limit");
+
         int offset = 0;
         while (offset < bytes.Length) {
             int count = bytes.Length - offset;
-            if (count > MaximumTlsWriteBytes)
-                count = MaximumTlsWriteBytes;
+            if (count > MaximumWriteChunkBytes)
+                count = MaximumWriteChunkBytes;
             var written = await Tls.WriteAsync(session, bytes.Slice(offset, count), cancellation);
             if (written.IsCancelled)
                 return Result<int,string>.Cancelled(written.Error.code);
