@@ -278,27 +278,16 @@ The peer offers only `X25519MLKEM768`, requires the fixture client certificate,
 and serves a known response. Required hybrid also refuses classical-only TLS
 1.3 and TLS 1.2 peers.
 
-The installed consumer can replay [MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6)
-at `658fc0bb46310b4a6f9ab809d8ae5a9e80a29227` with two live loopback services
-and disposable credentials. Build and package that exact checkout. Supply
-the REST-only runtime pinned by its `tooling/native-source.lock`
-(`1aaf129c141723d63542455075aeb19dfba967b3`). Verify the package archive against
-the adjacent SHA-256 file before running the fixture.
+The installed consumer replays [MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6)
+at `658fc0bb46310b4a6f9ab809d8ae5a9e80a29227` with separate loopback REST
+and MCP services and disposable credentials. Build and package that exact
+checkout with the REST runtime pinned by its `tooling/native-source.lock`
+(`1aaf129c141723d63542455075aeb19dfba967b3`). The native fixture verifies
+the package archive SHA-256 before installing it through its TLS catalog.
 
-```sh
-DOCKPIPE_MCP_RUNTIME_BIN="$RUNTIME" \
-DOCKPIPE_MCP_HOST_BIN="$ADAPTER" \
-DOCKPIPE_MCP_WORKFLOW_ARCHIVE="$ARCHIVE" \
-DOCKPIPE_MCP_TEST_CHROMIUM="$CHROMIUM" \
-python3 tests/installed-client/qualify_mcp.py "$MCP_CHECKOUT" "$PIPESERVE_NATIVE_PROOF/WireRequest"
-```
-
-The replay preserves the pinned assertions and substitutes the installed
-PipeLang client at the request boundary. The helper receives request bytes in
-private temporary files and returns the status, headers, and body. The replay
-expects `CatalogPeer`, `BrowserPeer`, `McpDescriptors`, and `WireRequest` in
-the same build directory. The harness supervises the peers and checks the original coverage.
-Omitting the Chromium variable skips the optional browser lane.
+Run `sh tests/native-http-client/build.sh mcp-replay` against the installed
+SDK and provider inputs. [The replay parity map](mcp-replay-parity.md) lists
+the fixture arguments and checks exercised by the Linux x64 CI workflow.
 
 The Linux x64 native client suite passed with the pinned SDK provider and
 synthetic OpenSSL 3.0 and 3.5 peers. The 3.5 fixture proved the hybrid-only

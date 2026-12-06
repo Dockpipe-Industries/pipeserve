@@ -3,7 +3,6 @@ on:
   push:
     branches: [dev, staging, master]
   pull_request:
-    types: [opened, synchronize, reopened, edited]
     branches: [dev, staging, master, codex/pipeserve-outbound-http]
   workflow_dispatch:
 permissions:
@@ -158,8 +157,6 @@ jobs:
           export PIPELANG_CRYPTO_LIBRARY_SHA256="$(digest "$PIPELANG_CRYPTO_LIBRARY/library.json")"
           export PIPELANG_CRYPTO_DEPENDENCIES="$crypto_install/lib/pipelang-crypto-native.json"
           export PIPELANG_CRYPTO_SHA256="$(digest "$PIPELANG_CRYPTO_DEPENDENCIES")"
-          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-replay"
-          timeout --kill-after=5s 240s sh tests/native-http-client/build.sh replay
           export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-mcp"
           timeout --kill-after=5s 180s sh tests/native-http-client/build.sh mcp-replay
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -260,10 +257,3 @@ jobs:
             browser "$proof/BrowserPeer" "$chromium" "$proof/McpFixture")"
           test "$result" = 0
           printf '%s\n' 'Native Chromium lifecycle, streamed PNG and MCP/REST page parity passed'
-      - name: Run the native MCP replay and pinned browser baseline
-        run: |
-          export DOCKPIPE_MCP_TEST_CHROMIUM=/opt/google/chrome/chrome
-          test -x "$DOCKPIPE_MCP_TEST_CHROMIUM"
-          timeout --kill-after=5s 310s python3 -B tests/installed-client/qualify_mcp.py \
-            "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-replay/WireRequest" \
-            --native-replay "$RUNNER_TEMP/pipeserve-native-mcp/McpReplay"
