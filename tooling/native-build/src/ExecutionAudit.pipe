@@ -38,10 +38,10 @@ public Class ExecutionAudit {
     }
 
     private static bool Admitted(string name) {
-        Array<string> tools = [".ci-pipeserve-build", "native-build", "basename", "dirname", "install",
+        Array<string> tools = [".ci-pipeserve-build", "native-build", "basename", "dd", "dirname", "install",
             "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd", "llc", "mkdir",
-            "mktemp", "mv", "openssl", "pipelang", "pipelang-objectc", "pipelang-sdk-tool", "realpath",
-            "rm", "sha256sum", "sleep", "test", "ClientContract", "ClientPeer", "CancelledClient",
+            "mkfifo", "mktemp", "mv", "openssl", "pipelang", "pipelang-objectc", "pipelang-sdk-tool", "realpath",
+            "rm", "sha256sum", "sleep", "socat", "test", "ClientContract", "ClientPeer", "CancelledClient",
             "StreamingPeer", "WireRequest"];
         foreach (string tool in tools) {
             if (tool == name)
