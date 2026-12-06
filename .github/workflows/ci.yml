@@ -26,7 +26,17 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep socat strace unzip
+          test -x /usr/bin/socat
+          browser_isolation() {
+            /usr/bin/bwrap --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+              --die-with-parent --new-session --cap-drop ALL --ro-bind / / -- /usr/bin/true
+          }
+          if ! browser_isolation; then
+            sudo apt-get install --yes --no-install-recommends apparmor-profiles
+            sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+            browser_isolation
+          fi
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
