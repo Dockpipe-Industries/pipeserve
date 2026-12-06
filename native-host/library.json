@@ -1,0 +1,72 @@
+{
+  "protocol": "pipelang.source-library.v1",
+  "name": "PipeServe.Host",
+  "version": "0.1.0",
+  "source_root": "src",
+  "sources": [
+    {
+      "path": "Hosting/Server.pipe",
+      "sha256": "90a7e190ac1ffbdcff97b94f894a70eaf0444be2421c990e272aab9660fc5804"
+    },
+    {
+      "path": "Http/HttpAuthorityValidator.pipe",
+      "sha256": "d850c07bdabdb29aff2489b0a9558018c65a82c6b7bae9da8c98c4ed38a4dc14"
+    },
+    {
+      "path": "Http/HttpLimits.pipe",
+      "sha256": "542984783a603c45c6f7d254da02ac06e4e5e381975dc7b17c5d9b7ba44a9621"
+    },
+    {
+      "path": "Http/HttpRequest.pipe",
+      "sha256": "0d9b3e9697b460d39b117d732b31d913559dd1b571cb05478fd533a728e7e971"
+    },
+    {
+      "path": "Http/HttpRequestParser.pipe",
+      "sha256": "f0931f5a8da2d08dc9a8c7f365f2ba9035bc62ef85728a25f07814f62a6de67a"
+    },
+    {
+      "path": "Http/HttpResponse.pipe",
+      "sha256": "f8da8b1f1f4ea734531eef022ac56b100168e1d9a3f590e7aa7c0722ac8a118c"
+    },
+    {
+      "path": "Http/HttpResponseSerializer.pipe",
+      "sha256": "cb3acaec510b96ff5c44b1ad4910bc773fdb255d2a23539bc74336fc656b068c"
+    },
+    {
+      "path": "Http/HttpSyntax.pipe",
+      "sha256": "c3082eba50e4fe032a8fa189ed2b752291c37f708306fed7a85cce7f4a41904f"
+    },
+    {
+      "path": "Http/IHttpApplication.pipe",
+      "sha256": "e4b7fd3f96b740dbee3f5e769277e95b1a52abe49892fdcb1be1991a31e54cff"
+    },
+    {
+      "path": "Http/OriginTargetValidator.pipe",
+      "sha256": "fb8afe50cb4d13e537bac3c09ee7e612fd7d1277e1e67fd3d5110cad1f84e788"
+    },
+    {
+      "path": "Http/ParsedHead.pipe",
+      "sha256": "34138802c0660df6017d1547efb52c8f9de3999e7c8b5e2de7c8839ae7e06cb0"
+    },
+    {
+      "path": "Native/TlsHost.pipe",
+      "sha256": "c8eace8fc5ddb951f28fe7657c9e14bf659728b616d0dd883ab6736fc48ccdd3"
+    },
+    {
+      "path": "Native/TlsTransport.pipe",
+      "sha256": "38f87fbf8d32cb34a56009ce5aef7c74b2b776bb305224c91e2e8d37be951d1d"
+    },
+    {
+      "path": "Tls/AcceptedConnection.pipe",
+      "sha256": "06471a0d059eac974566af81f887d5a136fb8f4de31112ed01aee397f046d367"
+    },
+    {
+      "path": "Tls/ClientIdentityPolicy.pipe",
+      "sha256": "d3de865f805a86ac5885eb85e76ea440a3b85d183794b24f38380f038e57f386"
+    },
+    {
+      "path": "Tls/ITlsTransport.pipe",
+      "sha256": "7a4a87da12a8d152a758f96b7b79ff42532e4725d1067ab36c2f8062b8c04a1b"
+    }
+  ]
+}

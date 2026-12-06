@@ -27,6 +27,12 @@ Linux x64 standalone PipeLang applications can import the installed native HTTP
 client source libraries and link the PipeLang TLS SDK. Configuration and
 qualification are documented in [the outbound client guide](docs/outbound-client.md).
 
+## Installed inbound host
+
+Ordinary PipeLang applications can build the installed PipeServe HTTP server
+with a source-owned application port. See the [installed host guide](docs/inbound-host.md)
+for the consumer contract and its qualification.
+
 ## Native TLS contract 2
 
 The prior contract1 returned UTF-8 strings and has been replaced. TLS transports
