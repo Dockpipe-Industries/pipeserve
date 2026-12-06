@@ -1,6 +1,7 @@
 // Copyright PipeLang contributors. SPDX-License-Identifier: Apache-2.0
 module NativeHttpClientProof;
 
+import PipeLang.Crypto;
 import PipeLang.Json;
 
 public Class McpDescriptors {
@@ -93,7 +94,20 @@ public Class McpDescriptors {
             return Result<void,string>.Failure("descriptor rendering changed when its document closed");
 
         string prefix = directory + "/" + string.FromInt(index);
-        try File.WriteBytesAtomic(prefix + ".json", canonical, 1048576, token);
+        var hashed = Sha256.Hash(canonical, token);
+        if (hashed.IsCancelled)
+            return Result<void,string>.Cancelled(hashed.Error.code);
+        if (hashed.IsFailure)
+            return Result<void,string>.Failure(hashed.Error.code);
+
+        var hexadecimal = ByteBuffer.FromUtf8("0123456789abcdef");
+        var digest = ByteBuffer.Empty();
+        for (int offset = 0; offset < hashed.Value.Length; offset = offset + 1) {
+            int value = int.FromUInt32(hashed.Value.At(offset));
+            digest.Append(hexadecimal.Slice(value / 16, 1));
+            digest.Append(hexadecimal.Slice(value % 16, 1));
+        }
+        try File.WriteBytesAtomic(prefix + ".sha256", digest, 64, token);
         try File.WriteBytesAtomic(prefix + ".name", name, 4096, token);
         return Result<void,string>.Success();
     }

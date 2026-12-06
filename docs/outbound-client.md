@@ -81,8 +81,8 @@ Build the OpenSSL TLS provider for the selected SDK using the
 Set the artifact variables checked by `tests/native-http-client/build.sh`
 to compile the installed-source HTTP contract, cancellation test, two-service
 MCP smoke, wire helper, browser peer, HTTPS catalog peer, and descriptor
-verifier. This fixture build requires an SDK containing PipeLang PRs #174
-and #175.
+verifier. Use an SDK with standalone JSON and server-only TLS from PipeLang
+PRs #174 and #175, plus the standalone crypto package from PR #181.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.
@@ -224,20 +224,38 @@ It provides the explicit server-only `Tls.AcceptServerOnly` used by
 `CatalogPeer`. Use the matching checksum-pinned link SDK and TLS provider.
 
 The installed inventory replay passes raw MCP discovery pages to
-`McpDescriptors`. It uses the standalone JSON SDK from
-[PipeLang PR #174](https://github.com/Dockpipe-Industries/pipelang/pull/174)
-to check descriptor structure and render canonical bytes. The replay compares
-the SHA-256 of those bytes with all 129 pinned digests. Python still drives the
-replay, computes the hashes, and checks the remaining workflow and streamed
-browser image assertions. [PipeLang #180](https://github.com/Dockpipe-Industries/pipelang/issues/180)
-tracks the installed SHA-256 binding for the hash comparison.
+`McpDescriptors`. PipeLang checks descriptor structure, renders canonical
+JSON and hashes those bytes with the installed standalone SHA-256 provider
+from [PipeLang PR #181](https://github.com/Dockpipe-Industries/pipelang/pull/181).
+The replay compares the returned digests with all 129 pinned values. Python
+still drives the replay and checks the remaining workflow and browser
+assertions.
+
+For the descriptor verifier, set `PIPELANG_CRYPTO_LIBRARY` to the installed
+`share/pipelang-crypto-stream/standalone` directory and
+`PIPELANG_CRYPTO_LIBRARY_SHA256` to its `library.json` digest. Set
+`PIPELANG_CRYPTO_DEPENDENCIES` to the installed
+`lib/pipelang-crypto-native.json` and `PIPELANG_CRYPTO_SHA256` to its digest.
+The descriptor verifier and network fixtures use separate pinned dependency
+manifests. Set `PIPELANG_LINKER` to the linker qualified for the chosen
+provider when it differs from `/usr/bin/ld`. The native Rustls SDK proof uses
+LLD.
 
 The native request policy test compiles directly with `pipelang build` in the
 OpenSSL test workflow. The full pinned replay remains a separate
-qualification command. The inbound native package retains its CMake export
-for the DockPipe MCP consumer. Retiring the inbound C++ Rustls adapter needs
-an [installed Rustls TLS binding](https://github.com/Dockpipe-Industries/pipelang/issues/179)
-with equivalent mTLS, cancellation, and cleanup coverage.
+qualification command.
+
+The inbound package still exports its CMake target for the DockPipe MCP
+consumer. The installed Rustls TLS operations from
+[PipeLang PR #182](https://github.com/Dockpipe-Industries/pipelang/pull/182)
+are available to ordinary PipeLang. The current inbound server awaits an
+async transport interface. A direct-native probe successfully awaited
+`Server.ProcessNext` with a source-owned mock transport. Substituting a real
+`Tcp.Accept` failed with `blocking Tcp calls are forbidden in async methods,
+lock bodies and finally`. Converting the existing public ports into source
+interfaces also broke the generated C++ host's overrides.
+[PipeLang #183](https://github.com/Dockpipe-Industries/pipelang/issues/183)
+tracks the async I/O and consumer compatibility requirements for this port.
 
 ## Linux x64 qualification
 
@@ -319,3 +337,8 @@ The link SDK manifest was
 `ada65d575c9e6f37fbec2d907b8c899a31ff65504a3795cf1fd25a55d55d4927`.
 The same replay matched all 129 descriptor hashes using the canonical bytes
 produced by the PipeLang verifier and repeated the full browser media lane.
+
+The Linux x64 replay with native descriptor hashing used the installed
+SDK manifest `8f9a92491487c487139126b025a6fe647c30f9b040799d32bae5fd45b15bcc50`,
+the link SDK manifest `13467ce3827e956a70c183582a8e045e4280d344ae898914f4728741d6bc065b`,
+and standalone crypto manifest `cda61c75cb81af4c38f95cdbfbc18d903ae78f4c6f755911741838b07ddcaec0`.

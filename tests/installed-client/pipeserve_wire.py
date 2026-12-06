@@ -2,7 +2,6 @@
 """Adapter for the pinned MCP fixture's urllib response interface."""
 
 import contextlib
-import hashlib
 import http.client
 import io
 import os
@@ -152,8 +151,7 @@ def descriptor_digests(client):
                 name = (page / f"{index}.name").read_text(encoding="utf-8")
                 if name != tool["name"] or name in digests:
                     raise WireFailure(f"unexpected or duplicate descriptor name: {name}")
-                canonical = (page / f"{index}.json").read_bytes()
-                digests[name] = hashlib.sha256(canonical).hexdigest()
+                digests[name] = (page / f"{index}.sha256").read_text(encoding="ascii")
             if not cursor:
                 return digests
             parameters = {"cursor": cursor}
