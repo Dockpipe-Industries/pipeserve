@@ -21,6 +21,12 @@ server. Native code is limited to POSIX socket/poll/signal ownership and maintai
 TLS libraries. Applications inject `IHttpApplication`; DorkPipe supplies its own
 PipeLang MCP dispatch and source permissions through that port.
 
+## Installed inbound host
+
+Ordinary PipeLang applications can build the installed PipeServe HTTP server
+with a source-owned application port. See the [installed host guide](docs/inbound-host.md)
+for the consumer contract and its qualification.
+
 ## Native TLS contract 2
 
 The prior contract1 returned UTF-8 strings and has been replaced. TLS transports

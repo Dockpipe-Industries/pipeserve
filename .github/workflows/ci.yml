@@ -19,13 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: ac8b60dc1681ba874477ffd5a63e6d4bf58fabb8
+          ref: 5a3f1965c4b19e761be651d1f6a66f564814fac1
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev openssl ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ jq libssl-dev llvm openssl python3 ripgrep strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -36,6 +36,11 @@ jobs:
           export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
           sh workflows/build/assets/scripts/build.sh
           sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
+          link_sdk="$RUNNER_TEMP/pipelang-host-link-sdk"
+          native_application="$sdk/share/pipelang-model/native-application"
+          bash workflows/native.debug/assets/scripts/stage-runtime-sdk.sh \
+            "$native_application/pipelang-objectc" "$native_application/libpipelang_native_app_runtime.a" \
+            "$link_sdk" "$PIPELANG_NATIVE_TOOLCHAIN_PROOF/build/native-app-runtime-compiler" "$sdk/bin/pipelang-sdk-tool"
           sdk_hashes="$RUNNER_TEMP/pipelang-sdk.sha256"
           (
             cd "$sdk"
@@ -43,6 +48,8 @@ jobs:
           ) > "$sdk_hashes"
           {
             echo "PIPE_SERVE_SDK_PREFIX=$sdk"
+            echo "PIPE_SERVE_HOST_LINK_SDK=$link_sdk"
+            echo "PIPE_SERVE_HOST_LLC=$(command -v llc)"
             echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
             echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
           } >> "$GITHUB_ENV"
@@ -51,3 +58,73 @@ jobs:
       - name: Qualify Rustls
         if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
         run: sh workflows/test/assets/scripts/ci.sh Rustls
+      - name: Qualify the installed native host dispatch
+        run: |
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-OpenSSL/install"
+          export PIPESERVE_HOST_SHA256="$(sha256sum native-host/library.json | cut -d ' ' -f 1)"
+          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_LINK_SDK="$PIPE_SERVE_HOST_LINK_SDK"
+          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LLC="$PIPE_SERVE_HOST_LLC"
+          export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-native-host"
+          timeout --kill-after=5s 90s sh tests/native-host/build.sh
+      - name: Qualify the installed OpenSSL inbound host
+        run: |
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
+          curl --fail --show-error --silent --location --retry 3 \
+            https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
+            --output "$PIPELANG_TLS_OPENSSL_ARCHIVE"
+          export PIPELANG_TLS_NATIVE_RUNNER="$PIPE_SERVE_SDK_PREFIX/bin/pipelang-contained"
+          export PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+          export PIPELANG_TLS_PROVIDER_PROOF="$RUNNER_TEMP/pipelang-openssl"
+          (
+            cd .ci-pipelang
+            bash workflows/tls.stream/assets/scripts/static-provider.sh
+          )
+          export PIPELANG_TLS_OPENSSL_ROOT="$PIPELANG_TLS_PROVIDER_PROOF/install"
+          export PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
+          export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+          export PIPELANG_TLS_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_TLS_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_TLS_LLC="$PIPE_SERVE_HOST_LLC"
+          export PIPELANG_TLS_STREAM_PROOF="$RUNNER_TEMP/pipelang-openssl-tls"
+          (
+            cd .ci-pipelang
+            bash workflows/tls.stream/assets/scripts/handoff.sh
+          )
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-OpenSSL/install"
+          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_LINK_SDK="$PIPE_SERVE_HOST_LINK_SDK"
+          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LLC="$PIPE_SERVE_HOST_LLC"
+          export PIPELANG_TLS_DEPENDENCIES="$PIPELANG_TLS_STREAM_PROOF/provider/pipeserve-native.json"
+          cp "$PIPELANG_TLS_STREAM_PROOF/openssl-native.json" "$PIPELANG_TLS_DEPENDENCIES"
+          export PIPELANG_TLS_SHA256="$(digest "$PIPELANG_TLS_DEPENDENCIES")"
+          export PIPESERVE_HOST_SHA256="$(digest native-host/library.json)"
+          export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-host-openssl"
+          timeout --kill-after=5s 90s sh tests/native-host/build.sh wire
+          timeout --kill-after=5s 55s python3 -B tests/native-host/verify-wire.py \
+            "$PIPESERVE_HOST_PROOF/WireHost" "$PIPESERVE_HOST_PROOF/HybridPeer"
+      - name: Qualify the installed Rustls inbound host
+        run: |
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_LINK_SDK="$PIPE_SERVE_HOST_LINK_SDK"
+          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LLC="$PIPE_SERVE_HOST_LLC"
+          rust_sysroot=$(rustc +1.99.1 --print sysroot)
+          export PIPELANG_LINKER="$rust_sysroot/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+          sh tests/native-host/stage-rustls.sh
+          manifest_dir="$RUNNER_TEMP/pipeserve-rustls-native/install/lib/pipelang/tls-rustls"
+          export PIPELANG_TLS_SHA256="$(digest "$manifest_dir/native.json")"
+          export PIPELANG_TLS_DEPENDENCIES="$manifest_dir/native-$PIPELANG_TLS_SHA256.json"
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-Rustls/install"
+          export PIPESERVE_HOST_SHA256="$(digest native-host/library.json)"
+          export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-host-rustls"
+          timeout --kill-after=5s 90s sh tests/native-host/build.sh wire
+          timeout --kill-after=5s 55s python3 -B tests/native-host/verify-wire.py \
+            "$PIPESERVE_HOST_PROOF/WireHost" "$PIPESERVE_HOST_PROOF/HybridPeer"
