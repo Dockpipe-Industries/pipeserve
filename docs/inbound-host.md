@@ -64,6 +64,20 @@ exercise verified identity, refusal without trusted credentials, binary framing,
 the maximum bounded response, allowlist denial, cancellation, deadlines,
 cleanup and explicit hybrid policy.
 
+Before cutting over a long-lived service, run the same-listener check for
+each provider against the installed `WireHost` fixture.
+
+```sh
+timeout --kill-after=3s 60s python3 -B tests/native-host/verify-wire.py --same-listener /path/to/WireHost
+```
+
+The check requires 1,024 authenticated echo requests on one listener in one
+native invocation. The pinned SDK fails on request 819 because request-local
+byte buffers accumulate in the native invocation.
+[PipeLang #185](https://github.com/Dockpipe-Industries/pipelang/issues/185)
+tracks reclamation. Keep the existing CMake host available until both
+providers pass this check and the real MCP replay.
+
 ## Compatibility and qualification
 
 The `PipeServe::PipeServe` CMake export and its inbound adapters remain

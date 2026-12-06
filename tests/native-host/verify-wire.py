@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the installed PipeServe host over synthetic loopback mTLS."""
 
+import argparse
 import contextlib
 import hashlib
 import os
@@ -8,11 +9,11 @@ from pathlib import Path
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
 import time
 
 
+SAME_LISTENER_REQUESTS = 1024
 BODY = b"\x00\xff\xc3\r\n"
 HEAD = b"POST /echo HTTP/1.1\r\nHost: localhost\r\n"
 REQUEST = HEAD + b"Content-Length: 5\r\n\r\n" + BODY
@@ -92,8 +93,7 @@ def host(binary, directory, fingerprint, mode, cancel=False):
             os.close(writer)
 
 
-@contextlib.contextmanager
-def tls_peer(directory, port, identity, classical=False):
+def tls_context(directory, identity, classical=False):
     context = ssl.create_default_context(cafile=directory / "ca.crt")
     if classical:
         context.maximum_version = ssl.TLSVersion.TLSv1_2
@@ -102,6 +102,12 @@ def tls_peer(directory, port, identity, classical=False):
     if identity:
         key = "client" if identity == "expired" else identity
         context.load_cert_chain(directory / f"{identity}.crt", directory / f"{key}.key")
+    return context
+
+
+@contextlib.contextmanager
+def tls_peer(directory, port, identity, classical=False):
+    context = tls_context(directory, identity, classical)
     with socket.create_connection(("127.0.0.1", port), timeout=3) as stream:
         with context.wrap_socket(stream, server_hostname="127.0.0.1", suppress_ragged_eofs=False) as encrypted:
             yield encrypted
@@ -222,16 +228,43 @@ def check_hybrid(binary, client, directory, fingerprint):
             raise RuntimeError(f"hybrid client returned {result.stdout!r}")
 
 
-def main(binary, hybrid_client):
+def check_same_listener(binary, directory, fingerprint):
+    context = tls_context(directory, "client")
+    with host(binary, directory, fingerprint, "same-listener") as (port, _, _):
+        for request in range(1, SAME_LISTENER_REQUESTS + 1):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=3) as socket_client:
+                    socket_client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    with context.wrap_socket(socket_client, server_hostname="127.0.0.1",
+                                             suppress_ragged_eofs=False) as stream:
+                        stream.sendall(REQUEST)
+                        require_response(stream, 200, BODY)
+            except (OSError, RuntimeError) as error:
+                raise RuntimeError(f"same-listener request {request}: {error}") from error
+    print(f"Installed native host served {SAME_LISTENER_REQUESTS} authenticated requests on one listener")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("hybrid_client", nargs="?")
+    parser.add_argument("--same-listener", action="store_true")
+    arguments = parser.parse_args()
+    if not arguments.same_listener and arguments.hybrid_client is None:
+        parser.error("the default wire suite requires the hybrid client executable")
+
     with tempfile.TemporaryDirectory(prefix="pipeserve-host-wire-") as scratch:
         directory = Path(scratch)
         fingerprint = credentials(directory)
-        check_wire(binary, directory, fingerprint)
+        if arguments.same_listener:
+            check_same_listener(arguments.binary, directory, fingerprint)
+            return
+        check_wire(arguments.binary, directory, fingerprint)
         for mode in ("cancel-handshake", "cancel-read", "deadline"):
-            check_interrupt(binary, directory, fingerprint, mode)
-        check_hybrid(binary, hybrid_client, directory, fingerprint)
+            check_interrupt(arguments.binary, directory, fingerprint, mode)
+        check_hybrid(arguments.binary, arguments.hybrid_client, directory, fingerprint)
     print("Installed native host passed mTLS, framing, cancellation, deadlines and hybrid policy")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    main()
