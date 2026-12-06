@@ -14,6 +14,13 @@ public Class CancelledClient {
             return Result<int,string>.Failure("expected in-flight cancellation");
         if (response.Error != "http.cancelled" || Tcp.OpenCount().count != 0)
             return Result<int,string>.Failure("cancelled HTTP request retained an owned socket");
+        var alreadyCancelled = HttpClient.Send(request, token);
+        if (!alreadyCancelled.IsCancelled || Tcp.OpenCount().count != 0)
+            return Result<int,string>.Failure("pre-cancelled HTTP request touched the transport");
+        var recovery = new ClientRequest { origin = request.origin, target = "/missing" };
+        var recovered = HttpClient.Send(recovery, CancellationToken.None);
+        if (!recovered.IsSuccess || recovered.Value.status != 404 || Tcp.OpenCount().count != 0)
+            return Result<int,string>.Failure("HTTP client did not recover after cancellation");
         return Result<int,string>.Success(0);
     }
 }

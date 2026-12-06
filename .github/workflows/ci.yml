@@ -19,13 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 78a046634b3c1f25b9b7ab407e922cc9a90788a6
+          ref: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev llvm openssl python3 ripgrep strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -58,3 +58,43 @@ jobs:
       - name: Qualify Rustls
         if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
         run: sh workflows/test/assets/scripts/ci.sh Rustls
+      - name: Qualify the installed native outbound client
+        run: |
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
+          curl --fail --show-error --silent --location --retry 3 \
+            https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
+            --output "$PIPELANG_TLS_OPENSSL_ARCHIVE"
+          export PIPELANG_TLS_NATIVE_RUNNER="$PIPE_SERVE_SDK_PREFIX/bin/pipelang-contained"
+          export PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+          export PIPELANG_TLS_PROVIDER_PROOF="$RUNNER_TEMP/pipelang-openssl"
+          (
+            cd .ci-pipelang
+            bash workflows/tls.stream/assets/scripts/static-provider.sh
+          )
+          export PIPELANG_TLS_OPENSSL_ROOT="$PIPELANG_TLS_PROVIDER_PROOF/install"
+          export PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
+          export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+          export PIPELANG_TLS_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_TLS_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_TLS_LLC="$PIPE_SERVE_POLICY_LLC"
+          export PIPELANG_TLS_STREAM_PROOF="$RUNNER_TEMP/pipelang-openssl-tls"
+          (
+            cd .ci-pipelang
+            bash workflows/tls.stream/assets/scripts/handoff.sh
+          )
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-OpenSSL/install"
+          export PIPESERVE_COMMON_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client/library.json")"
+          export PIPESERVE_NATIVE_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client-native/library.json")"
+          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK"
+          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
+          export PIPELANG_TLS_DEPENDENCIES="$PIPELANG_TLS_STREAM_PROOF/provider/pipeserve-native.json"
+          cp "$PIPELANG_TLS_STREAM_PROOF/openssl-native.json" "$PIPELANG_TLS_DEPENDENCIES"
+          export PIPELANG_TLS_SHA256="$(digest "$PIPELANG_TLS_DEPENDENCIES")"
+          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-client"
+          timeout --kill-after=5s 180s sh tests/native-http-client/build.sh contract
+          timeout --kill-after=5s 45s sh tests/native-http-client/verify-client.sh
+          timeout --kill-after=5s 90s sh tests/native-http-client/verify-stream.sh

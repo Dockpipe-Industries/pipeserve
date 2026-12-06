@@ -24,10 +24,8 @@ PipeLang MCP dispatch and source permissions through that port.
 ## Outbound client
 
 Linux x64 standalone PipeLang applications can import the installed native HTTP
-client source libraries and link the PipeLang TLS SDK. The optional C++ outbound
-component `PipeServe::Client` requires `-DPIPE_SERVE_BUILD_CLIENT=ON` and
-OpenSSL-backed libcurl 7.85 or newer. Configuration and qualification are
-documented in [the outbound client guide](docs/outbound-client.md).
+client source libraries and link the PipeLang TLS SDK. Configuration and
+qualification are documented in [the outbound client guide](docs/outbound-client.md).
 
 ## Native TLS contract 2
 

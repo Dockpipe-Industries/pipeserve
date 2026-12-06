@@ -11,10 +11,6 @@ set -eu
 : "${PIPELANG_LINK_SDK_SHA256:?Pin the link SDK manifest}"
 : "${PIPELANG_TLS_DEPENDENCIES:?Select a TLS native dependency manifest}"
 : "${PIPELANG_TLS_SHA256:?Pin the native dependency manifest}"
-: "${PIPELANG_CRYPTO_LIBRARY:?Select the installed standalone crypto source library}"
-: "${PIPELANG_CRYPTO_LIBRARY_SHA256:?Pin the standalone crypto library descriptor}"
-: "${PIPELANG_CRYPTO_DEPENDENCIES:?Select the standalone crypto native dependency manifest}"
-: "${PIPELANG_CRYPTO_SHA256:?Pin the crypto native dependency manifest}"
 : "${PIPELANG_LLC:?Select the absolute LLVM compiler}"
 : "${PIPESERVE_NATIVE_PROOF:?Select a fresh proof directory}"
 
@@ -52,9 +48,24 @@ compile() {
         --output "$PIPESERVE_NATIVE_PROOF/$name"
 }
 
-for name in ClientContract McpSmoke CancelledClient WireRequest StreamingPeer BrowserPeer CatalogPeer; do
+case "${1:-replay}" in
+    contract) fixtures='ClientContract ClientPeer CancelledClient WireRequest StreamingPeer' ;;
+    replay) fixtures='ClientContract ClientPeer McpSmoke CancelledClient WireRequest StreamingPeer BrowserPeer CatalogPeer' ;;
+    *) echo 'Select contract or replay' >&2; exit 2 ;;
+esac
+
+for name in $fixtures; do
     compile "$name" "$references" "$PIPELANG_TLS_DEPENDENCIES" "$PIPELANG_TLS_SHA256" "$root"
 done
+
+if [ "${1:-replay}" = contract ]; then
+    exit 0
+fi
+
+: "${PIPELANG_CRYPTO_LIBRARY:?Select the installed standalone crypto source library}"
+: "${PIPELANG_CRYPTO_LIBRARY_SHA256:?Pin the standalone crypto library descriptor}"
+: "${PIPELANG_CRYPTO_DEPENDENCIES:?Select the standalone crypto native dependency manifest}"
+: "${PIPELANG_CRYPTO_SHA256:?Pin the crypto native dependency manifest}"
 
 descriptor_project=$(CDPATH='' cd -- "$root/../native-mcp-descriptors" && pwd)
 descriptor_references="$PIPESERVE_NATIVE_PROOF/descriptor-references.json"

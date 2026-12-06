@@ -9,23 +9,19 @@ are lowercase in the result. Repeated fields retain their order and header
 values are bytes. Informational headers and trailers count toward the wire
 header budget.
 
-The examples below use the optional C++ compatibility component. Enable it
-when building PipeServe with `-DPIPE_SERVE_BUILD_CLIENT=ON`.
+Import the installed client source libraries from an ordinary native entry.
 
-```cmake
-find_package(PipeServe 0.1.0 EXACT CONFIG REQUIRED COMPONENTS Client)
-target_link_libraries(example PRIVATE PipeServe::Client)
-```
+```pipe
+import PipeServe.Client;
+import PipeServe.Client.Native;
 
-```cpp
-#include <HttpClient.hpp>
-
-pipeserve::ClientRequest request{};
-request.origin = "http://127.0.0.1:8080";
-request.target = "/mcp";
-request.maxResponseBytes = 65536;
-request.timeoutMilliseconds = 8000;
-const auto result = pipeserve::HttpClient{}.Send(request, {});
+var request = new ClientRequest {
+    origin = "http://127.0.0.1:8080",
+    target = "/mcp",
+    maxResponseBytes = 65536,
+    timeoutMilliseconds = 8000
+};
+var response = HttpClient.Send(request, token);
 ```
 
 For HTTPS, supply `request.tls.authorityPem` and optionally
@@ -57,12 +53,10 @@ certificate and signature algorithms still govern peer authentication.
   `http.timeout`. Oversized bodies return `http.request_body_limit` or
   `http.response_body_limit`. Peer verification and TLS handshake failures
   return `http.tls_peer_verification` and `http.tls_handshake`.
-- Socket waits check cancellation and the deadline at intervals of at most 20 ms
-  before the next libcurl operation. The client detaches the transfer and
-  releases socket and poll resources before returning. Cleanup performs no
-  application-level wait for the peer. The Linux fixture checks a 750 ms
-  wall-clock bound after initiating cancellation or a short deadline, peer
-  closure for stalled HTTP and TLS handshakes, descriptor counts, and recovery.
+- The native SDK owns socket polling, deadline checks, and cancellation.
+  The Linux fixture checks a 750 ms wall-clock bound after initiating
+  cancellation or a short deadline, observes peer closure for stalled HTTP
+  and TLS handshakes, and verifies that the invocation retains no TCP tickets.
 
 ## Ordinary direct-native client
 
@@ -131,8 +125,8 @@ The install includes a checksum-addressed `PipeServe.Client` source library with
 `ClientRequest`, `ClientResponse` and the `IHttpClient.Send` port. CMake exports
 `PipeServe_CLIENT_SOURCE_LIBRARY` and `PipeServe_CLIENT_SOURCE_LIBRARY_SHA256`
 for source-library references. The SDK admits that descriptor from an independent
-project. The CMake client implements the generated port. The installed source
-also owns loopback origin parsing, body and timeout policy, TLS credential
+project. The versioned descriptors list and pin the installed source files.
+The installed source owns loopback origin parsing, body and timeout policy, TLS credential
 and hybrid-policy admission, and the list of transport-controlled request
 headers. The client invokes that policy on every request.
 
@@ -264,23 +258,23 @@ tracks the async I/O and consumer compatibility requirements for this port.
 
 ## Linux x64 qualification
 
-Use the normal PipeServe build and install, then configure and run the separate
-installed consumer project. Select OpenSSL-backed libcurl and the same pinned
-PipeLang SDK used to build the package.
+Point the fixture at the installed PipeServe prefix and the pinned PipeLang
+SDK, link SDK, and TLS native provider. Run the outbound and streaming
+contracts independently of the MCP replay.
 
 ```sh
-cmake -S tests/installed-client -B "$CONSUMER" \
-  -DCMAKE_PREFIX_PATH="$PIPESERVE_PREFIX;$PIPELANG_PREFIX;$CURL_PREFIX"
-cmake --build "$CONSUMER" --parallel 1
-ctest --test-dir "$CONSUMER" --output-on-failure
+sh tests/native-http-client/build.sh contract
+sh tests/native-http-client/verify-client.sh
+sh tests/native-http-client/verify-stream.sh
 ```
 
-To exercise the positive hybrid case, run the same test with
-`PIPE_SERVE_TEST_PQ_OPENSSL` set to an absolute OpenSSL 3.5 executable. Build and
-link the client with hybrid-capable OpenSSL too. The server offers only
-`X25519MLKEM768`, requires the fixture client certificate and sends a known
-response. The test also refuses a classical-only TLS 1.3 peer and a TLS 1.2
-peer when hybrid is required.
+Set `PIPE_SERVE_TEST_OPENSSL` to the fixture's OpenSSL executable. The normal
+test covers compatible TLS 1.2 and 1.3, verifies mTLS and rejects invalid
+identities. For the positive hybrid case, select OpenSSL 3.5 and set
+`PIPE_SERVE_TEST_HYBRID=1`. Link the client with a hybrid-capable provider.
+The peer offers only `X25519MLKEM768`, requires the fixture client certificate,
+and serves a known response. Required hybrid also refuses classical-only TLS
+1.3 and TLS 1.2 peers.
 
 The installed consumer can replay [MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6)
 at `658fc0bb46310b4a6f9ab809d8ae5a9e80a29227` with two live loopback services
@@ -304,13 +298,12 @@ expects `CatalogPeer`, `BrowserPeer`, `McpDescriptors`, and `WireRequest` in
 the same build directory. The harness supervises the peers and checks the original coverage.
 Omitting the Chromium variable skips the optional browser lane.
 
-The Linux x64 build-tree and separate installed suites passed with GCC 11.4
-and libcurl 8.17.0. OpenSSL 3.0.2 passed normal HTTP/mTLS and provider-unavailable
-checks. OpenSSL 3.5.10 passed the hybrid-only mTLS exchange and both downgrade
-refusals. The OpenSSL inbound mTLS regression suite also passed. The MCP
-replay passed the direct session and per-request paths, browser PNG framing,
-and installed discovery against all 129 descriptor digests. The independent
-full-image reference returned 1,100,956 bytes of REST JSON.
+The Linux x64 native client suite passed with the pinned SDK provider and
+synthetic OpenSSL 3.0 and 3.5 peers. The 3.5 fixture proved the hybrid-only
+exchange and both downgrade refusals. The MCP replay separately passed the
+direct session and per-request paths, browser PNG framing, and installed
+discovery against all 129 descriptor digests. The independent full-image
+reference returned 1,100,956 bytes of REST JSON.
 
 | Input or artifact | Verified identity |
 | --- | --- |
@@ -318,7 +311,6 @@ full-image reference returned 1,100,956 bytes of REST JSON.
 | PipeLang executable link SDK manifest | `1c7a8c2c0465b17495bd434c8c58b89d0127e15304960035b56486735abaeb5a` |
 | PipeServe installed client archive | `3c52c58e89d4252873bb937194eb4c629df5ff42a0a0bd20571931043703ca31` |
 | PipeServe installed client source manifest | `a34d10c90bee641dec5d5ab75c2b2cfc2b35b5d9a15be787a679c975f44fb96a` |
-| libcurl 8.17.0 source archive | `955f6e729ad6b3566260e8fef68620e76ba3c31acf0a18524416a185acf77992` |
 | OpenSSL 3.5.10 source archive | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` |
 | DockPipe REST runtime binary | `91616ab3d23c1243d29a125989191530bf6e498f3b2a038d159d7b3d5acf4cad` |
 | MCP direct adapter binary | `baef323edf7a817b5be87ee30384dd0ba38b632758dd319f0bea6274fa3acee0` |

@@ -86,16 +86,11 @@ unit() {
     tail -c 3000 "$prefix.launcher.log" >&2
     exit 1
 }
-compatibility_client=OFF
-if [ "$operation" = test ]; then
-    compatibility_client=ON
-fi
 unit configure /usr/bin/cmake -S "$PWD" -B "$PIPE_SERVE_PROOF/build" \
     -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0" \
     -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" \
     -DCMAKE_INSTALL_PREFIX="$PIPE_SERVE_PROOF/install" \
     -DPIPE_SERVE_TLS_BACKEND="$PIPE_SERVE_TLS_BACKEND" -DPIPE_SERVE_SANITIZE="$sanitize" \
-    -DPIPE_SERVE_BUILD_CLIENT="$compatibility_client" \
     -DPIPE_SERVE_OPENSSL_INCLUDE="${PIPE_SERVE_OPENSSL_INCLUDE:-}" \
     -DPIPE_SERVE_OPENSSL_ARCH_INCLUDE="${PIPE_SERVE_OPENSSL_ARCH_INCLUDE:-}" \
     -DPIPE_SERVE_OPENSSL_SSL_LIBRARY="${PIPE_SERVE_OPENSSL_SSL_LIBRARY:-}" \
@@ -115,11 +110,6 @@ if [ "$operation" = test ]; then
 fi
 unit install /usr/bin/cmake --install "$PIPE_SERVE_PROOF/build"
 if [ "$operation" = test ]; then
-    unit installed-client-configure /usr/bin/cmake -S "$PWD/tests/installed-client" \
-        -B "$PIPE_SERVE_PROOF/client-consumer" \
-        -DCMAKE_PREFIX_PATH="$PIPE_SERVE_PROOF/install;$PIPE_SERVE_SDK_PREFIX"
-    unit installed-client-build /usr/bin/cmake --build "$PIPE_SERVE_PROOF/client-consumer" --parallel 1
-    unit installed-client-test /usr/bin/ctest --test-dir "$PIPE_SERVE_PROOF/client-consumer" --output-on-failure
     if [ "$PIPE_SERVE_TLS_BACKEND" = OpenSSL ] && [ -n "${PIPE_SERVE_POLICY_LINK_SDK:-}" ]; then
         : "${PIPE_SERVE_POLICY_LLC:?Select the native LLVM compiler for the policy test}"
         policy_source="$PIPE_SERVE_PROOF/install/share/pipeserve/client"
