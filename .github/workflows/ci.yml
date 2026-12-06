@@ -4,7 +4,7 @@ on:
     branches: [dev, staging, master]
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches: [dev, staging, master, codex/pipeserve-outbound-http]
+    branches: [dev, staging, master, codex/pipeserve-outbound-http, codex/pipeserve-native-mcp-replay]
   workflow_dispatch:
 permissions:
   contents: read
