@@ -6,7 +6,7 @@
   "sources": [
     {
       "path": "Hosting/Server.pipe",
-      "sha256": "cfa582668b28f85e0cf6def089b30de9bca67eb08962d68d535b85bd14e3200e"
+      "sha256": "90a7e190ac1ffbdcff97b94f894a70eaf0444be2421c990e272aab9660fc5804"
     },
     {
       "path": "Http/HttpAuthorityValidator.pipe",
@@ -38,7 +38,7 @@
     },
     {
       "path": "Http/IHttpApplication.pipe",
-      "sha256": "37f74b451c4d395bc3344df18b4dde81d35ef5af4b1992c7287906031c4b9afc"
+      "sha256": "e4b7fd3f96b740dbee3f5e769277e95b1a52abe49892fdcb1be1991a31e54cff"
     },
     {
       "path": "Http/OriginTargetValidator.pipe",
@@ -47,6 +47,14 @@
     {
       "path": "Http/ParsedHead.pipe",
       "sha256": "34138802c0660df6017d1547efb52c8f9de3999e7c8b5e2de7c8839ae7e06cb0"
+    },
+    {
+      "path": "Native/TlsHost.pipe",
+      "sha256": "c8eace8fc5ddb951f28fe7657c9e14bf659728b616d0dd883ab6736fc48ccdd3"
+    },
+    {
+      "path": "Native/TlsTransport.pipe",
+      "sha256": "0b3b025c2ab32c6a420e9dc8014c504b6ca085de4358a47f407407e5666c7b98"
     },
     {
       "path": "Tls/AcceptedConnection.pipe",

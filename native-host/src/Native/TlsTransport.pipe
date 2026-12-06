@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Hosting.Native;
+
+import PipeLang.Networking;
+import PipeLang.Tls;
+import PipeServe.Http;
+import PipeServe.Tls;
+
+public Class TlsTransport : ITlsTransport {
+    private const int MaximumTlsWriteBytes = 65536;
+    private const int MaximumPemBytes = 262144;
+    private const int BindMilliseconds = 5000;
+    private const int ConnectionMilliseconds = 30000;
+    private TlsCredentials credentials;
+    private TlsKeyExchange keyExchange;
+    private int listener = 0;
+    private int boundPort = 0;
+    private TlsSession session = TlsSession(0, 0, "", "", "");
+    private bool finished = false;
+
+    public TlsTransport(TlsCredentials credentials, TlsKeyExchange keyExchange) {
+        this.credentials = credentials;
+        this.keyExchange = keyExchange;
+    }
+
+    public Result<void,string> Listen(int address, int port, CancellationToken cancellation) {
+        if (listener != 0)
+            return Result<void,string>.Failure("tcp.listener_already_open");
+        if (credentials.trustRootsPem.Length < 1 || credentials.trustRootsPem.Length > MaximumPemBytes ||
+            credentials.certificateChainPem.Length < 1 || credentials.certificateChainPem.Length > MaximumPemBytes ||
+            credentials.privateKeyPem.Length < 1 || credentials.privateKeyPem.Length > MaximumPemBytes)
+            return Result<void,string>.Failure("tls.invalid_credentials");
+
+        var deadline = Tcp.DeadlineAfter(BindMilliseconds);
+        if (deadline.outcome != TcpOutcome.Success)
+            return Result<void,string>.Failure("tcp.deadline_failed");
+        var bound = Tcp.Listen(address, port, deadline.deadline, cancellation);
+        if (bound.outcome == TcpOutcome.Cancelled)
+            return Result<void,string>.Cancelled("tcp.cancelled");
+        if (bound.outcome != TcpOutcome.Success)
+            return Result<void,string>.Failure("tcp.listen_failed");
+
+        listener = bound.handle;
+        boundPort = bound.port;
+        return Result<void,string>.Success();
+    }
+
+    public pure int Port() => boundPort;
+
+    public async Task<Result<AcceptedConnection,string>> Accept(CancellationToken cancellation) {
+        if (listener == 0 || session.ticket != 0)
+            return Result<AcceptedConnection,string>.Failure("tls.listener_unavailable");
+
+        var deadline = Tcp.DeadlineAfter(ConnectionMilliseconds);
+        if (deadline.outcome != TcpOutcome.Success)
+            return Result<AcceptedConnection,string>.Failure("tcp.deadline_failed");
+        var accepted = await Tcp.AcceptAsync(listener, deadline.deadline, cancellation);
+        if (accepted.outcome == TcpOutcome.Cancelled)
+            return Result<AcceptedConnection,string>.Cancelled("tcp.cancelled");
+        if (accepted.outcome == TcpOutcome.TimedOut)
+            return Result<AcceptedConnection,string>.Failure("tcp.timed_out");
+        if (accepted.outcome != TcpOutcome.Success)
+            return Result<AcceptedConnection,string>.Failure("tcp.accept_failed");
+
+        int tcp = accepted.handle;
+        try {
+            var upgraded = await Tls.AcceptAsync(tcp, credentials, keyExchange, cancellation);
+            if (upgraded.IsSuccess || upgraded.Error.tcpTicketConsumed)
+                tcp = 0;
+            if (upgraded.IsCancelled)
+                return Result<AcceptedConnection,string>.Cancelled(upgraded.Error.code);
+            if (upgraded.IsFailure)
+                return Result<AcceptedConnection,string>.Failure(upgraded.Error.code);
+
+            session = upgraded.Value;
+            finished = false;
+            return Result<AcceptedConnection,string>.Success(
+                new AcceptedConnection { id = session.ticket, peerFingerprint = session.verifiedPeerSha256 });
+        } finally {
+            if (tcp != 0) {
+                var closed = Tcp.Close(tcp);
+            }
+        }
+    }
+
+    public async Task<Result<ByteBuffer,string>> Read(int connection, int maxReadBytes, CancellationToken cancellation) {
+        if (connection == 0 || session.ticket != connection || finished)
+            return Result<ByteBuffer,string>.Failure("tls.invalid_handle");
+        if (maxReadBytes < 1 || maxReadBytes > HttpLimits.MaximumReadChunkBytes)
+            return Result<ByteBuffer,string>.Failure("tls.invalid_read_limit");
+
+        var received = await Tls.ReadAsync(session, maxReadBytes, cancellation);
+        if (received.IsCancelled)
+            return Result<ByteBuffer,string>.Cancelled(received.Error.code);
+        if (received.IsFailure)
+            return Result<ByteBuffer,string>.Failure(received.Error.code);
+        return Result<ByteBuffer,string>.Success(received.Value);
+    }
+
+    public async Task<Result<int,string>> Write(int connection, ByteBuffer bytes, CancellationToken cancellation) {
+        if (connection == 0 || session.ticket != connection || finished)
+            return Result<int,string>.Failure("tls.invalid_handle");
+
+        int offset = 0;
+        while (offset < bytes.Length) {
+            int count = bytes.Length - offset;
+            if (count > MaximumTlsWriteBytes)
+                count = MaximumTlsWriteBytes;
+            var written = await Tls.WriteAsync(session, bytes.Slice(offset, count), cancellation);
+            if (written.IsCancelled)
+                return Result<int,string>.Cancelled(written.Error.code);
+            if (written.IsFailure)
+                return Result<int,string>.Failure(written.Error.code);
+            if (written.Value < 1 || written.Value > count)
+                return Result<int,string>.Failure("tls.invalid_write_count");
+            offset = offset + written.Value;
+        }
+
+        // After the one HTTP response, send close_notify on the async SDK lane.
+        // The server's finally still aborts a session if this call leaves it live.
+        var closed = await Tls.CloseAsync(session, cancellation);
+        finished = closed.IsSuccess || closed.Error.sessionRetired;
+        return Result<int,string>.Success(offset);
+    }
+
+    public Result<void,string> Close(int connection) {
+        if (connection == 0 || session.ticket != connection)
+            return Result<void,string>.Failure("tls.invalid_handle");
+
+        if (!finished) {
+            var aborted = Tls.Abort(session);
+            if (!aborted.IsSuccess && aborted.Error.code != "tls.closed")
+                return Result<void,string>.Failure(aborted.Error.code);
+        }
+
+        session = TlsSession(0, 0, "", "", "");
+        finished = false;
+        return Result<void,string>.Success();
+    }
+
+    public Result<void,string> Stop() {
+        if (listener == 0)
+            return Result<void,string>.Success();
+        if (session.ticket != 0)
+            return Result<void,string>.Failure("tls.connection_active");
+
+        var stopped = Tcp.Close(listener);
+        if (stopped.outcome == TcpOutcome.Busy)
+            return Result<void,string>.Failure("tcp.listener_busy");
+        listener = 0;
+        boundPort = 0;
+        if (stopped.outcome != TcpOutcome.Success || stopped.cleanupError != 0)
+            return Result<void,string>.Failure("tcp.close_failed");
+        return Result<void,string>.Success();
+    }
+}

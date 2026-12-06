@@ -14,6 +14,7 @@ public Class HostContract {
         request.Append(body);
         var transport = new FixtureTransport(fingerprint, request);
         var application = new EchoApplication();
+        application.expectedFingerprint = fingerprint;
         var server = new Server(transport, application, [fingerprint]);
         var response = await server.ProcessNext(cancellation);
         if (!response.IsSuccess || response.Value != 200 || transport.closes != 1 || application.requests != 1)
@@ -39,6 +40,14 @@ public Class HostContract {
         var malformed = await malformedServer.ProcessNext(cancellation);
         if (!malformed.IsSuccess || malformed.Value != 400 || malformedTransport.closes != 1 || application.requests != 1)
             return Result<int,string>.Failure("malformed request reached the application or failed cleanup");
+
+        var cancelledRequest = ByteBuffer.FromUtf8(
+            "POST /cancel-application HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n");
+        var cancelledTransport = new FixtureTransport(fingerprint, cancelledRequest);
+        var cancelledServer = new Server(cancelledTransport, application, [fingerprint]);
+        var cancelled = await cancelledServer.ProcessNext(cancellation);
+        if (!cancelled.IsCancelled || cancelledTransport.closes != 1 || cancelledTransport.response.Length != 0)
+            return Result<int,string>.Failure("cancelled application response performed I/O or failed cleanup");
 
         return Result<int,string>.Success(0);
     }

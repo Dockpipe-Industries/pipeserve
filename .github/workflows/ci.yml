@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
+          ref: a298d0e9c5f7a6f089da17258a41dfc4000459ff
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare native containment and build dependencies
@@ -69,7 +69,7 @@ jobs:
           export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
           export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-native-host"
           timeout --kill-after=5s 90s sh tests/native-host/build.sh
-      - name: Qualify the installed native outbound client
+      - name: Qualify the installed OpenSSL clients and inbound host
         run: |
           digest() { sha256sum "$1" | cut -d ' ' -f 1; }
           export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
@@ -109,3 +109,28 @@ jobs:
           timeout --kill-after=5s 180s sh tests/native-http-client/build.sh contract
           timeout --kill-after=5s 45s sh tests/native-http-client/verify-client.sh
           timeout --kill-after=5s 90s sh tests/native-http-client/verify-stream.sh
+          export PIPESERVE_HOST_SHA256="$(digest native-host/library.json)"
+          export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-host-openssl"
+          timeout --kill-after=5s 90s sh tests/native-host/build.sh wire
+          timeout --kill-after=5s 55s python3 -B tests/native-host/verify-wire.py \
+            "$PIPESERVE_HOST_PROOF/WireHost" "$PIPESERVE_NATIVE_PROOF/ClientContract"
+      - name: Qualify the installed Rustls inbound host
+        run: |
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
+          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          export PIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK"
+          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
+          rust_sysroot=$(rustc +1.99.1 --print sysroot)
+          export PIPELANG_LINKER="$rust_sysroot/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+          sh tests/native-host/stage-rustls.sh
+          manifest_dir="$RUNNER_TEMP/pipeserve-rustls-native/install/lib/pipelang/tls-rustls"
+          export PIPELANG_TLS_SHA256="$(digest "$manifest_dir/native.json")"
+          export PIPELANG_TLS_DEPENDENCIES="$manifest_dir/native-$PIPELANG_TLS_SHA256.json"
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-Rustls/install"
+          export PIPESERVE_HOST_SHA256="$(digest native-host/library.json)"
+          export PIPESERVE_HOST_PROOF="$RUNNER_TEMP/pipeserve-host-rustls"
+          timeout --kill-after=5s 90s sh tests/native-host/build.sh wire
+          timeout --kill-after=5s 55s python3 -B tests/native-host/verify-wire.py \
+            "$PIPESERVE_HOST_PROOF/WireHost" "$RUNNER_TEMP/pipeserve-native-client/ClientContract"

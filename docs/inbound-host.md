@@ -2,8 +2,8 @@
 
 An ordinary PipeLang application implements `PipeServe.Http.IHttpApplication` and
 supplies it to `PipeServe.Hosting.Server`. The server calls
-`Handle(HttpRequest) -> Result<HttpResponse,string>` once for each accepted,
-allowlisted and completely framed request. Request and response bodies are
+`Handle(HttpRequest, CancellationToken) -> Task<Result<HttpResponse,string>>`
+once for each accepted, allowlisted and completely framed request. Request and response bodies are
 `ByteBuffer` values. `peerFingerprint` comes from the verified peer certificate.
 The application can enforce route or operation grants using that identity.
 
@@ -18,24 +18,59 @@ every source file. Build the consumer with ordinary `pipelang build` using
 the exact installed PipeLang SDK and link SDK, their manifest SHA-256 values,
 and an explicit target.
 
-`Server.ProcessNext(cancellation)` is an asynchronous one-connection operation.
-The application callback is synchronous and returns a bounded response. The
-HTTP body, framing, headers and connection limits are the same as those in the
-[HTTP contract](../README.md#supported-http-subset-and-bounds).
+## TLS listener
 
-The installed host dispatch check in [CI](../.github/workflows/ci.yml) builds
-and runs the real server and a source-owned application against the admitted
-library from the install prefix. Its source-owned test transport verifies
-fragmented binary framing, allowlist denial, duplicate-length rejection and
-connection close. The SDK-backed TLS listener depends on
-[PipeLang #183](https://github.com/Dockpipe-Industries/pipelang/issues/183).
+Import `PipeServe.Hosting.Native` and call `TlsHost.Open(address, port,
+credentials, keyExchange, application, allowedFingerprints, cancellation)`.
+Use `PipeLang.Tls.TlsCredentials` for the trust roots, certificate chain and
+private key as bounded PEM bytes. The address is an IPv4 integer in network
+notation. Address `2130706433` binds to loopback and port `0` requests an
+ephemeral port. Read the bound port from `host.Port()` before publishing
+readiness.
+
+Select `TlsKeyExchange.Compatible` for TLS 1.2 and TLS 1.3, or
+`TlsKeyExchange.RequireX25519MLKEM768` to require that negotiated hybrid
+group. Mutual TLS is required for both policies. The allowlist contains at
+most 16 lowercase SHA-256 fingerprints of certificate DER. Source programs
+use the same listener API for OpenSSL and Rustls. Add the pinned
+`PipeLang.Native`, `PipeLang.Networking` and `PipeLang.Tls` source library
+references and supply the selected installed provider's manifest and SHA-256
+with `--native-dependencies` and `--native-dependencies-sha256`. Select the
+linker required by that provider.
+
+Await `host.ProcessNext(cancellation)` once per connection. The application
+returns a bounded response and can await an admitted SDK or application operation.
+A consumer with a blocking native dependency should declare the dependency
+and await `Native.CallAsync` from the application callback. The host serializes
+connections and owns all TLS and TCP tickets. For shutdown, cancel and await
+any in-flight operation before calling `host.Close()`. A clean close releases
+the listener. After a complete response, PipeServe attempts a TLS close
+notification. The connection cleanup also runs after cancellation, framing
+errors, or failed writes. The HTTP body, framing, header and connection
+limits are documented in the [HTTP contract](../README.md#supported-http-subset-and-bounds).
+
+With the current [PipeLang #183 SDK](https://github.com/Dockpipe-Industries/pipelang/issues/183),
+a 30-second monotonic deadline starts before TCP accept and carries through
+handshake, request, response and TLS shutdown. Separate 5-second handshake,
+15-second request and 100-millisecond shutdown budgets remain part of the
+CMake compatibility path. The listener checks PEM byte bounds before binding.
+The SDK provider validates the key and certificate at handshake time.
+The compatibility listener also validates credentials before readiness.
+
+The [installed dispatch fixture](../tests/native-host/src/HostContract.pipe)
+uses a source-owned test transport. The [wire fixture](../tests/native-host/src/WireHost.pipe)
+uses the same installed modules with either provider. The loopback checks
+exercise verified identity, refusal without trusted credentials, binary framing,
+the maximum bounded response, allowlist denial, cancellation, deadlines,
+cleanup and explicit hybrid policy.
 
 ## Compatibility and qualification
 
 The `PipeServe::PipeServe` CMake export and its inbound adapters remain
 available throughout [DockPipe MCP #7](https://github.com/Dockpipe-Industries/dockpipe-mcp/issues/7).
-The install stages source-owned interfaces for ordinary PipeLang and the
-CMake emitter consumes the original interface declarations for its C++ adapters.
+The install stages the source-owned transport port and awaited application
+dispatch. The CMake emitter consumes the original interfaces and synchronous
+application dispatch for its C++ adapters.
 [PipeServe #21](https://github.com/Dockpipe-Industries/pipeserve/issues/21)
 tracks the build and packaging cutover.
 
