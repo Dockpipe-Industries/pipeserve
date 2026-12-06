@@ -124,16 +124,24 @@ if [ "$operation" = test ]; then
         : "${PIPE_SERVE_POLICY_LLC:?Select the native LLVM compiler for the policy test}"
         policy_source="$PIPE_SERVE_PROOF/install/share/pipeserve/client"
         policy_source_digest=$(sha256sum "$policy_source/library.json" | cut -d' ' -f1)
-        unit native-policy-configure /usr/bin/cmake -S "$PWD/tests/native-client-policy" \
-            -B "$PIPE_SERVE_PROOF/native-policy" \
-            -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" \
-            -DPIPESERVE_CLIENT_LIBRARY="$policy_source" \
-            -DPIPESERVE_CLIENT_LIBRARY_SHA256="$policy_source_digest" \
-            -DPIPELANG_LLC="$PIPE_SERVE_POLICY_LLC" -DPIPELANG_LINKER=/usr/bin/ld \
-            -DPIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK" \
-            -DPIPELANG_LINK_SDK_SHA256="$(cat "$PIPE_SERVE_POLICY_LINK_SDK/link-sdk.sha256")"
-        unit native-policy-build /usr/bin/cmake --build "$PIPE_SERVE_PROOF/native-policy" --parallel 1
-        unit native-policy-test /usr/bin/ctest --test-dir "$PIPE_SERVE_PROOF/native-policy" --output-on-failure
+        policy_link_digest=$(cat "$PIPE_SERVE_POLICY_LINK_SDK/link-sdk.sha256")
+        policy_references="$PIPE_SERVE_PROOF/native-policy-libraries.json"
+        jq -n --arg root "$policy_source" --arg digest "$policy_source_digest" '
+            {
+                protocol: "pipelang.source-library-references.v1",
+                libraries: [{root: $root, descriptor: "library.json", sha256: $digest}]
+            }' > "$policy_references"
+        policy_executable="$PIPE_SERVE_PROOF/native-policy"
+        unit native-policy-build "$PIPE_SERVE_SDK_PREFIX/bin/pipelang" build \
+            --project-root "$PWD/tests/native-client-policy" --project-entry PolicyContract.pipe \
+            --source-libraries "$policy_references" --sdk-prefix "$PIPE_SERVE_SDK_PREFIX" \
+            --sdk-manifest "$PIPE_SERVE_SDK_PREFIX/share/pipelang-model/sdk-manifest.json" \
+            --sdk-manifest-sha256 "$PIPE_SERVE_SDK_MANIFEST_SHA256" \
+            --target linux-x64 --profile release --entry ClientPolicyTests.PolicyContract.Run \
+            --llc "$PIPE_SERVE_POLICY_LLC" --linker /usr/bin/ld \
+            --link-sdk "$PIPE_SERVE_POLICY_LINK_SDK" --link-sdk-sha256 "$policy_link_digest" \
+            --output "$policy_executable"
+        unit native-policy-test /bin/sh -eu -c 'test "$(timeout 10s "$1")" = 0' sh "$policy_executable"
     fi
 fi
 printf 'Installed %s native contract2 source candidate: %s\n' "$PIPE_SERVE_TLS_BACKEND" "$PIPE_SERVE_PROOF/install"

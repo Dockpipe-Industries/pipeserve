@@ -80,8 +80,9 @@ Build the OpenSSL TLS provider for the selected SDK using the
 [PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
 Set the artifact variables checked by `tests/native-http-client/build.sh`
 to compile the installed-source HTTP contract, cancellation test, two-service
-MCP smoke, wire helper, browser peer, and HTTPS catalog peer. This fixture
-build requires an SDK containing PipeLang PR #175.
+MCP smoke, wire helper, browser peer, HTTPS catalog peer, and descriptor
+verifier. This fixture build requires an SDK containing PipeLang PRs #174
+and #175.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.
@@ -217,16 +218,26 @@ native PipeLang HTTPS peer. The DockPipe installer verifies the synthetic
 server certificate against its fixture CA and checks the archive digest. The
 MCP adapter continues to require a client certificate.
 
-Build the native replay fixtures with an installed SDK containing
+Build the HTTPS catalog with an installed SDK containing
 [PipeLang PR #175](https://github.com/Dockpipe-Industries/pipelang/pull/175).
 It provides the explicit server-only `Tls.AcceptServerOnly` used by
 `CatalogPeer`. Use the matching checksum-pinned link SDK and TLS provider.
 
+The installed inventory replay passes raw MCP discovery pages to
+`McpDescriptors`. It uses the standalone JSON SDK from
 [PipeLang PR #174](https://github.com/Dockpipe-Industries/pipelang/pull/174)
-also landed standalone JSON reading and canonical rendering. The full
-consumer replay still uses Python for orchestration, structural JSON
-assertions, canonical descriptor digest checks, and streamed browser image
-validation. Keep the pinned replay as the parity gate for those paths.
+to check descriptor structure and render canonical bytes. The replay compares
+the SHA-256 of those bytes with all 129 pinned digests. Python still drives the
+replay, computes the hashes, and checks the remaining workflow and streamed
+browser image assertions. [PipeLang #180](https://github.com/Dockpipe-Industries/pipelang/issues/180)
+tracks the installed SHA-256 binding for the hash comparison.
+
+The native request policy test compiles directly with `pipelang build` in the
+OpenSSL test workflow. The full pinned replay remains a separate
+qualification command. The inbound native package retains its CMake export
+for the DockPipe MCP consumer. Retiring the inbound C++ Rustls adapter needs
+an [installed Rustls TLS binding](https://github.com/Dockpipe-Industries/pipelang/issues/179)
+with equivalent mTLS, cancellation, and cleanup coverage.
 
 ## Linux x64 qualification
 
@@ -266,8 +277,8 @@ python3 tests/installed-client/qualify_mcp.py "$MCP_CHECKOUT" "$PIPESERVE_NATIVE
 The replay preserves the pinned assertions and substitutes the installed
 PipeLang client at the request boundary. The helper receives request bytes in
 private temporary files and returns the status, headers, and body. The replay
-expects `CatalogPeer`, `BrowserPeer`, and `WireRequest` in the same build
-directory. The harness supervises the peers and checks the original coverage.
+expects `CatalogPeer`, `BrowserPeer`, `McpDescriptors`, and `WireRequest` in
+the same build directory. The harness supervises the peers and checks the original coverage.
 Omitting the Chromium variable skips the optional browser lane.
 
 The Linux x64 build-tree and separate installed suites passed with GCC 11.4
@@ -299,3 +310,12 @@ Its link SDK manifest was
 This replay verified the catalog download, both MCP paths, all 129 installed
 descriptors, and reconstruction of the 825,648-byte PNG from the
 1,100,956-byte REST response.
+
+The native descriptor verifier and direct policy test passed on Linux x64
+with the official SDK for PipeLang dev `883ed98625dd10c2290ae0c24596b684069e49f1`.
+The installed SDK manifest was
+`66c03e870ce4c2538cd7c83a4d8b1ed68f492df9f468a47cd60c1c52628d44e5`.
+The link SDK manifest was
+`ada65d575c9e6f37fbec2d907b8c899a31ff65504a3795cf1fd25a55d55d4927`.
+The same replay matched all 129 descriptor hashes using the canonical bytes
+produced by the PipeLang verifier and repeated the full browser media lane.

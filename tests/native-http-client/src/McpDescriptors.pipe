@@ -1,0 +1,155 @@
+// Copyright PipeLang contributors. SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Json;
+
+public Class McpDescriptors {
+    private JsonReader reader;
+
+    public McpDescriptors(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 2 && arguments.Length != 3)
+            return Result<int,string>.Failure("expected a discovery page, output directory and optional index");
+
+        int index = -1;
+        if (arguments.Length == 3) {
+            var text = ByteBuffer.FromUtf8(arguments.At(2));
+            if (text.Length == 0 || text.Length > 3)
+                return Result<int,string>.Failure("invalid descriptor index");
+            index = 0;
+            for (int digitOffset = 0; digitOffset < text.Length; digitOffset = digitOffset + 1) {
+                int digit = int.FromUInt32(text.At(digitOffset)) - 48;
+                if (digit < 0 || digit > 9)
+                    return Result<int,string>.Failure("invalid descriptor index");
+                index = 10 * index + digit;
+            }
+        }
+
+        var service = Json.CreateReader();
+        try {
+            var proof = new McpDescriptors(service);
+            var page = try File.ReadBytes(arguments.At(0), 1048576, token);
+            return proof.VerifyPage(page, arguments.At(1), index, token);
+        } finally {
+            Json.ReleaseReader(service);
+        }
+    }
+
+    private Result<int,string> VerifyPage(ByteBuffer page, string directory, int index, CancellationToken token) {
+        var limits = new JsonReadLimits { inputBytes = 1048576 };
+        int pageDocument = try reader.BeginDocument(limits);
+        try {
+            try reader.AppendDocument(pageDocument, page);
+            var pageRoot = try reader.CompleteDocument(pageDocument, token);
+            var result = try Member(pageRoot, "result");
+            var tools = try Member(result, "tools");
+            if (try reader.Kind(tools) != JsonKind.Array)
+                return Result<int,string>.Failure("discovery tools is not an array");
+
+            int count = try reader.Count(tools);
+            if (index >= 0) {
+                var descriptor = try reader.At(tools, index);
+                try VerifyDescriptor(descriptor, directory, index, token);
+                return Result<int,string>.Success(0);
+            }
+
+            var next = try reader.FindMember(result, "nextCursor");
+            var cursor = ByteBuffer.Empty();
+            if (next.HasValue && try reader.Kind(next.Value) != JsonKind.Null)
+                cursor = try Text(next.Value);
+            try File.WriteBytesAtomic(directory + "/cursor", cursor, 4096, token);
+            return Result<int,string>.Success(count);
+        } finally {
+            Close(pageDocument);
+        }
+    }
+
+    private Result<void,string> VerifyDescriptor(JsonNode descriptor, string directory, int index, CancellationToken token) {
+        var name = try Text(try Member(descriptor, "name"));
+        if (index == 0) {
+            var tooSmall = Json.RenderValue(reader, descriptor, new JsonRenderOptions { maximumBytes = 1 }, token);
+            if (!tooSmall.IsFailure || tooSmall.Error != "json.render.byte_limit")
+                return Result<void,string>.Failure("descriptor rendering exceeded its output limit");
+        }
+
+        var options = new JsonRenderOptions { maximumBytes = 1048576, ascii = true };
+        var canonical = try Json.RenderValue(reader, descriptor, options, token);
+        int roundtrip = try reader.BeginDocument(new JsonReadLimits { inputBytes = 1048576 });
+        var rerendered = ByteBuffer.Empty();
+        try {
+            try reader.AppendDocument(roundtrip, canonical);
+            var value = try reader.CompleteDocument(roundtrip, token);
+            if (!(try Equal(descriptor, value, token)))
+                return Result<void,string>.Failure("roundtrip changed descriptor " + name.DecodeUtf8());
+            rerendered = try Json.RenderValue(reader, value, options, token);
+        } finally {
+            Close(roundtrip);
+        }
+
+        if (rerendered != canonical)
+            return Result<void,string>.Failure("descriptor rendering changed when its document closed");
+
+        string prefix = directory + "/" + string.FromInt(index);
+        try File.WriteBytesAtomic(prefix + ".json", canonical, 1048576, token);
+        try File.WriteBytesAtomic(prefix + ".name", name, 4096, token);
+        return Result<void,string>.Success();
+    }
+
+    private Result<bool,string> Equal(JsonNode left, JsonNode right, CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<bool,string>.Cancelled("descriptor equality cancelled");
+
+        var kind = try reader.Kind(left);
+        if (kind != try reader.Kind(right))
+            return Result<bool,string>.Success(false);
+        if (kind == JsonKind.Null)
+            return Result<bool,string>.Success(true);
+        if (kind == JsonKind.Boolean)
+            return Result<bool,string>.Success((try reader.BoolValue(left)) == (try reader.BoolValue(right)));
+        if (kind == JsonKind.String || kind == JsonKind.Number) {
+            var leftBytes = try reader.ScalarSlice(left, 0, try reader.ScalarLength(left));
+            var rightBytes = try reader.ScalarSlice(right, 0, try reader.ScalarLength(right));
+            return Result<bool,string>.Success(leftBytes == rightBytes);
+        }
+
+        int count = try reader.Count(left);
+        if (count != try reader.Count(right))
+            return Result<bool,string>.Success(false);
+        for (int index = 0; index < count; index = index + 1) {
+            var leftChild = try reader.At(left, index);
+            if (kind == JsonKind.Array) {
+                var rightChild = try reader.At(right, index);
+                if (!(try Equal(leftChild, rightChild, token)))
+                    return Result<bool,string>.Success(false);
+            } else {
+                var name = try reader.NameSlice(leftChild, 0, try reader.NameLength(leftChild));
+                var rightChild = try reader.FindMember(right, name.DecodeUtf8());
+                if (!rightChild.HasValue || !(try Equal(leftChild, rightChild.Value, token)))
+                    return Result<bool,string>.Success(false);
+            }
+        }
+        return Result<bool,string>.Success(true);
+    }
+
+    private Result<JsonNode,string> Member(JsonNode object, string name) {
+        var member = try reader.FindMember(object, name);
+        if (!member.HasValue)
+            return Result<JsonNode,string>.Failure("missing discovery member " + name);
+        return Result<JsonNode,string>.Success(member.Value);
+    }
+
+    private Result<ByteBuffer,string> Text(JsonNode node) {
+        if (try reader.Kind(node) != JsonKind.String)
+            return Result<ByteBuffer,string>.Failure("expected discovery string");
+        return reader.ScalarSlice(node, 0, try reader.ScalarLength(node));
+    }
+
+    private void Close(int document) {
+        var closed = reader.CloseDocument(document);
+        if (!closed.IsSuccess)
+            throw Error(closed.Error);
+    }
+}

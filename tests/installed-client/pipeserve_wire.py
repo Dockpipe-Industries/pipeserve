@@ -2,6 +2,7 @@
 """Adapter for the pinned MCP fixture's urllib response interface."""
 
 import contextlib
+import hashlib
 import http.client
 import io
 import os
@@ -125,6 +126,38 @@ def catalog_peer(store, credentials, archive_name):
             if peer.poll() is None:
                 peer.kill()
                 peer.wait(timeout=5)
+
+
+def descriptor_digests(client):
+    executable = os.environ["PIPE_SERVE_MCP_DESCRIPTORS"]
+    client.connect()
+    digests = {}
+    parameters = {}
+    with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-discovery-") as directory:
+        for page_number in range(16):
+            tools, cursor = client.tool_page(parameters)
+            page = Path(directory) / str(page_number)
+            page.mkdir()
+            response = page / "response.json"
+            response.write_bytes(client.discovery_payload)
+            count = subprocess.check_output([executable, response, page], timeout=10, text=True)
+            if int(count) != len(tools) or len(tools) > 129:
+                raise WireFailure("native descriptor count differs from the discovery response")
+            if (page / "cursor").read_bytes() != (cursor or "").encode():
+                raise WireFailure("native descriptor cursor differs from the discovery response")
+            for index, tool in enumerate(tools):
+                result = subprocess.check_output([executable, response, page, str(index)], timeout=10, text=True)
+                if int(result) != 0:
+                    raise WireFailure("native descriptor validation failed")
+                name = (page / f"{index}.name").read_text(encoding="utf-8")
+                if name != tool["name"] or name in digests:
+                    raise WireFailure(f"unexpected or duplicate descriptor name: {name}")
+                canonical = (page / f"{index}.json").read_bytes()
+                digests[name] = hashlib.sha256(canonical).hexdigest()
+            if not cursor:
+                return digests
+            parameters = {"cursor": cursor}
+    raise WireFailure("tool discovery exceeded the fixture page limit")
 
 
 def browser_reference_opener():

@@ -83,6 +83,19 @@ def stage(harness, directory):
             for unused_import in ("functools", "threading"):
                 source = replace_exact(source, f"import {unused_import}\n", "", 1)
             source = replace_exact(source, "from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer\n", "", 1)
+            start = source.index("def index(")
+            end = source.index("def verify_inventory(", start)
+            source = source[:start] + source[end:]
+            start = source.index("            descriptors = index(")
+            end = source.index("\n\n    missing = ", start)
+            source = source[:start] + """            client = fixture.ServiceClient(origin, caller, tls, {}, True, runtime_origin)
+            standalone = pipeserve_wire.descriptor_digests(client)
+""" + source[end:]
+        if name == "mcp_contract.py":
+            decode = "            return json.loads(payload), response.headers"
+            source = replace_exact(source, decode, """            if label == "tools/list":
+                self.discovery_payload = payload
+""" + decode, 1)
         path.write_text(source, encoding="utf-8")
 
     path = directory / "verify.py"
@@ -100,10 +113,12 @@ def main():
     args = parser.parse_args()
     request = args.installed_client_request.resolve(strict=True)
     catalog = request.with_name("CatalogPeer").resolve(strict=True)
+    descriptors = request.with_name("McpDescriptors").resolve(strict=True)
     env = {
         **os.environ,
         "PIPE_SERVE_MCP_REQUEST": str(request),
         "PIPE_SERVE_CATALOG_PEER": str(catalog),
+        "PIPE_SERVE_MCP_DESCRIPTORS": str(descriptors),
         "PIPE_SERVE_BROWSER_PEER": str(request.with_name("BrowserPeer")),
     }
     with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:
