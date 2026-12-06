@@ -19,16 +19,23 @@ cp "$crypto/pipelang_crypto.h" "$crypto/pipelang_crypto_stream.h" "$crypto_prefi
 cp "$crypto_archive" "$crypto_prefix/lib/libpipelang_crypto.a"
 
 digest() {
-    sha256sum "$1" | cut -d ' ' -f 1
+    checksum=$(sha256sum -- "$1") || return 1
+    printf '%s\n' "${checksum%% *}"
 }
+
+rustls_header_sha=$(digest "$rustls_prefix/include/rustls.h")
+rustls_archive_sha=$(digest "$rustls_prefix/lib/librustls_ffi.a")
+crypto_header_sha=$(digest "$crypto_prefix/include/pipelang_crypto.h")
+crypto_stream_header_sha=$(digest "$crypto_prefix/include/pipelang_crypto_stream.h")
+crypto_archive_sha=$(digest "$crypto_prefix/lib/libpipelang_crypto.a")
 
 cmake -S "$PWD/.ci-pipelang/modules/tls/rustls/native-binding" -B "$proof/build" \
     -DCMAKE_PREFIX_PATH="$PIPELANG_PREFIX" -DCMAKE_INSTALL_PREFIX="$proof/install" \
     -DPIPELANG_TLS_RUSTLS_PREFIX="$rustls_prefix" -DPIPELANG_TLS_CRYPTO_PREFIX="$crypto_prefix" \
-    -DPIPELANG_TLS_RUSTLS_HEADER_SHA256="$(digest "$rustls_prefix/include/rustls.h")" \
-    -DPIPELANG_TLS_RUSTLS_ARCHIVE_SHA256="$(digest "$rustls_prefix/lib/librustls_ffi.a")" \
-    -DPIPELANG_TLS_CRYPTO_HEADER_SHA256="$(digest "$crypto_prefix/include/pipelang_crypto.h")" \
-    -DPIPELANG_TLS_CRYPTO_STREAM_HEADER_SHA256="$(digest "$crypto_prefix/include/pipelang_crypto_stream.h")" \
-    -DPIPELANG_TLS_CRYPTO_ARCHIVE_SHA256="$(digest "$crypto_prefix/lib/libpipelang_crypto.a")"
+    -DPIPELANG_TLS_RUSTLS_HEADER_SHA256="$rustls_header_sha" \
+    -DPIPELANG_TLS_RUSTLS_ARCHIVE_SHA256="$rustls_archive_sha" \
+    -DPIPELANG_TLS_CRYPTO_HEADER_SHA256="$crypto_header_sha" \
+    -DPIPELANG_TLS_CRYPTO_STREAM_HEADER_SHA256="$crypto_stream_header_sha" \
+    -DPIPELANG_TLS_CRYPTO_ARCHIVE_SHA256="$crypto_archive_sha"
 cmake --build "$proof/build" --parallel 1
 cmake --install "$proof/build"

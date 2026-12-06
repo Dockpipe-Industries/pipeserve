@@ -122,8 +122,12 @@ def require_response(stream, expected_status, expected_body):
     head, separator, body = response.partition(b"\r\n\r\n")
     if not separator or not head.startswith(f"HTTP/1.1 {expected_status} ".encode("ascii")):
         raise RuntimeError(f"expected HTTP {expected_status}, got {head!r}")
-    content_length = f"Content-Length: {len(expected_body)}".encode("ascii")
-    if content_length not in head.split(b"\r\n") or body != expected_body:
+    content_lengths = []
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            content_lengths.append(value.strip())
+    if content_lengths != [str(len(expected_body)).encode("ascii")] or body != expected_body:
         raise RuntimeError("response headers or bytes changed")
 
 
@@ -209,7 +213,10 @@ def check_interrupt(binary, directory, fingerprint, mode):
                     # A TLS 1.3 client can finish before the server has verified its certificate.
                     time.sleep(0.1)
                     os.write(writer, b"x")
+                started = time.monotonic()
                 require_closed(stream)
+                if mode == "deadline" and time.monotonic() - started < 28:
+                    raise RuntimeError("stalled request closed before the 30-second deadline")
         require_idle_listener(descriptors)
         with tls_peer(directory, port, "client") as stream:
             stream.sendall(REQUEST)
@@ -219,6 +226,15 @@ def check_interrupt(binary, directory, fingerprint, mode):
 def check_hybrid(binary, client, directory, fingerprint):
     with host(binary, directory, fingerprint, "hybrid") as (port, _, _):
         require_refusal(directory, port, "client", classical=True)
+        classical = subprocess.run(
+            ["openssl", "s_client", "-connect", f"127.0.0.1:{port}", "-tls1_3", "-groups", "P-256",
+             "-CAfile", "ca.crt", "-cert", "client.crt", "-key", "client.key", "-verify_return_error", "-brief"],
+            cwd=directory, input=REQUEST, capture_output=True, timeout=5,
+        )
+        diagnostic = classical.stderr.lower()
+        refused = b"alert handshake failure" in diagnostic or b"unexpected eof while reading" in diagnostic
+        if classical.returncode == 0 or b"connection established" in diagnostic or not refused:
+            raise RuntimeError(f"classical-only TLS 1.3 peer did not receive handshake refusal: {classical.stderr!r}")
         result = subprocess.run(
             [Path(client).resolve(), str(port)], cwd=directory,
             capture_output=True, text=True, timeout=8, check=True,
