@@ -3,7 +3,7 @@ module PipeServe.Build;
 
 public Class ReplayBuild {
     public static Result<void,string> Compile(BuildInputs inputs, List<string> values, string work, string staged,
-                                               bool baseline, CancellationToken token) {
+                                               CancellationToken token) {
         string packageRoot = values.At(13);
         string cryptoLibrary = values.At(14);
         string cryptoPin = values.At(15);
@@ -29,9 +29,6 @@ public Class ReplayBuild {
         try ClientBuild.CompileClientFixture(inputs, references, staged, "BrowserPeer", token);
         try ClientBuild.CompileFixture(inputs, replayReferences, staged, inputs.repository + "/tests/native-mcp-replay",
             "PipeServe.McpReplay", "McpReplay", dependencies, pin, token);
-        if (baseline)
-            try CompileBaseline(inputs, references, work, staged, cryptoLibrary, cryptoPin,
-                cryptoDependencies, values.At(17), token);
         string fixtureProject = inputs.repository + "/tests/native-mcp-fixture";
         try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpFixture", "McpFixture", dependencies, pin, token);
@@ -40,21 +37,5 @@ public Class ReplayBuild {
         try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpCli", "FixtureCli", dependencies, pin, token);
         return Result<void,string>.Success();
-    }
-
-    private static Result<void,string> CompileBaseline(BuildInputs inputs, string references, string work, string staged,
-                                                        string cryptoLibrary, string cryptoPin, string cryptoDependencies,
-                                                        string dependencyPin, CancellationToken token) {
-        try ClientBuild.CompileClientFixture(inputs, references, staged, "WireRequest", token);
-
-        string path = work + "/descriptor-references.json";
-        string program = ".libraries = [.libraries[] | select(.sdk_library == \"PipeLang.Native\")] "
-            + "+ [{sdk_library:\"PipeLang.Json\",sdk_manifest_sha256:$sdk},"
-            + "{root:$crypto,descriptor:\"library.json\",sha256:$pin}]";
-        string descriptorReferences = try Command.Run("/usr/bin/jq", ["-e", "--arg", "sdk", inputs.sdkDigest,
-            "--arg", "crypto", cryptoLibrary, "--arg", "pin", cryptoPin, program, "--", references], "/", 3000, token);
-        try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(descriptorReferences), 65536, token);
-        return ClientBuild.CompileFixture(inputs, path, staged, inputs.repository + "/tests/native-mcp-descriptors",
-            "NativeHttpClientProof", "McpDescriptors", cryptoDependencies, dependencyPin, token);
     }
 }

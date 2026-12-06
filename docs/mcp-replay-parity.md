@@ -34,9 +34,8 @@ requests from metadata checks, and verifies eight descriptors per hashing
 worker. Browser decoding uses workers with at most 1,024 encoded bytes per
 invocation. Each worker has an independent deadline and output limit.
 
-The CI build entry is the compiled PipeServe runner’s `mcp-build-with-baseline`
-operation. Its declarative argument file selects the pinned installed inputs.
-It compiles
+The canonical CI build entry is the compiled PipeServe runner’s `mcp-build`
+operation. It reads the pinned inputs from a declarative argument file and compiles
 `PipeServe.McpReplay.McpReplay.Run` with installed PipeLang Native, Networking,
 TLS, Processes and JSON, installed PipeServe common and native client
 libraries, and the standalone PipeLang SHA-256 binding. The build also compiles
@@ -55,10 +54,10 @@ comes from the explicitly selected Linux x64 inputs.
 | `cli` | `FixtureCli` executable |
 | `browser` | `BrowserPeer`, Chromium executable, and the `McpFixture` executable |
 
-During cutover, the original browser replay also calls the native binary
-through `--native-replay` to compare its full decoded PNG and metadata with
-the native stream on the same Chromium session. The Linux job installs
-Bubblewrap and socat on Ubuntu 24.04 and requires a nested headless Chromium
-render before it builds the SDK. If the runner requires AppArmor setup, the
-probe loads the executable-scoped Bubblewrap allowance and the packaged
-Chrome profile while keeping Chromium’s user-namespace sandbox enabled.
+The cutover qualification compared the full decoded PNG and metadata from
+the original replay with the native stream on the same Chromium session.
+[The hosted run](https://github.com/Dockpipe-Industries/pipeserve/actions/runs/47626939072)
+matched all 825,648 PNG bytes and their metadata.
+The Linux job provisions Bubblewrap and socat and requires a nested headless
+Chromium render before it builds the SDK. It runs the native browser, legacy
+and per-request workflows, registry, reviewed CLI and both inventory cases.

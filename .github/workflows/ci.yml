@@ -3,7 +3,6 @@ on:
   push:
     branches: [dev, staging, master]
   pull_request:
-    types: [opened, synchronize, reopened, edited]
     branches: [dev, staging, master, codex/pipeserve-outbound-http, codex/pipeserve-native-mcp-replay]
   workflow_dispatch:
 permissions:
@@ -261,7 +260,7 @@ jobs:
       - name: Compile the native MCP replay fixtures
         shell: /usr/bin/timeout --kill-after=5s 240s ./.ci-pipeserve-build config {0}
         run: |
-          mcp-build-with-baseline
+          mcp-build
           ${{ github.workspace }}
           ${{ env.PIPE_SERVE_SDK_PREFIX }}
           ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
@@ -365,11 +364,3 @@ jobs:
           ${{ runner.temp }}
           /usr/bin/openssl
           /opt/google/chrome/chrome
-      - name: Run the native MCP replay and pinned browser baseline
-        run: |
-          DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"
-          export DOCKPIPE_MCP_TEST_CHROMIUM
-          test -x "$DOCKPIPE_MCP_TEST_CHROMIUM"
-          timeout --kill-after=5s 310s python3 -B tests/installed-client/qualify_mcp.py \
-            "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-mcp/WireRequest" \
-            --native-replay "$RUNNER_TEMP/pipeserve-native-mcp/McpReplay"
