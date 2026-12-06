@@ -26,7 +26,7 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev llvm-15 openssl python3 ripgrep socat strace unzip
+          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev lld-15 llvm-15 openssl python3 ripgrep socat strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -71,6 +71,35 @@ jobs:
       - name: Qualify Rustls
         if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
         run: sh workflows/test/assets/scripts/ci.sh Rustls
+      - name: Provision pinned Rustls native binding
+        run: |
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          release="$RUNNER_TEMP/rustls-ffi"
+          rustls="$RUNNER_TEMP/pipelang-native-rustls-input"
+          crypto="$RUNNER_TEMP/pipelang-native-rustls-crypto"
+          crypto_source="$PWD/.ci-pipelang/modules/crypto"
+          crypto_archive="$RUNNER_TEMP/pipelang-crypto/release/libpipelang_crypto.a"
+          proof="$RUNNER_TEMP/pipelang-native-rustls"
+          install -Dm0644 "$release/include/rustls.h" "$rustls/include/rustls.h"
+          install -Dm0644 "$release/lib/librustls.a" "$rustls/lib/librustls_ffi.a"
+          install -Dm0644 "$crypto_source/include/pipelang_crypto.h" "$crypto/include/pipelang_crypto.h"
+          install -Dm0644 "$crypto_source/include/pipelang_crypto_stream.h" "$crypto/include/pipelang_crypto_stream.h"
+          install -Dm0644 "$crypto_archive" "$crypto/lib/libpipelang_crypto.a"
+          cmake -S .ci-pipelang/modules/tls/rustls/native-binding -B "$proof/build" \
+            -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" -DCMAKE_INSTALL_PREFIX="$proof/install" \
+            -DPIPELANG_TLS_RUSTLS_PREFIX="$rustls" -DPIPELANG_TLS_CRYPTO_PREFIX="$crypto" \
+            -DPIPELANG_TLS_RUSTLS_HEADER_SHA256="$(digest "$release/include/rustls.h")" \
+            -DPIPELANG_TLS_RUSTLS_ARCHIVE_SHA256="$(digest "$release/lib/librustls.a")" \
+            -DPIPELANG_TLS_CRYPTO_HEADER_SHA256="$(digest "$crypto_source/include/pipelang_crypto.h")" \
+            -DPIPELANG_TLS_CRYPTO_STREAM_HEADER_SHA256="$(digest "$crypto_source/include/pipelang_crypto_stream.h")" \
+            -DPIPELANG_TLS_CRYPTO_ARCHIVE_SHA256="$(digest "$crypto_archive")"
+          cmake --build "$proof/build" --parallel 2
+          cmake --install "$proof/build"
+          provider="$proof/install/lib/pipelang/tls-rustls"
+          {
+            echo "PIPE_SERVE_NATIVE_RUSTLS_PROVIDER=$provider"
+            echo "PIPE_SERVE_NATIVE_RUSTLS_SHA256=$(digest "$provider/native.json")"
+          } >> "$GITHUB_ENV"
       - name: Provision pinned OpenSSL native binding
         run: |
           digest() { sha256sum "$1" | cut -d ' ' -f 1; }
@@ -147,6 +176,26 @@ jobs:
           ${{ env.PIPE_SERVE_NATIVE_PROVIDER }}
           ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
           ${{ runner.temp }}/pipeserve-installed-client
+      - name: Qualify the installed native outbound client with Rustls
+        env:
+          http_proxy: http://127.0.0.1:1
+          https_proxy: http://127.0.0.1:1
+          NO_PROXY: ''
+        shell: /usr/bin/timeout --kill-after=5s 420s /usr/bin/strace -A -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec ./.ci-pipeserve-build config {0}
+        run: |
+          test
+          ${{ github.workspace }}
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          /usr/lib/llvm-15/bin/ld.lld
+          /usr/bin/openssl
+          Rustls
+          ${{ env.PIPE_SERVE_NATIVE_RUSTLS_PROVIDER }}
+          ${{ env.PIPE_SERVE_NATIVE_RUSTLS_SHA256 }}
+          ${{ runner.temp }}/pipeserve-installed-client-rustls
       - name: Audit the outbound build, install, and test process tree
         shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
         run: ${{ github.workspace }}/.ci-pipeserve-native.exec
