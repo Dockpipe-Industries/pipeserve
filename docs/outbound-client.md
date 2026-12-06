@@ -259,7 +259,7 @@ tracks the async I/O and consumer compatibility requirements for this port.
 The canonical PipeServe GitHub Actions workflow provisions the pinned installed
 PipeLang SDK, link SDK and OpenSSL native dependency manifest before compiling
 `tooling/native-build/src/Entry.pipe` as `PipeServe.Build.Entry.Run`. The
-compile uses `PipeLang.Native`, `PipeLang.Processes`, and `PipeLang.Json`
+compile uses `PipeLang.Native`, `PipeLang.Networking`, `PipeLang.Processes`, and `PipeLang.Json`
 from that SDK. The CI test step passes a declarative file with one argument
 per line to the compiled entry, runs it under an independent timeout, and
 audits its process tree. SDK and provider provisioning remain separate upstream

@@ -25,7 +25,7 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev llvm openssl python3 ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev llvm openssl python3 ripgrep socat strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -101,7 +101,7 @@ jobs:
           refs="$RUNNER_TEMP/pipeserve-build-libraries.json"
           jq -n --arg pin "$sdk_pin" '{
             protocol: "pipelang.source-library-references.v1",
-            libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
+            libraries: (["PipeLang.Native", "PipeLang.Networking", "PipeLang.Processes", "PipeLang.Json"] |
               map({sdk_library: ., sdk_manifest_sha256: $pin}))
           }' > "$refs"
           /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec \
