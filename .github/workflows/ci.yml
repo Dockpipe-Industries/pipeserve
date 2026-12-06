@@ -66,15 +66,18 @@ jobs:
             https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
             --output "$PIPELANG_TLS_OPENSSL_ARCHIVE"
           export PIPELANG_TLS_NATIVE_RUNNER="$PIPE_SERVE_SDK_PREFIX/bin/pipelang-contained"
-          export PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+          PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+          export PIPELANG_TLS_RUNNER_SHA256
           export PIPELANG_TLS_PROVIDER_PROOF="$RUNNER_TEMP/pipelang-openssl"
           (
             cd .ci-pipelang
             bash workflows/tls.stream/assets/scripts/static-provider.sh
           )
           export PIPELANG_TLS_OPENSSL_ROOT="$PIPELANG_TLS_PROVIDER_PROOF/install"
-          export PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
-          export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+          PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
+          export PIPELANG_TLS_OPENSSL_SSL_SHA256
+          PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+          export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256
           export PIPELANG_TLS_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX"
           export PIPELANG_TLS_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
           export PIPELANG_TLS_LLC="$PIPE_SERVE_POLICY_LLC"
@@ -101,7 +104,8 @@ jobs:
             libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
               map({sdk_library: ., sdk_manifest_sha256: $pin}))
           }' > "$refs"
-          "$sdk/bin/pipelang" build \
+          /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec \
+            "$sdk/bin/pipelang" build \
             --project-root "$GITHUB_WORKSPACE/tooling/native-build" --project-entry Entry.pipe \
             --source-libraries "$refs" --sdk-prefix "$sdk" \
             --sdk-manifest "$sdk/share/pipelang-model/sdk-manifest.json" --sdk-manifest-sha256 "$sdk_pin" \
@@ -115,7 +119,7 @@ jobs:
           http_proxy: http://127.0.0.1:1
           https_proxy: http://127.0.0.1:1
           NO_PROXY: ''
-        shell: /usr/bin/timeout --kill-after=5s 420s /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec ./.ci-pipeserve-build config {0}
+        shell: /usr/bin/timeout --kill-after=5s 420s /usr/bin/strace -A -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec ./.ci-pipeserve-build config {0}
         run: |
           test
           ${{ github.workspace }}

@@ -2,18 +2,6 @@
 module PipeServe.Build;
 
 public Class ClientBuild {
-    public static Result<void,string> VerifyTools(BuildInputs inputs, CancellationToken token) {
-        string manifest = inputs.sdk + "/share/pipelang-model/sdk-manifest.json";
-        try Command.VerifyDigest(manifest, inputs.sdkDigest, token);
-        try Command.Execute(inputs.sdk + "/bin/pipelang-sdk-tool",
-            ["verify", "--prefix", inputs.sdk, "--manifest", manifest, "--sha256", inputs.sdkDigest],
-            "/", 30000, token);
-        try Command.Execute(inputs.sdk + "/bin/pipelang-sdk-tool",
-            ["verify", "--prefix", inputs.linkSdk, "--manifest", inputs.linkSdk + "/link-sdk.json",
-             "--sha256", inputs.linkDigest], "/", 30000, token);
-        return Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
-    }
-
     public static Result<void,string> Compile(BuildInputs inputs, string packageRoot, string work,
                                                string operation, CancellationToken token) {
         string references = work + "/references.json";
