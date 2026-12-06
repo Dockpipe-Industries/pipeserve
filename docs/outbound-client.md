@@ -74,13 +74,14 @@ chunked, and connection-close responses, including informational responses
 and repeated headers. The installed source descriptor for the implementation
 is `share/pipeserve/client-native/library.json`. The source libraries install by default and use the PipeLang TLS provider.
 
-Select PipeLang dev at `78a046634b3c1f25b9b7ab407e922cc9a90788a6` or a
-qualified descendant with the same APIs. Build the pinned OpenSSL TLS library
-using the [PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
-The native application uses the SDK’s network and native binding libraries and
-the pinned TLS dependency manifest. Set the artifact variables checked by
-`tests/native-http-client/build.sh` to compile the installed-source HTTP
-contract, cancellation test, two-service MCP smoke, and MCP wire helper.
+The installed client supports PipeLang dev at
+`78a046634b3c1f25b9b7ab407e922cc9a90788a6` and qualified descendants.
+Build the OpenSSL TLS provider for the selected SDK using the
+[PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
+Set the artifact variables checked by `tests/native-http-client/build.sh`
+to compile the installed-source HTTP contract, cancellation test, two-service
+MCP smoke, wire helper, browser peer, and HTTPS catalog peer. This fixture
+build requires an SDK containing PipeLang PR #175.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.
@@ -211,23 +212,21 @@ A checksum derived from the independent zero-byte source verifies the accepted
 body. The pinned MCP replay uses the native browser page server and streams
 the large REST reference through the same client.
 
-The existing Python replay still owns the complete test assertions, including
-structural JSON equality, canonical tool descriptor digests, and PNG/Base64
-comparison. Keep that harness as the parity gate until the native replay
-produces the same evidence.
+The pinned replay serves the package catalog and workflow archive through a
+native PipeLang HTTPS peer. The DockPipe installer verifies the synthetic
+server certificate against its fixture CA and checks the archive digest. The
+MCP adapter continues to require a client certificate.
 
-At PipeLang dev `78a046634b3c1f25b9b7ab407e922cc9a90788a6`, a clean
-ordinary `pipelang build` with the pinned `PipeLang.Json` source library
-imports the JSON declarations and runs a static integer control. Adding
-`var reader = new JsonReader();` to that entry fails before publication with
-`new constructor syntax requires an ordinary non-exported Class`. The
-installed reader is a host interface. [PipeLang #148](https://github.com/Dockpipe-Industries/pipelang/issues/148)
-tracks the ordinary native JSON binding. The MCP consumer also needs owned
-member and array traversal, structural comparison, canonical rendering that
-reproduces all 129 pinned descriptor digests, and streamed handling of the
-browser image's large JSON string. The catalog fixture still uses server-only
-HTTPS for the DockPipe CLI's checksum-checked package install. The current
-PipeLang `Tls.Accept` requires a client certificate.
+Build the native replay fixtures with an installed SDK containing
+[PipeLang PR #175](https://github.com/Dockpipe-Industries/pipelang/pull/175).
+It provides the explicit server-only `Tls.AcceptServerOnly` used by
+`CatalogPeer`. Use the matching checksum-pinned link SDK and TLS provider.
+
+[PipeLang PR #174](https://github.com/Dockpipe-Industries/pipelang/pull/174)
+also landed standalone JSON reading and canonical rendering. The full
+consumer replay still uses Python for orchestration, structural JSON
+assertions, canonical descriptor digest checks, and streamed browser image
+validation. Keep the pinned replay as the parity gate for those paths.
 
 ## Linux x64 qualification
 
@@ -266,9 +265,10 @@ python3 tests/installed-client/qualify_mcp.py "$MCP_CHECKOUT" "$PIPESERVE_NATIVE
 
 The replay preserves the pinned assertions and substitutes the installed
 PipeLang client at the request boundary. The helper receives request bytes in
-private temporary files and returns the status, headers, and body. The existing Python harness supervises
-the services. Omitting the Chromium variable runs the standard harness without
-the optional browser lane.
+private temporary files and returns the status, headers, and body. The replay
+expects `CatalogPeer`, `BrowserPeer`, and `WireRequest` in the same build
+directory. The harness supervises the peers and checks the original coverage.
+Omitting the Chromium variable skips the optional browser lane.
 
 The Linux x64 build-tree and separate installed suites passed with GCC 11.4
 and libcurl 8.17.0. OpenSSL 3.0.2 passed normal HTTP/mTLS and provider-unavailable
@@ -289,3 +289,13 @@ full-image reference returned 1,100,956 bytes of REST JSON.
 | DockPipe REST runtime binary | `91616ab3d23c1243d29a125989191530bf6e498f3b2a038d159d7b3d5acf4cad` |
 | MCP direct adapter binary | `baef323edf7a817b5be87ee30384dd0ba38b632758dd319f0bea6274fa3acee0` |
 | Installed MCP workflow archive | `60797faa4dd1e3b12636d4d50d4bf076a591521e6278ccca2455ffee8d963bc5` |
+
+The replay with the PipeLang HTTPS catalog also passed on Linux x64 using
+the SDK from PipeLang `0403df07e35e0419612309d92149664042bb88c3`.
+Its installed SDK manifest was
+`0ab5da86287fb62b3e5e7452e4ac5891769d0d434ad11643f3f62af0c07521fa`.
+Its link SDK manifest was
+`3299a3a0010c26644a93cd4bef6dcb8c79df02948f4cd091d8ae53351bed3e7f`.
+This replay verified the catalog download, both MCP paths, all 129 installed
+descriptors, and reconstruction of the 825,648-byte PNG from the
+1,100,956-byte REST response.

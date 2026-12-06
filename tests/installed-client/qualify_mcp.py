@@ -66,6 +66,23 @@ def stage(harness, directory):
             reference = '        baseline = ServiceClient(backend_origin, env["DOCKPIPE_MCP_TOKEN"], None, {}, False, backend_origin)'
             source = replace_exact(source, reference, reference + '''
         baseline.opener = pipeserve_wire.browser_reference_opener()''', 1)
+        if name == "inventory_contract.py":
+            start = source.index("class CatalogServer(")
+            end = source.index("def archive_digest(", start)
+            source = source[:start] + source[end:]
+            start = source.index("    handler = functools.partial(")
+            end = source.index("\n\ndef index(", start)
+            source = source[:start] + """    with pipeserve_wire.catalog_peer(store, root, filename) as catalog:
+        subprocess.run(
+            [str(runner), "package", "install", "--remote", catalog, "--kind", "workflow",
+             "--name", "dockpipe-mcp", "--sha256", digest],
+            cwd=consumer, env={**environment, "SSL_CERT_FILE": str(root / "ca.crt")},
+            check=True, timeout=45,
+        )
+""" + source[end:]
+            for unused_import in ("functools", "threading"):
+                source = replace_exact(source, f"import {unused_import}\n", "", 1)
+            source = replace_exact(source, "from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer\n", "", 1)
         path.write_text(source, encoding="utf-8")
 
     path = directory / "verify.py"
@@ -82,9 +99,11 @@ def main():
     parser.add_argument("installed_client_request", type=Path)
     args = parser.parse_args()
     request = args.installed_client_request.resolve(strict=True)
+    catalog = request.with_name("CatalogPeer").resolve(strict=True)
     env = {
         **os.environ,
         "PIPE_SERVE_MCP_REQUEST": str(request),
+        "PIPE_SERVE_CATALOG_PEER": str(catalog),
         "PIPE_SERVE_BROWSER_PEER": str(request.with_name("BrowserPeer")),
     }
     with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:

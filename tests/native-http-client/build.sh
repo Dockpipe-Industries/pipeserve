@@ -50,3 +50,4 @@ compile CancelledClient
 compile WireRequest
 compile StreamingPeer
 compile BrowserPeer
+compile CatalogPeer

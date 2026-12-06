@@ -102,6 +102,31 @@ def browser_fixture_page():
                     peer.wait(timeout=2)
 
 
+@contextlib.contextmanager
+def catalog_peer(store, credentials, archive_name):
+    ready = store / "port"
+    command = [os.environ["PIPE_SERVE_CATALOG_PEER"], store, credentials, archive_name]
+    with subprocess.Popen(command, stdout=subprocess.DEVNULL) as peer:
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.is_file():
+                if peer.poll() is not None or time.monotonic() >= deadline:
+                    raise WireFailure("native HTTPS catalog did not publish its listener")
+                time.sleep(0.02)
+
+            port = int(ready.read_text(encoding="ascii"))
+            if not 1 <= port <= 65535:
+                raise WireFailure("native HTTPS catalog published an invalid port")
+
+            yield f"https://127.0.0.1:{port}/catalog.json"
+            if peer.wait(timeout=5) != 0:
+                raise WireFailure("native HTTPS catalog failed to serve the package")
+        finally:
+            if peer.poll() is None:
+                peer.kill()
+                peer.wait(timeout=5)
+
+
 def browser_reference_opener():
     return Opener(None, preview_bounds=False, stream=True)
 
