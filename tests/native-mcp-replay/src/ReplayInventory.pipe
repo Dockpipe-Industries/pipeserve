@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Processes;
+import PipeLang.Json;
+
+public Class ReplayInventory {
+    private const int ToolCount = 129;
+    private const int MaximumPages = 16;
+
+    private JsonReader reader;
+    private ReplayJson json;
+    private string executable;
+    private string workspace;
+    private string origin;
+    private string credentials;
+    private string bearerFile;
+    private HashSet<string> names = HashSet<string>.Empty();
+    private HashSet<string> cursors = HashSet<string>.Empty();
+
+    public ReplayInventory(JsonReader reader, string executable, string workspace,
+                           string origin, string credentials, string bearerFile) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+        this.executable = executable;
+        this.workspace = workspace;
+        this.origin = origin;
+        this.credentials = credentials;
+        this.bearerFile = bearerFile;
+    }
+
+    public Result<int,string> Run(ReplaySession session, string expectedPath, CancellationToken token) {
+        var expectedBytes = try File.ReadBytes(expectedPath, 32768, token);
+        int expectedDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = 32768 });
+        try {
+            var expected = try json.Read(expectedDocument, expectedBytes, token);
+            if (try reader.Kind(expected) != JsonKind.Object || try reader.Count(expected) != ToolCount)
+                return Result<int,string>.Failure("expected all 129 pinned descriptors");
+            try session.Connect(token);
+            return VerifyPages(session, expectedPath, token);
+        } finally {
+            json.Close(expectedDocument);
+        }
+    }
+
+    private Result<int,string> VerifyPages(ReplaySession session, string expectedPath, CancellationToken token) {
+        string parameters = "{}";
+        for (int page = 0; page < MaximumPages; page = page + 1) {
+            string requestId = string.FromInt(page + 2);
+            string pagePath = workspace + "/discovery-page.json";
+            try FetchPage(requestId, parameters, pagePath, token);
+            var body = try File.ReadBytes(pagePath, 65536, token);
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+            try {
+                var result = try session.ReadResult(document, body, requestId, token);
+                var tools = try json.Member(result, "tools");
+                if (try reader.Kind(tools) != JsonKind.Array)
+                    return Result<int,string>.Failure("discovery tools is not an array");
+                int count = try reader.Count(tools);
+                if (count > ToolCount - names.Count)
+                    return Result<int,string>.Failure("discovery returned too many descriptors");
+                for (int index = 0; index < count; index = index + 1)
+                    try CheckName(try reader.At(tools, index));
+                try VerifyDigests(pagePath, expectedPath, count, token);
+
+                var next = try reader.FindMember(result, "nextCursor");
+                if (!next.HasValue || try reader.Kind(next.Value) == JsonKind.Null) {
+                    if (names.Count != ToolCount || page == 0)
+                        return Result<int,string>.Failure("discovery did not return 129 descriptors across multiple pages");
+                    return Result<int,string>.Success(names.Count);
+                }
+                string cursor = try json.Text(next.Value);
+                if (cursor == "")
+                    return Result<int,string>.Failure("discovery returned an empty cursor");
+                if (!cursors.Add(cursor))
+                    return Result<int,string>.Failure("discovery repeated a cursor");
+                parameters = "{\"cursor\":" + (try ReplayJson.Quote(cursor)) + "}";
+            } finally {
+                json.Close(document);
+            }
+        }
+        return Result<int,string>.Failure("discovery exceeded the sixteen-page limit");
+    }
+
+    private Result<void,string> CheckName(JsonNode descriptor) {
+        string name = try json.Text(try json.Member(descriptor, "name"));
+        if (name == "" || !names.Add(name))
+            return Result<void,string>.Failure("empty or duplicate discovery name " + name);
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> FetchPage(string requestId, string parameters, string output, CancellationToken token) {
+        return RunWorker(["page", origin, bearerFile, credentials, requestId, parameters, output], "0", token);
+    }
+
+    private Result<void,string> VerifyDigests(string pagePath, string expectedPath, int count, CancellationToken token) {
+        for (int offset = 0; offset < count; offset = offset + ReplayDigest.BatchSize) {
+            int length = count - offset;
+            if (length > ReplayDigest.BatchSize)
+                length = ReplayDigest.BatchSize;
+
+            Array<string> arguments = ["digests", pagePath, expectedPath, string.FromInt(offset), string.FromInt(length)];
+            try RunWorker(arguments, string.FromInt(length), token);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> RunWorker(Array<string> arguments, string expected, CancellationToken token) {
+        var checked = Process.Run(executable, arguments, workspace, 10000, 16, 1024, token);
+        if (checked.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("discovery worker cancelled");
+        if (checked.outcome != ProcessOutcome.Exited || checked.cleanupError != 0)
+            return Result<void,string>.Failure("discovery worker did not exit cleanly");
+        if (checked.exitCode != 0)
+            return Result<void,string>.Failure("discovery worker failed: " + checked.stderr.DecodeUtf8());
+        if (checked.stdout.DecodeUtf8() != expected + "\n")
+            return Result<void,string>.Failure("discovery worker returned an invalid result");
+        return Result<void,string>.Success();
+    }
+}

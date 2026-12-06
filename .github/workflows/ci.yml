@@ -3,7 +3,8 @@ on:
   push:
     branches: [dev, staging, master]
   pull_request:
-    branches: [dev, staging, master]
+    types: [opened, synchronize, reopened, edited]
+    branches: [dev, staging, master, codex/pipeserve-outbound-http]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +26,7 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libssl-dev llvm openssl python3 ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -98,3 +99,88 @@ jobs:
           timeout --kill-after=5s 180s sh tests/native-http-client/build.sh contract
           timeout --kill-after=5s 45s sh tests/native-http-client/verify-client.sh
           timeout --kill-after=5s 90s sh tests/native-http-client/verify-stream.sh
+          crypto_source="$PWD/.ci-pipelang/modules/crypto"
+          crypto_provider="$RUNNER_TEMP/pipelang-replay-crypto-provider"
+          crypto_install="$RUNNER_TEMP/pipelang-replay-crypto-install"
+          mkdir -p "$crypto_provider/lib" "$crypto_provider/include"
+          cp "$RUNNER_TEMP/pipelang-crypto/release/libpipelang_crypto.a" "$crypto_provider/lib/"
+          cp "$crypto_source/include/pipelang_crypto_stream.h" "$crypto_provider/include/"
+          cp "$crypto_source/Cargo.lock" "$crypto_provider/"
+          crypto_archive_pin="$(digest "$crypto_provider/lib/libpipelang_crypto.a")"
+          crypto_lock_pin="$(digest "$crypto_provider/Cargo.lock")"
+          crypto_receipt="$crypto_provider/build-receipt.json"
+          jq -n --arg artifact "$crypto_archive_pin" --arg lock "$crypto_lock_pin" \
+            '{target: "x86_64-unknown-linux-gnu", artifact_sha256: $artifact, lock_sha256: $lock}' > "$crypto_receipt"
+          cmake -S .ci-pipelang/modules/crypto-stream -B "$RUNNER_TEMP/pipelang-replay-crypto-build" \
+            -DCMAKE_PREFIX_PATH="$PIPELANG_PREFIX" -DCMAKE_INSTALL_PREFIX="$crypto_install" \
+            -DCMAKE_BUILD_TYPE=Release -DPIPELANG_CRYPTO_WITH_NATIVE_BINDING=ON \
+            -DPIPELANG_CORE_MANIFEST_SHA256="$PIPELANG_SDK_SHA256" \
+            -DPIPELANG_CRYPTO_PROVIDER_PREFIX="$crypto_provider" \
+            -DPIPELANG_CRYPTO_PROVIDER_LIBRARY_SHA256="$crypto_archive_pin" \
+            -DPIPELANG_CRYPTO_PROVIDER_HEADER_SHA256="$(digest "$crypto_provider/include/pipelang_crypto_stream.h")" \
+            -DPIPELANG_CRYPTO_PROVIDER_LOCK_SHA256="$crypto_lock_pin" \
+            -DPIPELANG_CRYPTO_PROVIDER_RECEIPT="$crypto_receipt" \
+            -DPIPELANG_CRYPTO_PROVIDER_RECEIPT_SHA256="$(digest "$crypto_receipt")"
+          cmake --build "$RUNNER_TEMP/pipelang-replay-crypto-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/pipelang-replay-crypto-build"
+          crypto_manifest="$crypto_install/share/pipelang-crypto-stream/sdk-manifest.json"
+          "$PIPELANG_PREFIX/bin/pipelang-sdk-tool" verify --prefix "$crypto_install" \
+            --manifest "$crypto_manifest" --sha256 "$(digest "$crypto_manifest")"
+          export PIPELANG_CRYPTO_LIBRARY="$crypto_install/share/pipelang-crypto-stream/standalone"
+          export PIPELANG_CRYPTO_LIBRARY_SHA256="$(digest "$PIPELANG_CRYPTO_LIBRARY/library.json")"
+          export PIPELANG_CRYPTO_DEPENDENCIES="$crypto_install/lib/pipelang-crypto-native.json"
+          export PIPELANG_CRYPTO_SHA256="$(digest "$PIPELANG_CRYPTO_DEPENDENCIES")"
+          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-replay"
+          timeout --kill-after=5s 240s sh tests/native-http-client/build.sh replay
+          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-mcp"
+          timeout --kill-after=5s 180s sh tests/native-http-client/build.sh mcp-replay
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/dockpipe-mcp
+          ref: 658fc0bb46310b4a6f9ab809d8ae5a9e80a29227
+          path: .ci-mcp
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/pipelang
+          ref: 186b2d9ea37767d1b1b10d7afa29631f171417e3
+          path: .ci-mcp/.ci-pipelang
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/pipeserve
+          ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
+          path: .ci-mcp/.ci-pipeserve
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/dockpipe
+          ref: 1aaf129c141723d63542455075aeb19dfba967b3
+          path: .ci-mcp/.ci-dockpipe
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: .ci-mcp/.ci-dockpipe/go.sum
+      - name: Build the pinned MCP adapter and REST runtime
+        working-directory: .ci-mcp
+        run: |
+          export RUNNER_TEMP="$RUNNER_TEMP/mcp-acceptance"
+          mkdir "$RUNNER_TEMP"
+          cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
+          export DOCKPIPE_BIN="$RUNNER_TEMP/dockpipe/dockpipe"
+          "$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml
+      - name: Package and verify the pinned MCP fixtures
+        working-directory: .ci-mcp
+        run: |
+          export RUNNER_TEMP="$RUNNER_TEMP/mcp-acceptance"
+          "$DOCKPIPE_BIN" --workflow-file workflows/build/config.yml
+          "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
+          "$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml
+      - name: Run the native MCP replay and pinned browser baseline
+        run: |
+          export DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"
+          test -x "$DOCKPIPE_MCP_TEST_CHROMIUM"
+          timeout --kill-after=5s 310s python3 -B tests/installed-client/qualify_mcp.py \
+            "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-replay/WireRequest" \
+            --native-replay "$RUNNER_TEMP/pipeserve-native-mcp/McpReplay"

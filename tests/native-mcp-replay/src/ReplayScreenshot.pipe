@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Crypto;
+import PipeLang.Json;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+public Class ReplayScreenshot {
+    public const int ChunkBytes = 16384;
+    private const int ReplyLimit = 65536;
+    private const string Route = "/api/v1/capabilities/dockpipe.browser.action";
+
+    private JsonReader reader;
+    private ReplayJson json;
+
+    public ReplayScreenshot(JsonReader reader) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+    }
+
+    public Result<int,string> Export(ReplaySession session, string sessionId, string directory, int parts,
+                                     CancellationToken token) {
+        if (parts <= 0 || parts > ImageJsonSink.MaximumBodyBytes / ImageJsonSink.EncodedPartBytes)
+            return Result<int,string>.Failure("invalid number of screenshot parts");
+        var reference = try HashReference(directory, parts, token);
+
+        string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-export\"}}";
+        var body = try Send(session.ToolRequest(ToolArguments(input)), token);
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ReplyLimit });
+        try {
+            var captured = try ToolResult(session, document, body, token);
+            if ((try reader.FindMember(captured, "image")).HasValue)
+                return Result<int,string>.Failure("screenshot export duplicated the image");
+            var manifest = try json.Member(captured, "screenshot");
+            try ExpectNumber(manifest, "size", reference.size);
+            if ((try json.Text(try json.Member(manifest, "sha256"))) != reference.digest)
+                return Result<int,string>.Failure("screenshot export changed the PNG digest");
+
+            try VerifyDimensions(manifest, directory, token);
+            var encoded = try Json.RenderValue(reader, manifest, new JsonRenderOptions { maximumBytes = 4096 }, token);
+            try File.WriteBytesAtomic(directory + "/screenshot-manifest.json", encoded, 4096, token);
+        } finally {
+            json.Close(document);
+        }
+        return Result<int,string>.Success(reference.size);
+    }
+
+    private static Result<ReferencePng,string> HashReference(string directory, int parts, CancellationToken token) {
+        var hashed = Sha256.Begin(ImageJsonSink.MaximumBodyBytes, token);
+        if (hashed.IsCancelled)
+            return Result<ReferencePng,string>.Cancelled(hashed.Error.code);
+        if (hashed.IsFailure)
+            return Result<ReferencePng,string>.Failure(hashed.Error.code);
+
+        var sha = hashed.Value;
+        var result = UpdateHash(sha, directory, parts, token);
+        if (!result.IsSuccess) {
+            var released = sha.Abort();
+            if (result.IsCancelled)
+                return Result<ReferencePng,string>.Cancelled(result.Error);
+            return Result<ReferencePng,string>.Failure(result.Error);
+        }
+
+        var completed = sha.Finish(token);
+        if (completed.IsCancelled)
+            return Result<ReferencePng,string>.Cancelled(completed.Error.code);
+        if (completed.IsFailure)
+            return Result<ReferencePng,string>.Failure(completed.Error.code);
+        return Result<ReferencePng,string>.Success(ReferencePng(result.Value, ReplayDigest.Hex(completed.Value)));
+    }
+
+    private static Result<int,string> UpdateHash(Sha256 sha, string directory, int parts, CancellationToken token) {
+        int size = 0;
+        for (int index = 0; index < parts; index = index + 1) {
+            var part = try File.ReadBytes(directory + "/png-" + string.FromInt(index), ReplayPng.PartBytes, token);
+            var updated = sha.Update(part, token);
+            if (updated.IsCancelled)
+                return Result<int,string>.Cancelled(updated.Error.code);
+            if (updated.IsFailure)
+                return Result<int,string>.Failure(updated.Error.code);
+            size = size + part.Length;
+        }
+        return Result<int,string>.Success(size);
+    }
+
+    public Result<int,string> CompareChunk(ReplaySession session, string origin, string bearer, string sessionId,
+                                           string directory, string executable, int offset, int size,
+                                           CancellationToken token) {
+        int limit = size - offset;
+        if (limit <= 0 || offset < 0 || offset % ChunkBytes != 0)
+            return Result<int,string>.Failure("invalid screenshot chunk range");
+        if (limit > ChunkBytes)
+            limit = ChunkBytes;
+
+        int manifestDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = 4096 });
+        try {
+            var bytes = try File.ReadBytes(directory + "/screenshot-manifest.json", 4096, token);
+            var manifest = try json.Read(manifestDocument, bytes, token);
+            string digest = try json.Text(try json.Member(manifest, "sha256"));
+            string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-read\","
+                + "\"read_screenshot\":{\"sha256\":" + (try ReplayJson.Quote(digest)) + ",\"offset\":" + string.FromInt(offset) + "}}}";
+            return VerifyChunk(session, origin, bearer, input, directory, executable, manifest, offset, limit, token);
+        } finally {
+            json.Close(manifestDocument);
+        }
+    }
+
+    private Result<int,string> VerifyChunk(ReplaySession session, string origin, string bearer, string input,
+                                            string directory, string executable, JsonNode manifest,
+                                            int offset, int length, CancellationToken token) {
+        var request = new ClientRequest { method = "POST", origin = origin, target = Route };
+        if (offset == 0) {
+            request = session.ToolRequest(ToolArguments(input));
+        } else {
+            request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer)));
+            request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
+            request.body = ByteBuffer.FromUtf8(input);
+        }
+
+        var body = try Send(request, token);
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ReplyLimit });
+        try {
+            var result = try ChunkResult(session, document, body, offset == 0, token);
+
+            var chunk = try json.Member(result, "screenshot_chunk");
+            try ExpectNumber(chunk, "offset", offset);
+            try MatchMembers(manifest, chunk, token);
+            var image = try json.Member(chunk, "data");
+            if (try reader.Kind(image) != JsonKind.String)
+                return Result<int,string>.Failure("screenshot chunk omitted base64 data");
+            int encoded = try reader.ScalarLength(image);
+            if (encoded != ((length + 2) / 3) * 4)
+                return Result<int,string>.Failure("screenshot chunk encoded byte count changed");
+            var data = try reader.ScalarSlice(image, 0, encoded);
+            var decoded = try ReplayPng.DecodeEncoded(data, directory, executable, true, token);
+            if (decoded.Length != length)
+                return Result<int,string>.Failure("screenshot chunk decoded byte count changed");
+
+            var expected = try ReadRange(directory, offset, length, token);
+            if (decoded != expected)
+                return Result<int,string>.Failure("screenshot chunk differed at offset " + string.FromInt(offset));
+            return Result<int,string>.Success(length);
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<JsonNode,string> ChunkResult(ReplaySession session, int document, ByteBuffer body,
+                                                bool mcp, CancellationToken token) {
+        if (mcp)
+            return ToolResult(session, document, body, token);
+        return json.Read(document, body, token);
+    }
+
+    private Result<void,string> VerifyDimensions(JsonNode manifest, string directory, CancellationToken token) {
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ImageJsonSink.MaximumMetadataBytes });
+        try {
+            var bytes = try File.ReadBytes(directory + "/metadata.json", ImageJsonSink.MaximumMetadataBytes, token);
+            var reference = try json.Read(document, bytes, token);
+            try MatchMember(reference, manifest, "width", token);
+            try MatchMember(reference, manifest, "height", token);
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> MatchMembers(JsonNode expected, JsonNode received, CancellationToken token) {
+        int count = try reader.Count(expected);
+        for (int index = 0; index < count; index = index + 1) {
+            var member = try reader.At(expected, index);
+            var name = try reader.NameSlice(member, 0, try reader.NameLength(member));
+            try MatchMember(expected, received, name.DecodeUtf8(), token);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> MatchMember(JsonNode expected, JsonNode received, string name, CancellationToken token) {
+        var options = new JsonRenderOptions { maximumBytes = 4096, ascii = true };
+        var left = try Json.RenderValue(reader, try json.Member(expected, name), options, token);
+        var right = try Json.RenderValue(reader, try json.Member(received, name), options, token);
+        if (left != right)
+            return Result<void,string>.Failure("screenshot metadata changed " + name);
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> ExpectNumber(JsonNode object, string name, int expected) {
+        var number = try json.Member(object, name);
+        if (try reader.Kind(number) != JsonKind.Number)
+            return Result<void,string>.Failure("invalid screenshot numeric member " + name);
+        var bytes = try reader.ScalarSlice(number, 0, try reader.ScalarLength(number));
+        if (bytes.DecodeUtf8() != string.FromInt(expected))
+            return Result<void,string>.Failure("screenshot numeric member differed " + name);
+        return Result<void,string>.Success();
+    }
+
+    private Result<JsonNode,string> ToolResult(ReplaySession session, int document, ByteBuffer body, CancellationToken token) {
+        var result = try session.ReadResult(document, body, "1", token);
+        var failure = try reader.FindMember(result, "isError");
+        if (failure.HasValue && try reader.BoolValue(failure.Value))
+            return Result<JsonNode,string>.Failure("screenshot tool returned an error");
+        return json.Member(try json.Member(result, "structuredContent"), "result");
+    }
+
+    private static Result<ByteBuffer,string> Send(ClientRequest request, CancellationToken token) {
+        var response = try HttpClient.Send(request, token);
+        if (response.status != 200)
+            return Result<ByteBuffer,string>.Failure("screenshot request returned HTTP " + string.FromInt(response.status));
+
+        foreach (ClientHeader header in response.headers) {
+            if (header.name == "content-type" && header.value.DecodeUtf8() == "application/json")
+                return Result<ByteBuffer,string>.Success(response.body);
+        }
+        return Result<ByteBuffer,string>.Failure("screenshot request did not return JSON");
+    }
+
+    private static pure string ToolArguments(string input)
+        => "{\"name\":\"dockpipe.browser.action\",\"arguments\":" + input + "}";
+
+    private static Result<ByteBuffer,string> ReadRange(string directory, int offset, int length, CancellationToken token) {
+        var result = ByteBuffer.Empty();
+        while (result.Length < length) {
+            int part = offset / ReplayPng.PartBytes;
+            int relative = offset % ReplayPng.PartBytes;
+            var bytes = try File.ReadBytes(directory + "/png-" + string.FromInt(part), ReplayPng.PartBytes, token);
+            int take = bytes.Length - relative;
+            if (take <= 0)
+                return Result<ByteBuffer,string>.Failure("screenshot range exceeded the reference PNG");
+            if (take > length - result.Length)
+                take = length - result.Length;
+            result.Append(bytes.Slice(relative, take));
+            offset = offset + take;
+        }
+        return Result<ByteBuffer,string>.Success(result);
+    }
+}

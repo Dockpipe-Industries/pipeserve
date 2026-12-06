@@ -66,6 +66,9 @@ def stage(harness, directory):
             reference = '        baseline = ServiceClient(backend_origin, env["DOCKPIPE_MCP_TOKEN"], None, {}, False, backend_origin)'
             source = replace_exact(source, reference, reference + '''
         baseline.opener = pipeserve_wire.browser_reference_opener()''', 1)
+            screenshot = "        verify_browser_screenshot_chunks(client, second, browser[\"id\"], expected, png)"
+            source = replace_exact(source, screenshot, screenshot + """
+        pipeserve_wire.check_native_png(client, browser["id"], expected, png)""", 1)
         if name == "inventory_contract.py":
             start = source.index("class CatalogServer(")
             end = source.index("def archive_digest(", start)
@@ -137,6 +140,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mcp_checkout", type=Path)
     parser.add_argument("installed_client_request", type=Path)
+    parser.add_argument("--native-replay", type=Path, help="also run the ordinary PipeLang replay subsets")
     args = parser.parse_args()
     request = args.installed_client_request.resolve(strict=True)
     catalog = request.with_name("CatalogPeer").resolve(strict=True)
@@ -148,6 +152,10 @@ def main():
         "PIPE_SERVE_MCP_DESCRIPTORS": str(descriptors),
         "PIPE_SERVE_BROWSER_PEER": str(request.with_name("BrowserPeer")),
     }
+    if args.native_replay is not None:
+        if not env.get("DOCKPIPE_MCP_TEST_CHROMIUM"):
+            parser.error("--native-replay requires a Chromium browser lane")
+        env["PIPE_SERVE_NATIVE_MCP_REPLAY"] = str(args.native_replay.resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:
         scripts = Path(directory) / "scripts"
         stage(args.mcp_checkout.resolve(strict=True), scripts)

@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Processes;
+
+public Class ReplayPng {
+    public const int PartBytes = (ImageJsonSink.EncodedPartBytes / 4) * 3;
+
+    public static Result<int,string> DecodePart(string executable, string directory, string index, bool last,
+                                               CancellationToken token) {
+        var encoded = try File.ReadBytes(directory + "/encoded-" + index, ImageJsonSink.EncodedPartBytes, token);
+        if (encoded.Length == 0 || (!last && encoded.Length != ImageJsonSink.EncodedPartBytes))
+            return Result<int,string>.Failure("browser image part had the wrong length");
+
+        var png = try DecodeEncoded(encoded, directory, executable, last, token);
+        if (index == "0" && !HasSignature(png))
+            return Result<int,string>.Failure("browser image lacks the PNG signature");
+        try File.WriteBytesAtomic(directory + "/png-" + index, png, PartBytes, token);
+        return Result<int,string>.Success(png.Length);
+    }
+
+    public static Result<ByteBuffer,string> DecodeEncoded(ByteBuffer encoded, string directory, string executable,
+                                                          bool last, CancellationToken token) {
+        var png = ByteBuffer.Empty();
+        var equals = ByteBuffer.FromUtf8("=");
+        string input = directory + "/decode-input";
+        string output = directory + "/decode-output";
+        for (int offset = 0; offset < encoded.Length; offset = offset + ReplayBase64.BatchLimit) {
+            int length = encoded.Length - offset;
+            if (length > ReplayBase64.BatchLimit)
+                length = ReplayBase64.BatchLimit;
+
+            var slice = encoded.Slice(offset, length);
+            if ((!last || offset + length < encoded.Length) && slice.IndexOf(equals, 0) >= 0)
+                return Result<ByteBuffer,string>.Failure("base64 padding occurred before the last image bytes");
+
+            try File.WriteBytesAtomic(input, slice, ReplayBase64.BatchLimit, token);
+            var decoded = Process.Run(executable, ["decode", input, output], directory, 3000, 16, 256, token);
+            if (decoded.outcome == ProcessOutcome.Cancelled)
+                return Result<ByteBuffer,string>.Cancelled("browser base64 worker was cancelled");
+            if (decoded.outcome != ProcessOutcome.Exited || decoded.cleanupError != 0 || decoded.exitCode != 0)
+                return Result<ByteBuffer,string>.Failure("browser base64 worker failed: " + decoded.stderr.DecodeUtf8());
+            var bytes = try File.ReadBytes(output, (ReplayBase64.BatchLimit / 4) * 3, token);
+            png.Append(bytes);
+        }
+
+        return Result<ByteBuffer,string>.Success(png);
+    }
+
+    public static Result<int,string> Decode(string directory, string executable, int parts, CancellationToken token) {
+        if (parts <= 0 || parts > ImageJsonSink.MaximumBodyBytes / ImageJsonSink.EncodedPartBytes)
+            return Result<int,string>.Failure("invalid number of browser image parts");
+
+        int size = 0;
+        for (int index = 0; index < parts; index = index + 1) {
+            string part = string.FromInt(index);
+            try RunPart(directory, executable, part, index == parts - 1, token);
+            var bytes = try File.ReadBytes(directory + "/png-" + part, PartBytes, token);
+            size = size + bytes.Length;
+        }
+        return Result<int,string>.Success(size);
+    }
+
+    private static Result<void,string> RunPart(string directory, string executable, string index, bool last,
+                                               CancellationToken token) {
+        string finalPart = "more";
+        if (last)
+            finalPart = "last";
+        var decoded = Process.Run(executable, ["png-part", executable, directory, index, finalPart],
+                                  directory, 10000, 16, 512, token);
+        if (decoded.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("browser image part worker was cancelled");
+        if (decoded.outcome != ProcessOutcome.Exited || decoded.cleanupError != 0 || decoded.exitCode != 0)
+            return Result<void,string>.Failure("browser image part worker failed: " + decoded.stderr.DecodeUtf8());
+        return Result<void,string>.Success();
+    }
+
+    private static pure bool HasSignature(ByteBuffer bytes) {
+        var signature = ByteBuffer.Empty();
+        signature.Add(137u);
+        signature.Append(ByteBuffer.FromUtf8("PNG\r\n"));
+        signature.Add(26u);
+        signature.Add(10u);
+        return bytes.IndexOf(signature, 0) == 0;
+    }
+}

@@ -1,0 +1,43 @@
+# MCP acceptance replay parity
+
+The reference is [DockPipe MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6) at
+`658fc0bb46310b4a6f9ab809d8ae5a9e80a29227`, with REST runtime
+`1aaf129c141723d63542455075aeb19dfba967b3`. Run the replay in the canonical
+Linux x64 CI workflow with Chromium enabled.
+
+| Pinned assertions | Qualification |
+| --- | --- |
+| `inventory_contract.py` selects the checksummed workflow archive, installs it from the TLS catalog, starts the installed package, and compares every descriptor. | The baseline stages the existing PipeLang catalog and starts the installed adapter. `ReplayInventory` negotiates the legacy protocol, checks notification status and JSON-RPC identity, rejects repeated cursors, missing or duplicate names, requires multiple pages and exactly 129 results, and compares each canonical digest in `ReplayDigest` using installed SHA-256. |
+| `adapter_contract.py` streams a full REST capture of the dense page and compares its metadata and bytes with the MCP and REST screenshot export. | `ReplayImage` streams the reference into bounded parts. `ReplayPng` validates and decodes the PNG, and `ReplayScreenshot` verifies the exported dimensions, size and digest, then compares every chunk’s metadata, offset and bytes. The first chunk goes through MCP and the rest go through loopback REST. CI compares the streamed result with the original replay on the same browser session. |
+| `adapter_contract.py` checks browser grant, viewport, navigation, PNG projection, discovery from a second client, accessibility snapshot, click, find, stop and close. | The pinned baseline exercises the browser lifecycle around the native capture and export. |
+| `mcp_contract.py` checks direct authenticated negotiation, preview and full request limits, workflow validation and planning, review, operator approval, idempotency, reconnect, events, artifacts, broker monitoring and cancellation. | The existing full and preview runs continue to use the installed PipeLang wire client through the baseline driver. |
+| `modern_contract.py` checks per-request discovery, public metadata, absence of session cookies, workflow review, REST approval and second-client monitoring. | The pinned baseline continues to exercise this path using the installed PipeLang wire client. |
+| `adapter_contract.py` checks credential refusal, registry and scoped capabilities, policy preview, workspace reads and writes, Git conflict review, reviewed CLI and package dependency retention. | The pinned baseline continues to exercise these assertions through the installed wire client. |
+
+The discovery map is copied from the pinned acceptance scripts. Its SHA-256 is
+`d45e96bb05d84642bb4d3371c317b72cda7423c64aa14ca971de810df153ad15`.
+The native inventory check has also passed against the direct adapter using
+the same map and fixture capabilities.
+
+The browser transfer accepts at most 2 MiB of HTTP body bytes, keeps at most
+16 KiB of stripped JSON metadata, and spools base64 in 16 KiB parts in a
+private disposable directory. It validates 16 KiB binary screenshot pages
+against ranges loaded from the reference parts. CI also checks malformed and
+truncated base64 and deliberately changes a reference byte to verify that a
+mismatching screenshot chunk is rejected. The local pinned fixture produced
+825,648 PNG bytes in a 1,100,956-byte REST body.
+
+The standalone SDK limits source evaluation to 65,536 steps per invocation.
+Combined discovery and hashing reached that limit on the pinned live
+fixture. The replay bounds discovery to 16 page requests, separates wire
+requests from metadata checks, and verifies eight descriptors per hashing
+worker. Browser decoding uses workers with at most 1,024 encoded bytes per
+invocation. Each worker has an independent deadline and output limit.
+
+The build entry is `tests/native-http-client/build.sh mcp-replay`. It compiles
+`PipeServe.McpReplay.McpReplay.Run` with installed PipeLang Native, Networking,
+TLS, Processes and JSON, installed PipeServe common and native client
+libraries, and the standalone PipeLang SHA-256 binding. The full CI command
+passes the resulting binary to the existing qualification driver using
+`--native-replay`. The baseline remains active while the native lifecycle,
+workflow and capability assertions are being ported.

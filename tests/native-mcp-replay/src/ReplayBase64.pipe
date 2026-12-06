@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+public Class ReplayBase64 {
+    // A 1024-byte worker fits the SDK's standalone source evaluation budget.
+    public const int BatchLimit = 1024;
+
+    public static Result<int,string> RunFile(string input, string output, CancellationToken token) {
+        var encoded = try File.ReadBytes(input, BatchLimit, token);
+        var decoded = try Decode(encoded, token);
+        try File.WriteBytesAtomic(output, decoded, (BatchLimit / 4) * 3, token);
+        return Result<int,string>.Success(decoded.Length);
+    }
+
+    public static Result<ByteBuffer,string> Decode(ByteBuffer input, CancellationToken token) {
+        if (input.Length == 0 || input.Length > BatchLimit || input.Length % 4 != 0)
+            return Result<ByteBuffer,string>.Failure("invalid base64 length");
+
+        var output = ByteBuffer.Empty();
+        for (int offset = 0; offset < input.Length; offset = offset + 4) {
+            if (token.IsCancellationRequested)
+                return Result<ByteBuffer,string>.Cancelled("base64 decoding cancelled");
+
+            int first = Value(input.At(offset));
+            int second = Value(input.At(offset + 1));
+            int third = Value(input.At(offset + 2));
+            int fourth = Value(input.At(offset + 3));
+            if (first < 0 || second < 0 || third == -1 || fourth == -1)
+                return Result<ByteBuffer,string>.Failure("invalid base64 alphabet");
+
+            output.Add(uint32.FromInt(first * 4 + second / 16));
+            if (third == -2) {
+                if (fourth != -2 || second % 16 != 0 || offset + 4 != input.Length)
+                    return Result<ByteBuffer,string>.Failure("invalid base64 padding");
+                break;
+            }
+
+            output.Add(uint32.FromInt((second % 16) * 16 + third / 4));
+            if (fourth == -2) {
+                if (third % 4 != 0 || offset + 4 != input.Length)
+                    return Result<ByteBuffer,string>.Failure("invalid base64 padding");
+                break;
+            }
+            output.Add(uint32.FromInt((third % 4) * 64 + fourth));
+        }
+        return Result<ByteBuffer,string>.Success(output);
+    }
+
+    private static pure int Value(uint32 raw) {
+        int value = int.FromUInt32(raw);
+        if (value >= 65 && value <= 90)
+            return value - 65;
+        if (value >= 97 && value <= 122)
+            return value - 71;
+        if (value >= 48 && value <= 57)
+            return value + 4;
+        if (value == 43)
+            return 62;
+        if (value == 47)
+            return 63;
+        if (value == 61)
+            return -2;
+        return -1;
+    }
+}

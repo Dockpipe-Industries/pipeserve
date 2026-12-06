@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Crypto;
+import PipeLang.Json;
+
+public Class ReplayDigest {
+    public const int BatchSize = 8;
+    private const int MaximumPageBytes = 65536;
+    private const int MaximumDigestMapBytes = 32768;
+
+    private JsonReader reader;
+    private ReplayJson json;
+
+    public ReplayDigest(JsonReader reader) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+    }
+
+    public Result<int,string> CheckBatch(string pagePath, string expectedPath, string first, string length,
+                                         CancellationToken token) {
+        int offset = try Decimal(first);
+        int count = try Decimal(length);
+        if (count == 0 || count > BatchSize)
+            return Result<int,string>.Failure("invalid digest batch size");
+
+        var expectedBytes = try File.ReadBytes(expectedPath, MaximumDigestMapBytes, token);
+        int expectedDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumDigestMapBytes });
+        try {
+            var expected = try json.Read(expectedDocument, expectedBytes, token);
+            try CheckPage(pagePath, expected, offset, count, token);
+            return Result<int,string>.Success(count);
+        } finally {
+            json.Close(expectedDocument);
+        }
+    }
+
+    private Result<void,string> CheckPage(string pagePath, JsonNode expected, int offset, int count, CancellationToken token) {
+        var page = try File.ReadBytes(pagePath, MaximumPageBytes, token);
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumPageBytes });
+        try {
+            var root = try json.Read(document, page, token);
+            var tools = try json.Member(try json.Member(root, "result"), "tools");
+            if (offset > (try reader.Count(tools)) - count)
+                return Result<void,string>.Failure("invalid digest batch range");
+
+            for (int index = offset; index < offset + count; index = index + 1)
+                try VerifyDescriptor(try reader.At(tools, index), expected, token);
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> VerifyDescriptor(JsonNode descriptor, JsonNode expected, CancellationToken token) {
+        string name = try json.Text(try json.Member(descriptor, "name"));
+        string expectedDigest = try json.Text(try json.Member(expected, name));
+        var options = new JsonRenderOptions { maximumBytes = MaximumPageBytes, ascii = true };
+        var canonical = try Json.RenderValue(reader, descriptor, options, token);
+        var digest = Sha256.Hash(canonical, token);
+        if (digest.IsCancelled)
+            return Result<void,string>.Cancelled(digest.Error.code);
+        if (digest.IsFailure)
+            return Result<void,string>.Failure(digest.Error.code);
+        if (Hex(digest.Value) != expectedDigest)
+            return Result<void,string>.Failure("discovery hash differed for " + name);
+
+        return Result<void,string>.Success();
+    }
+
+    public static string Hex(ByteBuffer bytes) {
+        var alphabet = ByteBuffer.FromUtf8("0123456789abcdef");
+        var result = ByteBuffer.Empty();
+        for (int offset = 0; offset < bytes.Length; offset = offset + 1) {
+            int value = int.FromUInt32(bytes.At(offset));
+            result.Append(alphabet.Slice(value / 16, 1));
+            result.Append(alphabet.Slice(value % 16, 1));
+        }
+        return result.DecodeUtf8();
+    }
+
+    public static Result<int,string> Decimal(string text) {
+        var bytes = ByteBuffer.FromUtf8(text);
+        if (bytes.Length == 0 || bytes.Length > 7)
+            return Result<int,string>.Failure("invalid unsigned fixture integer");
+        int value = 0;
+        for (int offset = 0; offset < bytes.Length; offset = offset + 1) {
+            int digit = int.FromUInt32(bytes.At(offset)) - 48;
+            if (digit < 0 || digit > 9)
+                return Result<int,string>.Failure("invalid unsigned fixture integer");
+            value = 10 * value + digit;
+        }
+        return Result<int,string>.Success(value);
+    }
+}

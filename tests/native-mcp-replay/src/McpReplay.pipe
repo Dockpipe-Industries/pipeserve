@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+import PipeLang.Processes;
+import PipeServe.Client;
+
+public Class McpReplay {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length == 3 && arguments.At(0) == "decode")
+            return ReplayBase64.RunFile(arguments.At(1), arguments.At(2), token);
+
+        if (arguments.Length == 4 && arguments.At(0) == "decode-image") {
+            int parts = try ReplayDigest.Decimal(arguments.At(3));
+            return ReplayPng.Decode(arguments.At(1), arguments.At(2), parts, token);
+        }
+
+        if (arguments.Length == 5 && arguments.At(0) == "png-part")
+            return ReplayPng.DecodePart(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4) == "last", token);
+
+        var service = Json.CreateReader();
+        try {
+            var proof = new McpReplay(service);
+            if (arguments.Length == 6 && arguments.At(0) == "capture-rest") {
+                var bearer = try File.ReadBytes(arguments.At(2), 256, token);
+                var browser = new ReplayImage(service);
+                return browser.CaptureRest(arguments.At(1), bearer.DecodeUtf8(), arguments.At(4), arguments.At(5), token);
+            }
+            if (arguments.Length == 7 && arguments.At(0) == "screenshot-export") {
+                var session = try proof.OpenSession(arguments, token);
+                var screenshot = new ReplayScreenshot(service);
+                int parts = try ReplayDigest.Decimal(arguments.At(6));
+                return screenshot.Export(session, arguments.At(4), arguments.At(5), parts, token);
+            }
+            if (arguments.Length == 10 && arguments.At(0) == "screenshot-chunk") {
+                var session = try proof.OpenSession(arguments, token);
+                var screenshot = new ReplayScreenshot(service);
+                var bearer = try File.ReadBytes(arguments.At(2), 256, token);
+                int offset = try ReplayDigest.Decimal(arguments.At(8));
+                int size = try ReplayDigest.Decimal(arguments.At(9));
+                return screenshot.CompareChunk(session, arguments.At(7), bearer.DecodeUtf8(), arguments.At(4),
+                                                arguments.At(5), arguments.At(6), offset, size, token);
+            }
+            if (arguments.Length == 7 && arguments.At(0) == "page") {
+                var session = try proof.OpenSession(arguments, token);
+                return session.FetchDiscoveryPage(arguments.At(4), arguments.At(5), arguments.At(6), token);
+            }
+            if (arguments.Length == 5 && arguments.At(0) == "digests") {
+                var digest = new ReplayDigest(service);
+                return digest.CheckBatch(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4), token);
+            }
+            if (arguments.Length != 7 || arguments.At(0) != "inventory")
+                return Result<int,string>.Failure("expected inventory, adapter origin, bearer file, credentials, digest map, scratch root and replay executable");
+
+            string workspace = try Workspace.Create(arguments.At(5), token);
+            var result = Result<int,string>.Failure("inventory did not run");
+            var cleanup = Result<void,string>.Success();
+            try {
+                result = proof.VerifyInventory(arguments, workspace, token);
+            } finally {
+                cleanup = Workspace.Dispose(workspace);
+            }
+            if (result.IsSuccess && !cleanup.IsSuccess)
+                return Result<int,string>.Failure("inventory workspace cleanup failed");
+            return result;
+        } finally {
+            Json.ReleaseReader(service);
+        }
+    }
+
+    private McpReplay(JsonReader service) {
+        this.reader = service;
+    }
+
+    private JsonReader reader;
+
+    private Result<int,string> VerifyInventory(Array<string> arguments, string workspace, CancellationToken token) {
+        var session = try OpenSession(arguments, token);
+        var inventory = new ReplayInventory(reader, arguments.At(6), workspace,
+                                            arguments.At(1), arguments.At(3), arguments.At(2));
+        return inventory.Run(session, arguments.At(4), token);
+    }
+
+    private Result<ReplaySession,string> OpenSession(Array<string> arguments, CancellationToken token) {
+        string credentials = arguments.At(3);
+        var bearer = try File.ReadBytes(arguments.At(2), 256, token);
+        var authority = try File.ReadBytes(credentials + "/ca.crt", ClientRequestPolicy.MaximumPemBytes, token);
+        var certificate = try File.ReadBytes(credentials + "/client.crt", ClientRequestPolicy.MaximumPemBytes, token);
+        var key = try File.ReadBytes(credentials + "/client.key", ClientRequestPolicy.MaximumPemBytes, token);
+        var identity = ClientTlsIdentity(false, authority, certificate, key);
+        var session = new ReplaySession(reader, arguments.At(1), bearer.DecodeUtf8(), identity);
+        return Result<ReplaySession,string>.Success(session);
+    }
+}

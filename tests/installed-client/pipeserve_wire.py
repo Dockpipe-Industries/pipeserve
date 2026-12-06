@@ -4,6 +4,7 @@
 import contextlib
 import http.client
 import io
+import json
 import os
 from pathlib import Path
 import ssl
@@ -129,6 +130,20 @@ def catalog_peer(store, credentials, archive_name):
 
 def descriptor_digests(client):
     executable = os.environ["PIPE_SERVE_MCP_DESCRIPTORS"]
+    native = os.environ.get("PIPE_SERVE_NATIVE_MCP_REPLAY")
+    if native:
+        with tempfile.TemporaryDirectory(prefix="pipeserve-native-inventory-") as directory:
+            root = Path(directory)
+            bearer = root / "bearer"
+            bearer.write_text(client.bearer, encoding="ascii")
+            pins = Path(__file__).with_name("legacy-tool-descriptors.sha256.json")
+            credentials = Path(client.opener.tls.fixture_authority).parent
+            count = native_replay(native, "inventory", client.base_url, bearer, credentials, pins, root, native)
+            digests = json.loads(pins.read_bytes())
+            if count != len(digests) or count != 129:
+                raise WireFailure("native inventory did not verify every pinned digest")
+            print(f"Native PipeLang verified all {count} installed descriptor hashes", flush=True)
+            return digests
     client.connect()
     digests = {}
     parameters = {}
@@ -156,6 +171,67 @@ def descriptor_digests(client):
                 return digests
             parameters = {"cursor": cursor}
     raise WireFailure("tool discovery exceeded the fixture page limit")
+
+
+def native_replay(executable, *arguments):
+    result = subprocess.run([executable, *arguments], capture_output=True, timeout=85)
+    if result.returncode:
+        raise WireFailure("native MCP replay failed: " + result.stderr.decode("utf-8").strip())
+    return int(result.stdout)
+
+
+def check_native_png(client, session_id, expected, png):
+    native = os.environ.get("PIPE_SERVE_NATIVE_MCP_REPLAY")
+    if not native:
+        return
+
+    with tempfile.TemporaryDirectory(prefix="pipeserve-native-png-") as directory:
+        root = Path(directory)
+        bearer = root / "bearer"
+        bearer.write_text(client.bearer, encoding="ascii")
+        credentials = Path(client.opener.tls.fixture_authority).parent
+        parts = native_replay(native, "capture-rest", client.rest_origin, bearer, credentials, session_id, root)
+        size = native_replay(native, "decode-image", root, native, str(parts))
+        metadata = dict(expected, image="")
+        if size != len(png) or json.loads((root / "metadata.json").read_bytes()) != metadata:
+            raise WireFailure("native stream changed the PNG length or browser metadata")
+
+        offset = 0
+        for index in range(parts):
+            with (root / f"png-{index}").open("rb") as part:
+                data = part.read((12 << 10) + 1)
+            if not data or len(data) > 12 << 10 or data != png[offset:offset + len(data)]:
+                raise WireFailure(f"native stream changed PNG bytes at offset {offset}")
+            offset += len(data)
+        if offset != size:
+            raise WireFailure("native stream did not reconstruct the complete PNG")
+
+        exported = native_replay(native, "screenshot-export", client.base_url, bearer, credentials, session_id, root, str(parts))
+        if exported != size:
+            raise WireFailure("native export changed the screenshot size")
+        for offset in range(0, size, 16 << 10):
+            length = native_replay(native, "screenshot-chunk", client.base_url, bearer, credentials, session_id, root,
+                                   native, client.rest_origin, str(offset), str(size))
+            if length != min(16 << 10, size - offset):
+                raise WireFailure(f"native screenshot chunk changed length at offset {offset}")
+
+        for invalid, error in ((b"abc", b"invalid base64 length"), (b"A!AA", b"invalid base64 alphabet")):
+            encoded = root / "invalid-base64"
+            encoded.write_bytes(invalid)
+            result = subprocess.run([native, "decode", encoded, root / "rejected-bytes"],
+                                    capture_output=True, timeout=5)
+            if result.returncode == 0 or error not in result.stderr:
+                raise WireFailure("native decoder accepted a truncated or malformed image")
+
+        first = root / "png-0"
+        original = first.read_bytes()
+        first.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+        result = subprocess.run([native, "screenshot-chunk", client.base_url, bearer, credentials, session_id,
+                                 root, native, client.rest_origin, "0", str(size)], capture_output=True, timeout=15)
+        if result.returncode == 0 or b"screenshot chunk differed at offset 0" not in result.stderr:
+            raise WireFailure("native screenshot replay accepted inconsistent chunk bytes")
+
+        print(f"Native PipeLang streamed and matched {size} PNG bytes, metadata, and every screenshot page", flush=True)
 
 
 def browser_reference_opener():

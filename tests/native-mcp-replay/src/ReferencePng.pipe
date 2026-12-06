@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+public Record ReferencePng {
+    public int size;
+    public string digest;
+}

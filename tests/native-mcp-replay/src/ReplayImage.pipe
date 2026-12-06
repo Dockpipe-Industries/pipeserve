@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+public Class ReplayImage {
+    private const string BrowserRoute = "/api/v1/capabilities/dockpipe.browser.action";
+    private JsonReader reader;
+    private ReplayJson json;
+
+    public ReplayImage(JsonReader reader) {
+        this.reader = reader;
+        this.json = new ReplayJson(reader);
+    }
+
+    public Result<int,string> CaptureRest(string origin, string bearer, string sessionId, string output, CancellationToken token) {
+        string input = try CaptureInput(sessionId);
+        var request = new ClientRequest { method = "POST", origin = origin, target = BrowserRoute };
+        request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer)));
+        request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
+        request.body = ByteBuffer.FromUtf8(input);
+        return Capture(request, output, token);
+    }
+
+    private static Result<string,string> CaptureInput(string sessionId) {
+        string id = try ReplayJson.Quote(sessionId);
+        return Result<string,string>.Success("{\"id\":" + id + ",\"command\":{\"kind\":\"capture\"}}");
+    }
+
+    private Result<int,string> Capture(ClientRequest request, string output, CancellationToken token) {
+        var sink = new ImageJsonSink(output, "image");
+        var response = try HttpClient.SendStream(request, ImageJsonSink.MaximumBodyBytes, sink, token);
+        if (response.status != 200 || response.bodyBytes != sink.BodyBytes())
+            return Result<int,string>.Failure("browser capture returned unexpected HTTP framing");
+
+        bool jsonContent = false;
+        foreach (ClientHeader header in response.headers) {
+            if (header.name == "content-type")
+                jsonContent = header.value.DecodeUtf8() == "application/json";
+        }
+        if (!jsonContent || sink.BodyBytes() <= 65536)
+            return Result<int,string>.Failure("browser capture returned the wrong content type or stayed within the preview bound");
+
+        var metadata = try sink.Finish(token);
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ImageJsonSink.MaximumMetadataBytes });
+        try {
+            var root = try json.Read(document, metadata, token);
+            if (try json.Text(try json.Member(root, "image")) != "")
+                return Result<int,string>.Failure("browser capture lacked the streamed top-level image");
+        } finally {
+            json.Close(document);
+        }
+        try File.WriteBytesAtomic(output + "/metadata.json", metadata, ImageJsonSink.MaximumMetadataBytes, token);
+        return Result<int,string>.Success(sink.PartCount());
+    }
+}

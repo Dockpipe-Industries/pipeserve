@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+public Class ReplayJson {
+    private JsonReader reader;
+
+    public ReplayJson(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    public Result<JsonNode,string> Read(int document, ByteBuffer body, CancellationToken token) {
+        try reader.AppendDocument(document, body);
+        return reader.CompleteDocument(document, token);
+    }
+
+    public Result<JsonNode,string> Member(JsonNode object, string name) {
+        var member = try reader.FindMember(object, name);
+        if (!member.HasValue)
+            return Result<JsonNode,string>.Failure("missing JSON member " + name);
+        return Result<JsonNode,string>.Success(member.Value);
+    }
+
+    public Result<string,string> Text(JsonNode value) {
+        if (try reader.Kind(value) != JsonKind.String)
+            return Result<string,string>.Failure("expected JSON string");
+        var bytes = try reader.ScalarSlice(value, 0, try reader.ScalarLength(value));
+        return Result<string,string>.Success(bytes.DecodeUtf8());
+    }
+
+    public void Close(int document) {
+        var closed = reader.CloseDocument(document);
+        if (!closed.IsSuccess)
+            throw Error(closed.Error);
+    }
+
+    public static Result<string,string> Quote(string value) {
+        var encoded = ByteBuffer.FromUtf8(value);
+        if (encoded.Length > 4096)
+            return Result<string,string>.Failure("JSON fixture argument exceeded its limit");
+        var output = ByteBuffer.FromUtf8("\"");
+        for (int index = 0; index < encoded.Length; index = index + 1) {
+            int byte = int.FromUInt32(encoded.At(index));
+            if (byte < 32)
+                return Result<string,string>.Failure("JSON fixture argument contained a control byte");
+            if (byte == 34 || byte == 92)
+                output.Append(ByteBuffer.FromUtf8("\\"));
+            output.Append(encoded.Slice(index, 1));
+        }
+        output.Append(ByteBuffer.FromUtf8("\""));
+        return Result<string,string>.Success(output.DecodeUtf8());
+    }
+}
