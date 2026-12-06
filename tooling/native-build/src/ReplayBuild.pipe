@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class ReplayBuild {
+    public static Result<void,string> Compile(BuildInputs inputs, List<string> values, string work, string staged,
+                                               CancellationToken token) {
+        string packageRoot = values.At(13);
+        string cryptoLibrary = values.At(14);
+        string cryptoPin = values.At(15);
+        string cryptoDependencies = values.At(16);
+        if (!string.StartsWith(packageRoot, "/") || !string.StartsWith(cryptoLibrary, "/")
+            || !string.StartsWith(cryptoDependencies, "/"))
+            return Result<void,string>.Failure("replay package and installed crypto paths must be absolute");
+        try Command.VerifyDigest(cryptoLibrary + "/library.json", cryptoPin, token);
+
+        string references = try ClientBuild.WriteReferences(inputs, packageRoot, work + "/references.json", token);
+        string replayReferences = work + "/replay-references.json";
+        string program = ".libraries += [{sdk_library:\"PipeLang.Json\",sdk_manifest_sha256:$sdk},"
+            + "{root:$crypto,descriptor:\"library.json\",sha256:$pin}]";
+        string expanded = try Command.Run("/usr/bin/jq", ["-e", "--arg", "sdk", inputs.sdkDigest, "--arg",
+            "crypto", cryptoLibrary, "--arg", "pin", cryptoPin, program, "--", references], "/", 3000, token);
+        try File.WriteBytesAtomic(replayReferences, ByteBuffer.FromUtf8(expanded), 65536, token);
+
+        string dependencies = try ReplayDependencies.Stage(inputs.providerDirectory + "/native.json",
+            cryptoDependencies, values.At(17), work + "/provider", token);
+        string pin = try Command.Digest(dependencies, token);
+
+        try ClientBuild.CompileClientFixture(inputs, references, staged, "CatalogPeer", token);
+        try ClientBuild.CompileClientFixture(inputs, references, staged, "BrowserPeer", token);
+        try ClientBuild.CompileFixture(inputs, replayReferences, staged, inputs.repository + "/tests/native-mcp-replay",
+            "PipeServe.McpReplay", "McpReplay", dependencies, pin, token);
+        string fixtureProject = inputs.repository + "/tests/native-mcp-fixture";
+        try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
+            "PipeServe.McpFixture", "McpFixture", dependencies, pin, token);
+        try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
+            "PipeServe.McpRegistry", "FixtureRegistry", dependencies, pin, token);
+        try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
+            "PipeServe.McpCli", "FixtureCli", dependencies, pin, token);
+        return Result<void,string>.Success();
+    }
+}

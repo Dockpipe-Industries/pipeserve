@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class ReplayDependencies {
+    public static Result<string,string> Stage(string tls, string crypto, string cryptoPin, string directory,
+                                              CancellationToken token) {
+        try Command.VerifyDigest(crypto, cryptoPin, token);
+        string merge = "if all(.[]; .abi == \"pipelang.native-dependency.v1\" and .target == \"linux-x64\") "
+            + "then .[0] + {archives: (.[0].archives + .[1].archives), "
+            + "nonblocking_operations: ([.[] | .nonblocking_operations // []] | add | unique)} "
+            + "| if ([.archives[].path] | length == (unique | length)) then . else error(\"duplicate archive path\") end "
+            + "else error(\"incompatible replay provider manifests\") end";
+        string merged = try Command.Run("/usr/bin/jq", ["-es", merge, "--", tls, crypto], "/", 3000, token);
+
+        try Command.Execute("/usr/bin/mkdir", ["--", directory], "/", 3000, token);
+        try StageArchives(tls, directory, token);
+        try StageArchives(crypto, directory, token);
+
+        string descriptor = directory + "/native.json";
+        try File.WriteBytesAtomic(descriptor, ByteBuffer.FromUtf8(merged), 65536, token);
+        return Result<string,string>.Success(descriptor);
+    }
+
+    private static Result<void,string> StageArchives(string descriptor, string directory, CancellationToken token) {
+        string fileList = ".archives[] | if (.path | test(\"^[a-zA-Z0-9_.-]+[.]a$\")) "
+            + "and (.sha256 | test(\"^[a-f0-9]{64}$\")) then [.sha256,.path] | join(\" \") else error(\"invalid archive entry\") end";
+        string output = try Command.Run("/usr/bin/jq", ["-er", fileList, "--", descriptor], "/", 3000, token);
+        string parentLine = try Command.Run("/usr/bin/dirname", ["--", descriptor], "/", 3000, token);
+        string parent = try Command.Line(parentLine);
+        var list = ByteBuffer.FromUtf8(output);
+        var newline = ByteBuffer.FromUtf8("\n");
+        int start = 0;
+        while (start < list.Length) {
+            int end = list.IndexOf(newline, start);
+            if (end <= start + 65)
+                return Result<void,string>.Failure("invalid native archive inventory");
+            string pin = list.Slice(start, 64).DecodeUtf8();
+            string name = list.Slice(start + 65, end - start - 65).DecodeUtf8();
+            string staged = directory + "/" + name;
+            try Command.Execute("/usr/bin/install", ["-m", "0644", "--", parent + "/" + name, staged],
+                "/", 10000, token);
+            try Command.VerifyDigest(staged, pin, token);
+            start = end + 1;
+        }
+        return Result<void,string>.Success();
+    }
+}

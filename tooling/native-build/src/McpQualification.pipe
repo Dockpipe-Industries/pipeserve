@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class McpQualification {
+    private string runtime;
+    private string adapter;
+    private string binaries;
+    private string scratch;
+    private string openssl;
+
+    private McpQualification(List<string> values, string scratch) {
+        this.runtime = values.At(2);
+        this.adapter = values.At(3);
+        this.binaries = values.At(4);
+        this.scratch = scratch;
+        this.openssl = values.At(6);
+    }
+
+    public static Result<int,string> Run(List<string> values, CancellationToken token) {
+        if (values.Count < 7)
+            return Result<int,string>.Failure("expected replay group, runtime, adapter, binaries, scratch parent and OpenSSL");
+
+        string group = values.At(1);
+        if (!ValidGroup(group, values.Count))
+            return Result<int,string>.Failure("invalid native replay group or arguments: " + group);
+        string parent = values.At(5);
+        if (!string.StartsWith(parent, "/"))
+            return Result<int,string>.Failure("replay scratch parent must be an absolute path");
+
+        string line = try Command.Run("/usr/bin/mktemp", ["-d", "--", parent + "/pipeserve-mcp.XXXXXXXX"],
+            "/", 3000, token);
+        string scratchPath = try Command.Line(line);
+        var replay = new McpQualification(values, scratchPath);
+        var result = Result<void,string>.Failure("managed MCP replay did not run");
+        var cleanup = Result<void,string>.Success();
+        try {
+            result = replay.Qualify(group, values, token);
+        } finally {
+            cleanup = Command.Execute("/usr/bin/rmdir", ["--", scratchPath], "/", 3000, CancellationToken.None);
+        }
+        try result;
+        try cleanup;
+        return Result<int,string>.Success(0);
+    }
+
+    private static bool ValidGroup(string group, int count) {
+        if (group == "workflows" || group == "controls")
+            return count == 7;
+        if (group == "browser")
+            return count == 8;
+        return group == "inventory" && count == 9;
+    }
+
+    private Result<void,string> Qualify(string group, List<string> values, CancellationToken token) {
+        string fixture = binaries + "/McpFixture";
+        string replay = binaries + "/McpReplay";
+        if (group == "workflows") {
+            Array<string> scenarios = ["modern", "approval", "approval-preview", "cancellation"];
+            foreach (string scenario in scenarios)
+                try Verify(scenario, [runtime, adapter, scratch, replay, openssl, scenario], 110000, token);
+        } else if (group == "controls") {
+            try Verify("registry", [runtime, adapter, scratch, replay, openssl, "registry",
+                binaries + "/FixtureRegistry"], 180000, token);
+            try Verify("cli", [runtime, adapter, scratch, replay, openssl, "cli",
+                binaries + "/FixtureCli"], 180000, token);
+        } else if (group == "browser") {
+            try Verify("browser", [runtime, adapter, scratch, replay, openssl, "browser",
+                binaries + "/BrowserPeer", values.At(7), fixture], 170000, token);
+        } else {
+            string archive = values.At(7);
+            string pin = try ArchivePin(archive, token);
+            try Verify("inventory", [runtime, adapter, scratch, replay, openssl, "inventory",
+                binaries + "/CatalogPeer", archive, pin, values.At(8)], 150000, token);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> Verify(string scenario, Array<string> arguments, int milliseconds,
+                                       CancellationToken token) {
+        var result = Command.Run(binaries + "/McpFixture", arguments, scratch, milliseconds, token);
+        if (result.IsFailure)
+            return Result<void,string>.Failure(scenario + ": " + result.Error);
+        string output = try result;
+        if (output != "0\n")
+            return Result<void,string>.Failure(scenario + ": unexpected replay result: " + output);
+        return Result<void,string>.Success();
+    }
+
+    private static Result<string,string> ArchivePin(string archive, CancellationToken token) {
+        string basename = try Command.Run("/usr/bin/basename", ["--", archive], "/", 3000, token);
+        var inventory = try File.ReadBytes(archive + ".sha256", 4096, token);
+        var separator = ByteBuffer.FromUtf8("  ");
+        if (inventory.IndexOf(separator, 0) != 64 ||
+            inventory.Slice(66, inventory.Length - 66).DecodeUtf8() != basename)
+            return Result<string,string>.Failure("workflow archive checksum file does not name the selected archive");
+        string pin = inventory.Slice(0, 64).DecodeUtf8();
+        try Command.VerifyDigest(archive, pin, token);
+        return Result<string,string>.Success(pin);
+    }
+}

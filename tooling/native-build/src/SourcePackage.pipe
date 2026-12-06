@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+public Class SourcePackage {
+    public static Result<void,string> Stage(string source, string destination, string name,
+                                             CancellationToken token) {
+        var reader = Json.CreateReader();
+        try {
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+            try {
+                var manifest = new Manifest(reader);
+                var root = try manifest.Read(document, source + "/library.json", token);
+                return CopyLibrary(manifest, root, source, destination, name, token);
+            } finally {
+                var closed = reader.CloseDocument(document);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+
+    private static Result<void,string> CopyLibrary(Manifest manifest, JsonNode root, string source,
+                                                    string destination, string name, CancellationToken token) {
+        if (try manifest.Text(root, "protocol") != "pipelang.source-library.v1"
+            || try manifest.Text(root, "name") != name
+            || try manifest.Text(root, "source_root") != "src")
+            return Result<void,string>.Failure("incorrect PipeServe source library: " + name);
+
+        var sources = try manifest.Member(root, "sources");
+        int count = try manifest.Count(sources);
+        if (count < 1 || count > 128)
+            return Result<void,string>.Failure("invalid PipeServe source inventory: " + name);
+
+        try Command.Execute("/usr/bin/mkdir", ["-p", "--", destination + "/src"], "/", 3000, token);
+        try Command.Execute("/usr/bin/install", ["-m", "0644", "--", source + "/library.json",
+            destination + "/library.json"], "/", 3000, token);
+        for (int index = 0; index < count; index = index + 1) {
+            var entry = try manifest.At(sources, index);
+            string path = try manifest.Text(entry, "path");
+            string digest = try manifest.Text(entry, "sha256");
+            if (!IsSourceName(path))
+                return Result<void,string>.Failure("invalid PipeServe source file: " + path);
+            string staged = destination + "/src/" + path;
+            try Command.Execute("/usr/bin/install", ["-m", "0644", "--", source + "/" + path, staged],
+                "/", 3000, token);
+            try Command.VerifyDigest(staged, digest, token);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private static bool IsSourceName(string path) {
+        var bytes = ByteBuffer.FromUtf8(path);
+        if (bytes.Length <= 5 || bytes.IndexOf(ByteBuffer.FromUtf8(".pipe"), bytes.Length - 5) < 0)
+            return false;
+        for (int index = 0; index < bytes.Length - 5; index = index + 1) {
+            uint32 code = bytes.At(index);
+            if ((code < 65u || code > 90u) && (code < 97u || code > 122u)
+                && (code < 48u || code > 57u) && code != 95u)
+                return false;
+        }
+        return true;
+    }
+}

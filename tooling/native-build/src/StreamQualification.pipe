@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Processes;
+
+public Class StreamQualification {
+    private const int Maximum = 10485760;
+    private const int ChunkSize = 65536;
+
+    public static Result<void,string> Run(string work, CancellationToken token) {
+        Array<string> modes = ["length", "chunked", "close", "over"];
+        foreach (string mode in modes)
+            try VerifyMode(work, mode, token);
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> VerifyMode(string work, string mode, CancellationToken token) {
+        string directory = work + "/stream-" + mode;
+        string ready = directory + "/ready";
+        try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);
+        try File.WriteBytesAtomic(directory + "/request.body", ByteBuffer.Empty(), 1, token);
+        try File.WriteBytesAtomic(directory + "/request.headers", ByteBuffer.Empty(), 1, token);
+        var peer = Process.Start(work + "/StreamingPeer", [mode, ready], directory, [], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start stream peer: " + mode);
+
+        try {
+            string origin = try Qualification.AwaitFile(ready, token);
+            var client = Process.Run(work + "/WireRequest", ["GET", origin, "/", "stream", directory, "", "", ""],
+                work, 10000, 8192, 8192, token);
+            if (client.outcome != ProcessOutcome.Exited || client.cleanupError != 0)
+                return Result<void,string>.Failure("stream client did not exit cleanly: " + mode);
+            if (mode == "over") {
+                if (client.exitCode == 0 || client.stderr.DecodeUtf8() != "http.response_body_limit\n")
+                    return Result<void,string>.Failure("expected stream limit: " + client.stderr.DecodeUtf8());
+                try Command.Execute("/usr/bin/test", ["!", "-e", directory + "/response.parts"], work, 3000, token);
+            } else {
+                if (client.exitCode != 0 || client.stdout.DecodeUtf8() != "200\n")
+                    return Result<void,string>.Failure("stream client failed: " + mode + ": " + client.stderr.DecodeUtf8());
+                try VerifyParts(directory, token);
+            }
+            try Qualification.AwaitPeer(peer.handle, token);
+        } finally {
+            var stopped = Qualification.Stop(peer.handle);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> VerifyParts(string directory, CancellationToken token) {
+        var parts = try File.ReadBytes(directory + "/response.parts", 4, token);
+        int count = 0;
+        for (int index = 0; index < parts.Length; index = index + 1) {
+            int digit = int.FromUInt32(parts.At(index)) - 48;
+            if (digit < 0 || digit > 9)
+                return Result<void,string>.Failure("invalid stream part count");
+            count = count * 10 + digit;
+        }
+        if (count < 160 || count > 320)
+            return Result<void,string>.Failure("stream part count outside fixture bounds");
+
+        var zeroes = ByteBuffer.Empty();
+        zeroes.Add(0u);
+        while (zeroes.Length < ChunkSize) {
+            var previous = zeroes;
+            zeroes.Append(previous);
+        }
+        int total = 0;
+        for (int index = 0; index < count; index = index + 1) {
+            var body = try File.ReadBytes(directory + "/response.body." + string.FromInt(index), ChunkSize, token);
+            if (body.Length == 0 || body.IndexOf(zeroes.Slice(0, body.Length), 0) != 0)
+                return Result<void,string>.Failure("unexpected bytes in stream part " + string.FromInt(index));
+            total = total + body.Length;
+        }
+        if (total != Maximum)
+            return Result<void,string>.Failure("unexpected stream length");
+        return Result<void,string>.Success();
+    }
+}

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class Entry {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length == 2 && arguments.At(0) == "audit")
+            return ExecutionAudit.Run(arguments.At(1), token);
+
+        var values = try BuildArguments.Read(arguments, token);
+        if (values.Count > 0 && values.At(0) == "mcp")
+            return McpQualification.Run(values, token);
+        if (values.Count == 0)
+            return Usage();
+        string operation = values.At(0);
+        if (operation == "mcp-build") {
+            if (values.Count != 18)
+                return Result<int,string>.Failure("mcp-build requires the installed client prefix and crypto paths and pins");
+        } else if (values.Count != 13) {
+            return Usage();
+        }
+        if (operation != "install" && operation != "test" && operation != "test-hybrid" && operation != "test-installed" && operation != "mcp-build")
+            return Usage();
+        var inputs = try BuildArguments.Parse(values, token);
+        try SdkAdmission.Verify(inputs, token);
+        try Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
+
+        string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", inputs.output + ".stage.XXXXXXXX"],
+            "/", 3000, token);
+        string work = try Command.Line(temporary);
+        try {
+            if (operation == "test-installed") {
+                try ClientBuild.Compile(inputs, inputs.output, work, operation, token);
+            } else if (operation == "mcp-build") {
+                string staged = work + "/bin";
+                try Command.Execute("/usr/bin/mkdir", ["--", staged], "/", 3000, token);
+                try ReplayBuild.Compile(inputs, values, work, staged, token);
+                try Publish(staged, inputs.output, token);
+            } else {
+                try Install(inputs, work, operation, token);
+            }
+        } finally {
+            var cleaned = Command.Run("/usr/bin/rm", ["-rf", "--", work], "/", 15000, CancellationToken.None);
+            if (!cleaned.IsSuccess)
+                throw Error(cleaned.Error);
+        }
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<int,string> Usage() {
+        return Result<int,string>.Failure("usage: native-build install|test|test-hybrid|test-installed REPO SDK SDK_SHA"
+            + " LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT");
+    }
+
+    private static Result<void,string> Install(BuildInputs inputs, string work, string operation, CancellationToken token) {
+        string staging = work + "/package";
+        string share = staging + "/share/pipeserve";
+        try SourcePackage.Stage(inputs.repository + "/src/Client", share + "/client", "PipeServe.Client", token);
+        try SourcePackage.Stage(inputs.repository + "/native-client/src", share + "/client-native",
+            "PipeServe.Client.Native", token);
+        try Command.Execute("/usr/bin/install", ["-m", "0644", "--", inputs.repository + "/LICENSE", share + "/LICENSE"],
+            "/", 3000, token);
+
+        string relocated = work + "/relocated package";
+        try Command.Execute("/usr/bin/mv", ["-T", "--", staging, relocated], "/", 3000, token);
+        try ClientBuild.Compile(inputs, relocated, work, operation, token);
+
+        return Publish(relocated, inputs.output, token);
+    }
+
+    private static Result<void,string> Publish(string relocated, string output, CancellationToken token) {
+        try Command.Execute("/usr/bin/mv", ["-T", "--no-clobber", "--", relocated, output], "/", 3000, token);
+        var removed = Command.Run("/usr/bin/test", ["!", "-e", relocated], "/", 3000, token);
+        if (!removed.IsSuccess)
+            return Result<void,string>.Failure("output already exists: " + output);
+        return Result<void,string>.Success();
+    }
+}

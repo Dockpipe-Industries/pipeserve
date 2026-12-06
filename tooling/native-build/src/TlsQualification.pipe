@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Processes;
+
+public Class TlsQualification {
+
+    public static Result<void,string> Run(string work, string openssl, bool hybrid, CancellationToken token) {
+        string credentials = work + "/credentials";
+        try Command.Execute("/usr/bin/mkdir", ["-m", "0700", "--", credentials], work, 3000, token);
+        var configuration = ByteBuffer.FromUtf8("[req]\ndistinguished_name = subject\n[subject]\n");
+        try File.WriteBytesAtomic(credentials + "/openssl.cnf", configuration, 512, token);
+        try Authority(openssl, credentials, "ca", token);
+        try Authority(openssl, credentials, "untrusted", token);
+        try Identity(openssl, credentials, "server", "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n", token);
+        try Identity(openssl, credentials, "wrong-ip", "subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n", token);
+        try Identity(openssl, credentials, "client", "extendedKeyUsage=clientAuth\n", token);
+        try File.WriteBytesAtomic(credentials + "/hybrid-response.txt", ByteBuffer.FromUtf8("hybrid fixture"), 64, token);
+        try HandshakeDeadline(work, credentials, token);
+        try Scenario(openssl, work, credentials, "server", "-tls1_3", "P-256", token);
+        try Scenario(openssl, work, credentials, "wrong-ip", "-tls1_3", "P-256", token);
+        try Scenario(openssl, work, credentials, "server", "-tls1_2", "P-256", token);
+        if (hybrid)
+            try Scenario(openssl, work, credentials, "server", "-tls1_3", "X25519MLKEM768", token);
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Authority(string openssl, string directory, string name, CancellationToken token) {
+        return Command.Execute(openssl, ["req", "-config", "openssl.cnf", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+            "-nodes", "-days", "1", "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-addext", "subjectKeyIdentifier=hash",
+            "-subj", "/CN=" + name, "-keyout", name + ".key", "-out", name + ".crt"],
+            directory, 5000, token);
+    }
+
+    private static Result<void,string> Identity(string openssl, string directory, string name, string extensions,
+                                                CancellationToken token) {
+        string extensionFile = name + ".ext";
+        try File.WriteBytesAtomic(directory + "/" + extensionFile, ByteBuffer.FromUtf8(extensions), 256, token);
+        try Command.Execute(openssl, ["req", "-config", "openssl.cnf", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+            "-nodes", "-subj", "/CN=" + name, "-keyout", name + ".key", "-out", name + ".csr"], directory, 5000, token);
+        return Command.Execute(openssl, ["x509", "-req", "-in", name + ".csr", "-CA", "ca.crt", "-CAkey", "ca.key",
+            "-CAcreateserial", "-days", "1", "-extfile", extensionFile, "-out", name + ".crt"], directory, 5000, token);
+    }
+
+    private static Result<void,string> HandshakeDeadline(string work, string credentials, CancellationToken token) {
+        string directory = work + "/handshake";
+        try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);
+        var peer = Process.Start(work + "/ClientPeer", ["handshake", directory], directory, [], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start stalled TLS peer");
+        try {
+            string port = try Qualification.AwaitFile(directory + "/port", token);
+            try Qualification.Expect(work, ["handshake-timeout", "https://127.0.0.1:" + port, "/",
+                credentials + "/ca.crt", credentials + "/client.crt", credentials + "/client.key"], "0\n", 750, token);
+            try Qualification.ObserveClosure(directory, token);
+            try Qualification.AwaitPeer(peer.handle, token);
+        } finally {
+            var stopped = Qualification.Stop(peer.handle);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Scenario(string openssl, string work, string credentials, string identity,
+                                                string tlsVersion, string groups, CancellationToken token) {
+        var peer = Process.Start(openssl, ["s_server", "-accept", "127.0.0.1:0", "-cert", identity + ".crt",
+            "-key", identity + ".key", "-CAfile", "ca.crt", "-Verify", "1", "-verify_return_error",
+            "-WWW", "-no_dhe", tlsVersion, "-groups", groups], credentials, ["OPENSSL_CONF=" + credentials + "/openssl.cnf"], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start TLS peer");
+        try {
+            string origin = try AwaitOrigin(peer.handle, token);
+            if (groups == "X25519MLKEM768") {
+                try Secure(work, credentials, origin, "hybrid", "ca", "client", "200\n", token);
+            } else if (identity == "wrong-ip") {
+                try Secure(work, credentials, origin, "untrusted", "ca", "client", "0\n", token);
+            } else {
+                if (tlsVersion == "-tls1_3") {
+                    try Qualification.Expect(work, ["missing-certificate", origin, "/hybrid-response.txt",
+                        credentials + "/ca.crt"], "0\n", 8000, token);
+                    try Secure(work, credentials, origin, "untrusted", "untrusted", "client", "0\n", token);
+                    try Secure(work, credentials, origin, "mismatched-key", "ca", "server", "0\n", token);
+                }
+                try Secure(work, credentials, origin, "downgrade", "ca", "client", "0\n", token);
+                try Secure(work, credentials, origin, "identity", "ca", "client", "200\n", token);
+            }
+        } finally {
+            var stopped = Qualification.Stop(peer.handle);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private static Result<string,string> AwaitOrigin(int handle, CancellationToken token) {
+        var received = Process.ReadReady(handle, 256, 2000, token);
+        if (received.outcome != ManagedProcessOutcome.Ready)
+            return Result<string,string>.Failure("TLS peer did not become ready: " + received.stderr.DecodeUtf8());
+        string message = received.line.DecodeUtf8();
+        if (!string.StartsWith(message, "ACCEPT 127.0.0.1:"))
+            return Result<string,string>.Failure("unexpected TLS peer readiness: " + message);
+        return Result<string,string>.Success("https://" + string.Utf8Slice(message, 7,
+            string.Utf8Length(message) - 7));
+    }
+
+    private static Result<void,string> Secure(string work, string credentials, string origin, string scenario,
+                                              string ca, string key, string expected, CancellationToken token) {
+        return Qualification.Expect(work, [scenario, origin, "/hybrid-response.txt", credentials + "/" + ca + ".crt",
+            credentials + "/client.crt", credentials + "/" + key + ".key"], expected, 8000, token);
+    }
+}

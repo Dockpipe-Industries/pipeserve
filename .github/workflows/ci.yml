@@ -59,7 +59,7 @@ jobs:
       - name: Qualify Rustls
         if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
         run: sh workflows/test/assets/scripts/ci.sh Rustls
-      - name: Qualify the installed native outbound client
+      - name: Provision pinned OpenSSL native binding
         run: |
           digest() { sha256sum "$1" | cut -d ' ' -f 1; }
           export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
@@ -67,15 +67,18 @@ jobs:
             https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
             --output "$PIPELANG_TLS_OPENSSL_ARCHIVE"
           export PIPELANG_TLS_NATIVE_RUNNER="$PIPE_SERVE_SDK_PREFIX/bin/pipelang-contained"
-          export PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+          PIPELANG_TLS_RUNNER_SHA256="$(digest "$PIPELANG_TLS_NATIVE_RUNNER")"
+          export PIPELANG_TLS_RUNNER_SHA256
           export PIPELANG_TLS_PROVIDER_PROOF="$RUNNER_TEMP/pipelang-openssl"
           (
             cd .ci-pipelang
             bash workflows/tls.stream/assets/scripts/static-provider.sh
           )
           export PIPELANG_TLS_OPENSSL_ROOT="$PIPELANG_TLS_PROVIDER_PROOF/install"
-          export PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
-          export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+          PIPELANG_TLS_OPENSSL_SSL_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libssl.a")"
+          export PIPELANG_TLS_OPENSSL_SSL_SHA256
+          PIPELANG_TLS_OPENSSL_CRYPTO_SHA256="$(digest "$PIPELANG_TLS_OPENSSL_ROOT/lib/libcrypto.a")"
+          export PIPELANG_TLS_OPENSSL_CRYPTO_SHA256
           export PIPELANG_TLS_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX"
           export PIPELANG_TLS_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
           export PIPELANG_TLS_LLC="$PIPE_SERVE_POLICY_LLC"
@@ -84,21 +87,73 @@ jobs:
             cd .ci-pipelang
             bash workflows/tls.stream/assets/scripts/handoff.sh
           )
-          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-OpenSSL/install"
-          export PIPESERVE_COMMON_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client/library.json")"
-          export PIPESERVE_NATIVE_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client-native/library.json")"
+          provider="$PIPELANG_TLS_STREAM_PROOF/provider"
+          cp "$PIPELANG_TLS_STREAM_PROOF/openssl-native.json" "$provider/native.json"
+          {
+            echo "PIPE_SERVE_NATIVE_PROVIDER=$provider"
+            echo "PIPE_SERVE_NATIVE_PROVIDER_SHA256=$(digest "$provider/native.json")"
+          } >> "$GITHUB_ENV"
+      - name: Compile the PipeServe tooling with the pinned installed SDK
+        run: |
+          sdk="$PIPE_SERVE_SDK_PREFIX"
+          link="$PIPE_SERVE_POLICY_LINK_SDK"
+          sdk_pin="$PIPE_SERVE_SDK_MANIFEST_SHA256"
+          link_pin="$(cat "$link/link-sdk.sha256")"
+          refs="$RUNNER_TEMP/pipeserve-build-libraries.json"
+          jq -n --arg pin "$sdk_pin" '{
+            protocol: "pipelang.source-library-references.v1",
+            libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
+              map({sdk_library: ., sdk_manifest_sha256: $pin}))
+          }' > "$refs"
+          /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec \
+            "$sdk/bin/pipelang" build \
+            --project-root "$GITHUB_WORKSPACE/tooling/native-build" --project-entry Entry.pipe \
+            --source-libraries "$refs" --sdk-prefix "$sdk" \
+            --sdk-manifest "$sdk/share/pipelang-model/sdk-manifest.json" --sdk-manifest-sha256 "$sdk_pin" \
+            --link-sdk "$link" --link-sdk-sha256 "$link_pin" \
+            --llc "$PIPE_SERVE_POLICY_LLC" --linker /usr/bin/ld \
+            --target linux-x64 --profile release --entry PipeServe.Build.Entry.Run \
+            --output "$GITHUB_WORKSPACE/.ci-pipeserve-build"
+          echo "PIPE_SERVE_LINK_SHA256=$link_pin" >> "$GITHUB_ENV"
+      - name: Qualify the installed native outbound client
+        env:
+          http_proxy: http://127.0.0.1:1
+          https_proxy: http://127.0.0.1:1
+          NO_PROXY: ''
+        shell: /usr/bin/timeout --kill-after=5s 420s /usr/bin/strace -A -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec ./.ci-pipeserve-build config {0}
+        run: |
+          test
+          ${{ github.workspace }}
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          /usr/bin/ld
+          /usr/bin/openssl
+          OpenSSL
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER }}
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
+          ${{ runner.temp }}/pipeserve-installed-client
+      - name: Audit the outbound build, install, and test process tree
+        shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
+        run: ${{ github.workspace }}/.ci-pipeserve-native.exec
+      - name: Provision the pinned SHA-256 binding and baseline fixtures
+        run: |
+          digest() { sha256sum "$1" | cut -d " " -f 1; }
+          export PIPELANG_TLS_DEPENDENCIES="$PIPE_SERVE_NATIVE_PROVIDER/native.json"
+          export PIPELANG_TLS_SHA256="$PIPE_SERVE_NATIVE_PROVIDER_SHA256"
+          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-installed-client"
+          PIPESERVE_COMMON_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client/library.json")"
+          export PIPESERVE_COMMON_SHA256
+          PIPESERVE_NATIVE_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client-native/library.json")"
+          export PIPESERVE_NATIVE_SHA256
           export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
           export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
           export PIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK"
-          export PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
+          export PIPELANG_LINK_SDK_SHA256
           export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
-          export PIPELANG_TLS_DEPENDENCIES="$PIPELANG_TLS_STREAM_PROOF/provider/pipeserve-native.json"
-          cp "$PIPELANG_TLS_STREAM_PROOF/openssl-native.json" "$PIPELANG_TLS_DEPENDENCIES"
-          export PIPELANG_TLS_SHA256="$(digest "$PIPELANG_TLS_DEPENDENCIES")"
-          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-client"
-          timeout --kill-after=5s 180s sh tests/native-http-client/build.sh contract
-          timeout --kill-after=5s 45s sh tests/native-http-client/verify-client.sh
-          timeout --kill-after=5s 90s sh tests/native-http-client/verify-stream.sh
           crypto_source="$PWD/.ci-pipelang/modules/crypto"
           crypto_provider="$RUNNER_TEMP/pipelang-replay-crypto-provider"
           crypto_install="$RUNNER_TEMP/pipelang-replay-crypto-install"
@@ -127,13 +182,40 @@ jobs:
           "$PIPELANG_PREFIX/bin/pipelang-sdk-tool" verify --prefix "$crypto_install" \
             --manifest "$crypto_manifest" --sha256 "$(digest "$crypto_manifest")"
           export PIPELANG_CRYPTO_LIBRARY="$crypto_install/share/pipelang-crypto-stream/standalone"
-          export PIPELANG_CRYPTO_LIBRARY_SHA256="$(digest "$PIPELANG_CRYPTO_LIBRARY/library.json")"
+          PIPELANG_CRYPTO_LIBRARY_SHA256="$(digest "$PIPELANG_CRYPTO_LIBRARY/library.json")"
+          export PIPELANG_CRYPTO_LIBRARY_SHA256
           export PIPELANG_CRYPTO_DEPENDENCIES="$crypto_install/lib/pipelang-crypto-native.json"
-          export PIPELANG_CRYPTO_SHA256="$(digest "$PIPELANG_CRYPTO_DEPENDENCIES")"
+          PIPELANG_CRYPTO_SHA256="$(digest "$PIPELANG_CRYPTO_DEPENDENCIES")"
+          export PIPELANG_CRYPTO_SHA256
           export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-replay"
           timeout --kill-after=5s 240s sh tests/native-http-client/build.sh replay
-          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-mcp"
-          timeout --kill-after=5s 180s sh tests/native-http-client/build.sh mcp-replay
+          {
+            echo "PIPE_SERVE_CRYPTO_LIBRARY=$PIPELANG_CRYPTO_LIBRARY"
+            echo "PIPE_SERVE_CRYPTO_LIBRARY_SHA256=$PIPELANG_CRYPTO_LIBRARY_SHA256"
+            echo "PIPE_SERVE_CRYPTO_DEPENDENCIES=$PIPELANG_CRYPTO_DEPENDENCIES"
+            echo "PIPE_SERVE_CRYPTO_SHA256=$PIPELANG_CRYPTO_SHA256"
+          } >> "$GITHUB_ENV"
+      - name: Compile the native MCP replay fixtures
+        shell: /usr/bin/timeout --kill-after=5s 240s ./.ci-pipeserve-build config {0}
+        run: |
+          mcp-build
+          ${{ github.workspace }}
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          /usr/bin/ld
+          /usr/bin/openssl
+          OpenSSL
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER }}
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
+          ${{ runner.temp }}/pipeserve-native-mcp
+          ${{ runner.temp }}/pipeserve-installed-client
+          ${{ env.PIPE_SERVE_CRYPTO_LIBRARY }}
+          ${{ env.PIPE_SERVE_CRYPTO_LIBRARY_SHA256 }}
+          ${{ env.PIPE_SERVE_CRYPTO_DEPENDENCIES }}
+          ${{ env.PIPE_SERVE_CRYPTO_SHA256 }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/dockpipe-mcp
@@ -178,63 +260,52 @@ jobs:
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml
       - name: Qualify managed native MCP workflows
+        shell: /usr/bin/timeout --kill-after=5s 450s ./.ci-pipeserve-build config {0}
         run: |
-          umask 077
-          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-fixture.XXXXXXXX")"
-          trap 'rmdir "$scratch"' EXIT
-          proof="$RUNNER_TEMP/pipeserve-native-mcp"
-          for scenario in modern approval approval-preview cancellation; do
-            result="$(timeout --kill-after=5s 110s "$proof/McpFixture" \
-              "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" \
-              /usr/bin/openssl "$scenario")"
-            test "$result" = 0
-            printf 'Native %s workflow passed\n' "$scenario"
-          done
+          mcp
+          workflows
+          ${{ env.DOCKPIPE_MCP_RUNTIME_BIN }}
+          ${{ env.DOCKPIPE_MCP_HOST_BIN }}
+          ${{ runner.temp }}/pipeserve-native-mcp
+          ${{ runner.temp }}
+          /usr/bin/openssl
       - name: Qualify native direct and installed MCP inventory
+        shell: /usr/bin/timeout --kill-after=5s 155s ./.ci-pipeserve-build config {0}
         run: |
-          umask 077
-          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-inventory.XXXXXXXX")"
-          trap 'rmdir "$scratch"' EXIT
-          read -r digest filename < "$DOCKPIPE_MCP_WORKFLOW_ARCHIVE.sha256"
-          test "$filename" = "${DOCKPIPE_MCP_WORKFLOW_ARCHIVE##*/}"
-          proof="$RUNNER_TEMP/pipeserve-native-mcp"
-          result="$(timeout --kill-after=5s 150s "$proof/McpFixture" \
-            "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" /usr/bin/openssl \
-            inventory "$proof/CatalogPeer" "$DOCKPIPE_MCP_WORKFLOW_ARCHIVE" "$digest" \
-            "$PWD/tests/native-mcp-replay/legacy-tool-descriptors.sha256.json")"
-          test "$result" = 0
-          printf '%s\n' 'Native direct and installed MCP paths each matched all 129 descriptor hashes'
+          mcp
+          inventory
+          ${{ env.DOCKPIPE_MCP_RUNTIME_BIN }}
+          ${{ env.DOCKPIPE_MCP_HOST_BIN }}
+          ${{ runner.temp }}/pipeserve-native-mcp
+          ${{ runner.temp }}
+          /usr/bin/openssl
+          ${{ env.DOCKPIPE_MCP_WORKFLOW_ARCHIVE }}
+          ${{ github.workspace }}/tests/native-mcp-replay/legacy-tool-descriptors.sha256.json
       - name: Qualify managed native MCP registry and reviewed CLI
+        shell: /usr/bin/timeout --kill-after=5s 370s ./.ci-pipeserve-build config {0}
         run: |
-          umask 077
-          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-controls.XXXXXXXX")"
-          trap 'rmdir "$scratch"' EXIT
-          proof="$RUNNER_TEMP/pipeserve-native-mcp"
-          run() {
-            result="$(timeout --kill-after=5s 180s "$proof/McpFixture" \
-              "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" \
-              /usr/bin/openssl "$1" "$proof/$2")"
-            test "$result" = 0
-            printf 'Native %s replay passed\n' "$1"
-          }
-          run registry FixtureRegistry
-          run cli FixtureCli
-      - name: Qualify the managed native Chromium browser replay
+          mcp
+          controls
+          ${{ env.DOCKPIPE_MCP_RUNTIME_BIN }}
+          ${{ env.DOCKPIPE_MCP_HOST_BIN }}
+          ${{ runner.temp }}/pipeserve-native-mcp
+          ${{ runner.temp }}
+          /usr/bin/openssl
+      - name: Qualify managed native Chromium browser replay
+        shell: /usr/bin/timeout --kill-after=5s 175s ./.ci-pipeserve-build config {0}
         run: |
-          umask 077
-          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-browser.XXXXXXXX")"
-          trap 'rmdir "$scratch"' EXIT
-          chromium="$(command -v google-chrome)"
-          test -x "$chromium"
-          proof="$RUNNER_TEMP/pipeserve-native-mcp"
-          result="$(timeout --kill-after=5s 170s "$proof/McpFixture" \
-            "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" /usr/bin/openssl \
-            browser "$proof/BrowserPeer" "$chromium" "$proof/McpFixture")"
-          test "$result" = 0
-          printf '%s\n' 'Native Chromium lifecycle, streamed PNG and MCP/REST page parity passed'
+          mcp
+          browser
+          ${{ env.DOCKPIPE_MCP_RUNTIME_BIN }}
+          ${{ env.DOCKPIPE_MCP_HOST_BIN }}
+          ${{ runner.temp }}/pipeserve-native-mcp
+          ${{ runner.temp }}
+          /usr/bin/openssl
+          /opt/google/chrome/chrome
       - name: Run the native MCP replay and pinned browser baseline
         run: |
-          export DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"
+          DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"
+          export DOCKPIPE_MCP_TEST_CHROMIUM
           test -x "$DOCKPIPE_MCP_TEST_CHROMIUM"
           timeout --kill-after=5s 310s python3 -B tests/installed-client/qualify_mcp.py \
             "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-replay/WireRequest" \
