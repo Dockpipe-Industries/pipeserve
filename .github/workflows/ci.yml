@@ -3,7 +3,13 @@ on:
   push:
     branches: [dev, staging, master]
   pull_request:
-    branches: [dev, staging, master, codex/pipeserve-outbound-http, codex/pipeserve-native-mcp-replay]
+    branches:
+      - dev
+      - staging
+      - master
+      - codex/pipeserve-outbound-http
+      - codex/pipeserve-native-mcp-replay
+      - codex/pipeserve-native-replay-entry
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,42 +97,9 @@ jobs:
             echo "PIPE_SERVE_POLICY_LINK_SDK=$link_sdk"
             echo "PIPE_SERVE_LINK_SHA256=$(cat "$link_sdk/link-sdk.sha256")"
             echo "PIPE_SERVE_POLICY_LLC=$(command -v llc)"
+            echo "PIPE_SERVE_RUSTUP=$(command -v rustup)"
             echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
             echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
-          } >> "$GITHUB_ENV"
-      - name: Qualify OpenSSL
-        run: sh workflows/test/assets/scripts/ci.sh OpenSSL
-      - name: Qualify Rustls
-        if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
-        run: sh workflows/test/assets/scripts/ci.sh Rustls
-      - name: Provision pinned Rustls native binding
-        run: |
-          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
-          release="$RUNNER_TEMP/rustls-ffi"
-          rustls="$RUNNER_TEMP/pipelang-native-rustls-input"
-          crypto="$RUNNER_TEMP/pipelang-native-rustls-crypto"
-          crypto_source="$PWD/.ci-pipelang/modules/crypto"
-          crypto_archive="$RUNNER_TEMP/pipelang-crypto/release/libpipelang_crypto.a"
-          proof="$RUNNER_TEMP/pipelang-native-rustls"
-          install -Dm0644 "$release/include/rustls.h" "$rustls/include/rustls.h"
-          install -Dm0644 "$release/lib/librustls.a" "$rustls/lib/librustls_ffi.a"
-          install -Dm0644 "$crypto_source/include/pipelang_crypto.h" "$crypto/include/pipelang_crypto.h"
-          install -Dm0644 "$crypto_source/include/pipelang_crypto_stream.h" "$crypto/include/pipelang_crypto_stream.h"
-          install -Dm0644 "$crypto_archive" "$crypto/lib/libpipelang_crypto.a"
-          cmake -S .ci-pipelang/modules/tls/rustls/native-binding -B "$proof/build" \
-            -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" -DCMAKE_INSTALL_PREFIX="$proof/install" \
-            -DPIPELANG_TLS_RUSTLS_PREFIX="$rustls" -DPIPELANG_TLS_CRYPTO_PREFIX="$crypto" \
-            -DPIPELANG_TLS_RUSTLS_HEADER_SHA256="$(digest "$release/include/rustls.h")" \
-            -DPIPELANG_TLS_RUSTLS_ARCHIVE_SHA256="$(digest "$release/lib/librustls.a")" \
-            -DPIPELANG_TLS_CRYPTO_HEADER_SHA256="$(digest "$crypto_source/include/pipelang_crypto.h")" \
-            -DPIPELANG_TLS_CRYPTO_STREAM_HEADER_SHA256="$(digest "$crypto_source/include/pipelang_crypto_stream.h")" \
-            -DPIPELANG_TLS_CRYPTO_ARCHIVE_SHA256="$(digest "$crypto_archive")"
-          cmake --build "$proof/build" --parallel 2
-          cmake --install "$proof/build"
-          provider="$proof/install/lib/pipelang/tls-rustls"
-          {
-            echo "PIPE_SERVE_NATIVE_RUSTLS_PROVIDER=$provider"
-            echo "PIPE_SERVE_NATIVE_RUSTLS_SHA256=$(digest "$provider/native.json")"
           } >> "$GITHUB_ENV"
       - name: Provision pinned OpenSSL native binding
         run: |
@@ -209,6 +182,39 @@ jobs:
           PipeServe.Build.Entry.Run
           --output
           ${{ github.workspace }}/.ci-pipeserve-build
+      - name: Prepare verified Rustls and SHA-256 provider inputs
+        id: provider_inputs
+        shell: /usr/bin/timeout --kill-after=5s 900s ./.ci-pipeserve-build config {0}
+        run: |
+          rustls-inputs
+          ${{ github.workspace }}/.ci-pipelang
+          ${{ matrix.sdk }}
+          ${{ env.PIPE_SERVE_RUSTUP }}
+          https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip
+          ${{ runner.temp }}/pipeserve-provider-inputs
+      - name: Provision pinned Rustls native binding
+        run: |
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          inputs="$RUNNER_TEMP/pipeserve-provider-inputs"
+          (cd "$inputs" && /usr/bin/sha256sum --check --strict checksums.sha256)
+          rustls="$inputs/rustls"
+          crypto="$inputs/crypto"
+          proof="$RUNNER_TEMP/pipelang-native-rustls"
+          cmake -S .ci-pipelang/modules/tls/rustls/native-binding -B "$proof/build" \
+            -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" -DCMAKE_INSTALL_PREFIX="$proof/install" \
+            -DPIPELANG_TLS_RUSTLS_PREFIX="$rustls" -DPIPELANG_TLS_CRYPTO_PREFIX="$crypto" \
+            -DPIPELANG_TLS_RUSTLS_HEADER_SHA256="$(digest "$rustls/include/rustls.h")" \
+            -DPIPELANG_TLS_RUSTLS_ARCHIVE_SHA256="$(digest "$rustls/lib/librustls_ffi.a")" \
+            -DPIPELANG_TLS_CRYPTO_HEADER_SHA256="$(digest "$crypto/include/pipelang_crypto.h")" \
+            -DPIPELANG_TLS_CRYPTO_STREAM_HEADER_SHA256="$(digest "$crypto/include/pipelang_crypto_stream.h")" \
+            -DPIPELANG_TLS_CRYPTO_ARCHIVE_SHA256="$(digest "$crypto/lib/libpipelang_crypto.a")"
+          cmake --build "$proof/build" --parallel 2
+          cmake --install "$proof/build"
+          provider="$proof/install/lib/pipelang/tls-rustls"
+          {
+            echo "PIPE_SERVE_NATIVE_RUSTLS_PROVIDER=$provider"
+            echo "PIPE_SERVE_NATIVE_RUSTLS_SHA256=$(digest "$provider/native.json")"
+          } >> "$GITHUB_ENV"
       - name: Qualify the installed native outbound client
         if: ${{ matrix.lane == 'outbound' }}
         env:
@@ -297,16 +303,12 @@ jobs:
         if: ${{ matrix.lane == 'outbound' }}
         run: |
           digest() { sha256sum "$1" | cut -d " " -f 1; }
-          crypto_source="$PWD/.ci-pipelang/modules/crypto"
-          crypto_provider="$RUNNER_TEMP/pipelang-replay-crypto-provider"
+          crypto_provider="$RUNNER_TEMP/pipeserve-provider-inputs/crypto"
           crypto_install="$RUNNER_TEMP/pipelang-replay-crypto-install"
-          mkdir -p "$crypto_provider/lib" "$crypto_provider/include"
-          cp "$RUNNER_TEMP/pipelang-crypto/release/libpipelang_crypto.a" "$crypto_provider/lib/"
-          cp "$crypto_source/include/pipelang_crypto_stream.h" "$crypto_provider/include/"
-          cp "$crypto_source/Cargo.lock" "$crypto_provider/"
+          (cd "$crypto_provider/.." && /usr/bin/sha256sum --check --strict checksums.sha256)
           crypto_archive_pin="$(digest "$crypto_provider/lib/libpipelang_crypto.a")"
           crypto_lock_pin="$(digest "$crypto_provider/Cargo.lock")"
-          crypto_receipt="$crypto_provider/build-receipt.json"
+          crypto_receipt="$RUNNER_TEMP/pipelang-replay-crypto-receipt.json"
           jq -n --arg artifact "$crypto_archive_pin" --arg lock "$crypto_lock_pin" \
             '{target: "x86_64-unknown-linux-gnu", artifact_sha256: $artifact, lock_sha256: $lock}' > "$crypto_receipt"
           cmake -S .ci-pipelang/modules/crypto-stream -B "$RUNNER_TEMP/pipelang-replay-crypto-build" \
@@ -455,3 +457,11 @@ jobs:
           ${{ runner.temp }}
           /usr/bin/openssl
           /opt/google/chrome/chrome
+      - name: Qualify legacy OpenSSL compatibility
+        if: ${{ always() && !cancelled() && env.PIPE_SERVE_SDK_PREFIX != '' }}
+        run: sh workflows/test/assets/scripts/ci.sh OpenSSL
+      - name: Qualify legacy Rustls compatibility
+        if: ${{ always() && !cancelled() && steps.provider_inputs.outcome == 'success' }}
+        env:
+          PIPE_SERVE_RUSTLS_INPUTS: ${{ runner.temp }}/pipeserve-provider-inputs
+        run: sh workflows/test/assets/scripts/ci.sh Rustls

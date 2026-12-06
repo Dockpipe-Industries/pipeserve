@@ -11,6 +11,8 @@ public Class Entry {
             return McpQualification.Run(values, token);
         if (values.Count > 0 && values.At(0) == "host-verify")
             return HostBuild.Verify(values, token);
+        if (values.Count > 0 && values.At(0) == "rustls-inputs")
+            return PrepareRustls(values, token);
         if (values.Count == 0)
             return Usage();
         string operation = values.At(0);
@@ -61,6 +63,28 @@ public Class Entry {
     private static Result<int,string> Usage() {
         return Result<int,string>.Failure("usage: native-build install|test|test-hybrid|test-installed REPO SDK SDK_SHA"
             + " LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT");
+    }
+
+    private static Result<int,string> PrepareRustls(List<string> values, CancellationToken token) {
+        if (values.Count != 6)
+            return Result<int,string>.Failure("rustls-inputs requires PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT");
+        string source = try BuildArguments.Absolute(values.At(1), token);
+        string output = try BuildArguments.Destination(values.At(5), token);
+        if (source == output || string.StartsWith(output, source + "/"))
+            return Result<int,string>.Failure("output must be outside the PipeLang source checkout");
+        string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", output + ".stage.XXXXXXXX"],
+            "/", 3000, token);
+        string work = try Command.Line(temporary);
+        try {
+            string staged = work + "/inputs";
+            try RustlsInputs.Stage(source, values.At(2), values.At(3), values.At(4), work, staged, token);
+            try Publish(staged, output, token);
+        } finally {
+            var cleaned = Command.Run("/usr/bin/rm", ["-rf", "--", work], "/", 15000, CancellationToken.None);
+            if (!cleaned.IsSuccess)
+                throw Error(cleaned.Error);
+        }
+        return Result<int,string>.Success(0);
     }
 
     private static Result<void,string> Install(BuildInputs inputs, string work, string operation, CancellationToken token) {

@@ -46,7 +46,7 @@ public Class BuildArguments {
         return Result<BuildInputs,string>.Success(inputs);
     }
 
-    private static Result<string,string> Absolute(string path, CancellationToken token) {
+    public static Result<string,string> Absolute(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("expected an absolute path: " + path);
         string resolved = try Command.Run("/usr/bin/realpath", ["-e", "--", path], "/", 3000, token);
@@ -60,7 +60,7 @@ public Class BuildArguments {
         return Result<string,string>.Success(path);
     }
 
-    private static Result<string,string> Destination(string path, CancellationToken token) {
+    public static Result<string,string> Destination(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("output must be an absolute path");
         string nameLine = try Command.Run("/usr/bin/basename", ["--", path], "/", 3000, token);

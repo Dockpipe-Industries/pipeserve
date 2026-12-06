@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class RustlsInputs {
+    private const string ArchiveSha256 = "855ce5017c7f37ea505e343dd4bfc84c6591e635eb35bbfd931f14bbb61b426e";
+    private const string RustVersion = "1.99.1";
+    private const string RustCommit = "58cf8f9c35b355199727627d07ae34a4e2846d67";
+    private const string Target = "x86_64-unknown-linux-gnu";
+
+    public static Result<void,string> Stage(string source, string revision, string rustup, string archiveUrl,
+                                            string work, string staged, CancellationToken token) {
+        if (!string.StartsWith(rustup, "/"))
+            return Result<void,string>.Failure("rustup must use an absolute path");
+        try VerifySource(source, revision, work, token);
+
+        string archive = work + "/rustls-ffi.zip";
+        try Command.Execute("/usr/bin/curl", ["--fail", "--silent", "--show-error", "--location", "--retry", "3",
+            "--proto", "=https,file", "--proto-redir", "=https", "--output", archive, "--", archiveUrl],
+            work, 120000, token);
+        try Command.VerifyDigest(archive, ArchiveSha256, token);
+        string unpacked = work + "/rustls-release";
+        try Command.Execute("/usr/bin/unzip", ["-q", archive, "include/rustls.h", "lib/librustls.a", "-d", unpacked],
+            work, 15000, token);
+
+        string compiler = try AdmitRust(rustup, work, token);
+        string cryptoSource = source + "/modules/crypto";
+        string targetDirectory = work + "/target";
+        try Command.Execute("/usr/bin/env", ["-u", "RUSTC_WRAPPER", "-u", "RUSTC_WORKSPACE_WRAPPER",
+            "RUSTC=" + compiler, rustup, "run", RustVersion, "cargo", "build", "--locked", "--release", "--jobs", "1",
+            "--manifest-path", cryptoSource + "/Cargo.toml", "--target", Target, "--target-dir", targetDirectory],
+            work, 480000, token);
+
+        try Install(unpacked + "/include/rustls.h", staged + "/rustls/include/rustls.h", work, token);
+        try Install(unpacked + "/lib/librustls.a", staged + "/rustls/lib/librustls_ffi.a", work, token);
+        try Install(cryptoSource + "/include/pipelang_crypto.h", staged + "/crypto/include/pipelang_crypto.h", work, token);
+        try Install(cryptoSource + "/include/pipelang_crypto_stream.h",
+            staged + "/crypto/include/pipelang_crypto_stream.h", work, token);
+        try Install(cryptoSource + "/Cargo.lock", staged + "/crypto/Cargo.lock", work, token);
+        try Install(targetDirectory + "/" + Target + "/release/libpipelang_crypto.a",
+            staged + "/crypto/lib/libpipelang_crypto.a", work, token);
+        return WriteChecksums(staged, token);
+    }
+
+    private static Result<void,string> VerifySource(string source, string revision, string work,
+                                                     CancellationToken token) {
+        string head = try Command.Run("/usr/bin/git", ["-C", source, "rev-parse", "HEAD"], work, 5000, token);
+        if ((try Command.Line(head)) != revision)
+            return Result<void,string>.Failure("incorrect PipeLang crypto source revision");
+        try Command.Execute("/usr/bin/git", ["-C", source, "diff", "--quiet", "--no-ext-diff", "HEAD", "--",
+            "modules/crypto"], work, 10000, token);
+        string untracked = try Command.Run("/usr/bin/git", ["-C", source, "ls-files", "--others",
+            "--", "modules/crypto"], work, 5000, token);
+        if (untracked != "")
+            return Result<void,string>.Failure("PipeLang crypto source contains untracked files");
+        return Result<void,string>.Success();
+    }
+
+    private static Result<string,string> AdmitRust(string rustup, string work, CancellationToken token) {
+        try Command.Execute(rustup, ["toolchain", "install", RustVersion, "--profile", "minimal", "--no-self-update"],
+            work, 240000, token);
+        string compiler = try Command.Line(try Command.Run(rustup, ["which", "--toolchain", RustVersion, "rustc"],
+            work, 5000, token));
+        if (!string.StartsWith(compiler, "/"))
+            return Result<string,string>.Failure("rustup did not provide an absolute compiler path");
+        string reported = try Command.Run(compiler, ["-Vv"], work, 5000, token);
+        var version = ByteBuffer.FromUtf8(reported);
+        if (version.IndexOf(ByteBuffer.FromUtf8("\ncommit-hash: " + RustCommit + "\n"), 0) < 0
+            || version.IndexOf(ByteBuffer.FromUtf8("\nhost: " + Target + "\n"), 0) < 0)
+            return Result<string,string>.Failure("Rust compiler does not match the pinned release archive");
+        return Result<string,string>.Success(compiler);
+    }
+
+    private static Result<void,string> Install(string source, string output, string work, CancellationToken token) {
+        return Command.Execute("/usr/bin/install", ["-Dm0644", "--", source, output], work, 10000, token);
+    }
+
+    private static Result<void,string> WriteChecksums(string staged, CancellationToken token) {
+        string checksums = try Command.Run("/usr/bin/sha256sum", ["--", "rustls/include/rustls.h",
+            "rustls/lib/librustls_ffi.a", "crypto/include/pipelang_crypto.h", "crypto/include/pipelang_crypto_stream.h",
+            "crypto/Cargo.lock", "crypto/lib/libpipelang_crypto.a"], staged, 30000, token);
+        return File.WriteBytesAtomic(staged + "/checksums.sha256", ByteBuffer.FromUtf8(checksums), 4096, token);
+    }
+}

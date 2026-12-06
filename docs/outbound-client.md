@@ -251,6 +251,17 @@ a declarative file with one argument per line to the compiled entry and runs
 under an independent timeout. CI audits the compile and outbound test process
 tree. SDK and provider provisioning remain separate upstream build steps.
 
+The Rustls and SHA-256 build inputs are prepared before the compatibility
+tests. The compiled runner checks the upstream Rustls archive digest and uses
+Rust 1.99.1 for both static libraries. It builds PipeLang's crypto archive from
+the pinned checkout and Cargo lockfile, then publishes the headers, archives,
+lockfile, and their checksum list together. The upstream binding builds and
+the legacy Rustls qualification consume the same relocatable input bundle.
+
+```text
+native-build rustls-inputs PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT
+```
+
 For local qualification, copy the compile command and source-library reference
 definition from the workflow, using the installed SDK and link SDK from the
 same revision. Run the resulting executable from a clean output directory:

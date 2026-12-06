@@ -14,28 +14,37 @@ case "$provider" in
         export PIPE_SERVE_OPENSSL_CRYPTO_LIBRARY="/usr/lib/$triplet/libcrypto.so"
         ;;
     Rustls)
-        rustls_archive="$RUNNER_TEMP/rustls-ffi-x86_64-linux-gnu.zip"
-        rustls_prefix="$RUNNER_TEMP/rustls-ffi"
-        curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip \
-            --output "$rustls_archive"
-        printf '%s  %s\n' 855ce5017c7f37ea505e343dd4bfc84c6591e635eb35bbfd931f14bbb61b426e \
-            "$rustls_archive" | sha256sum --check
-        unzip -q "$rustls_archive" -d "$rustls_prefix"
+        if [ -n "${PIPE_SERVE_RUSTLS_INPUTS:-}" ]; then
+            inputs=$PIPE_SERVE_RUSTLS_INPUTS
+            (cd "$inputs" && sha256sum --check --strict checksums.sha256)
+            export PIPE_SERVE_RUSTLS_HEADER="$inputs/rustls/include/rustls.h"
+            export PIPE_SERVE_RUSTLS_LIBRARY="$inputs/rustls/lib/librustls_ffi.a"
+            export PIPE_SERVE_CRYPTO_HEADER="$inputs/crypto/include/pipelang_crypto.h"
+            export PIPE_SERVE_CRYPTO_LIBRARY="$inputs/crypto/lib/libpipelang_crypto.a"
+        else
+            rustls_archive="$RUNNER_TEMP/rustls-ffi-x86_64-linux-gnu.zip"
+            rustls_prefix="$RUNNER_TEMP/rustls-ffi"
+            curl --fail --silent --show-error --location --retry 3 \
+                https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip \
+                --output "$rustls_archive"
+            printf '%s  %s\n' 855ce5017c7f37ea505e343dd4bfc84c6591e635eb35bbfd931f14bbb61b426e \
+                "$rustls_archive" | sha256sum --check
+            unzip -q "$rustls_archive" -d "$rustls_prefix"
 
-        crypto_source="$PWD/.ci-pipelang/modules/crypto"
-        crypto_build="$RUNNER_TEMP/pipelang-crypto"
-        # The release archive includes Rust's static standard library. Use its
-        # exact compiler for the second static library so the linker shares it.
-        rustup toolchain install 1.99.1 --profile minimal
-        rustc +1.99.1 -Vv | grep -Fx 'commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67'
-        cargo +1.99.1 build --locked --release --jobs 1 \
-            --manifest-path "$crypto_source/Cargo.toml" --target-dir "$crypto_build"
+            crypto_source="$PWD/.ci-pipelang/modules/crypto"
+            crypto_build="$RUNNER_TEMP/pipelang-crypto"
+            # The release archive includes Rust's static standard library. Use its
+            # exact compiler for the second static library so the linker shares it.
+            rustup toolchain install 1.99.1 --profile minimal
+            rustc +1.99.1 -Vv | grep -Fx 'commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67'
+            cargo +1.99.1 build --locked --release --jobs 1 \
+                --manifest-path "$crypto_source/Cargo.toml" --target-dir "$crypto_build"
 
-        export PIPE_SERVE_RUSTLS_HEADER="$rustls_prefix/include/rustls.h"
-        export PIPE_SERVE_RUSTLS_LIBRARY="$rustls_prefix/lib/librustls.a"
-        export PIPE_SERVE_CRYPTO_HEADER="$crypto_source/include/pipelang_crypto.h"
-        export PIPE_SERVE_CRYPTO_LIBRARY="$crypto_build/release/libpipelang_crypto.a"
+            export PIPE_SERVE_RUSTLS_HEADER="$rustls_prefix/include/rustls.h"
+            export PIPE_SERVE_RUSTLS_LIBRARY="$rustls_prefix/lib/librustls.a"
+            export PIPE_SERVE_CRYPTO_HEADER="$crypto_source/include/pipelang_crypto.h"
+            export PIPE_SERVE_CRYPTO_LIBRARY="$crypto_build/release/libpipelang_crypto.a"
+        fi
         PIPE_SERVE_RUSTLS_HEADER_SHA256=$(sha256sum "$PIPE_SERVE_RUSTLS_HEADER" | cut -d' ' -f1)
         PIPE_SERVE_RUSTLS_LIBRARY_SHA256=$(sha256sum "$PIPE_SERVE_RUSTLS_LIBRARY" | cut -d' ' -f1)
         PIPE_SERVE_CRYPTO_HEADER_SHA256=$(sha256sum "$PIPE_SERVE_CRYPTO_HEADER" | cut -d' ' -f1)
