@@ -31,6 +31,8 @@ jobs:
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          test -x /usr/lib/llvm-15/bin/llc
+          test -x /usr/lib/llvm-15/bin/ld.lld
       - name: Verify isolated Chromium on the hosted runner
         run: |
           test -x /usr/bin/socat
@@ -62,7 +64,7 @@ jobs:
           {
             echo "PIPE_SERVE_SDK_PREFIX=$sdk"
             echo "PIPE_SERVE_POLICY_LINK_SDK=$link_sdk"
-            echo "PIPE_SERVE_POLICY_LLC=$(command -v llc-15)"
+            echo "PIPE_SERVE_POLICY_LLC=/usr/lib/llvm-15/bin/llc"
             echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
             echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
           } >> "$GITHUB_ENV"

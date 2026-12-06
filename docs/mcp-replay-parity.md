@@ -34,7 +34,9 @@ requests from metadata checks, and verifies eight descriptors per hashing
 worker. Browser decoding uses workers with at most 1,024 encoded bytes per
 invocation. Each worker has an independent deadline and output limit.
 
-The build entry is `tests/native-http-client/build.sh mcp-replay`. It compiles
+The CI build entry is the compiled PipeServe runner’s `mcp-build-with-baseline`
+operation. Its declarative argument file selects the pinned installed inputs.
+It compiles
 `PipeServe.McpReplay.McpReplay.Run` with installed PipeLang Native, Networking,
 TLS, Processes and JSON, installed PipeServe common and native client
 libraries, and the standalone PipeLang SHA-256 binding. The build also compiles
@@ -56,5 +58,6 @@ comes from the explicitly selected Linux x64 inputs.
 During cutover, the original browser replay also calls the native binary
 through `--native-replay` to compare its full decoded PNG and metadata with
 the native stream on the same Chromium session. The Linux job installs
-Bubblewrap and socat, probes browser namespaces, and loads Ubuntu's Bubblewrap
-profile when the runner requires it.
+Bubblewrap and socat on Ubuntu 22.04 and requires a nested headless Chromium
+render before it builds the SDK. The browser probe uses the runner’s existing
+namespace policy and keeps Chromium’s user-namespace sandbox enabled.
