@@ -3,8 +3,10 @@ module PipeServe.Build;
 
 public Class ExecutionAudit {
     public static Result<int,string> Run(string configPath, CancellationToken token) {
-        var config = try File.ReadBytes(configPath, 4096, token);
-        string tracePath = try Command.Line(config.DecodeUtf8());
+        var arguments = try BuildArguments.Read(["config", configPath], token);
+        if (arguments.Count != 1)
+            return Result<int,string>.Failure("audit requires one trace path");
+        string tracePath = arguments.At(0);
         if (!string.StartsWith(tracePath, "/"))
             return Result<int,string>.Failure("audit requires an absolute trace path");
         // Uniqueness keeps the source-level check independent of the number of child invocations.
