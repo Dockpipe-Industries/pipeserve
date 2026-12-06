@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class ExecutionAudit {
+    public static Result<int,string> Run(string configPath, CancellationToken token) {
+        var config = try File.ReadBytes(configPath, 4096, token);
+        string tracePath = try Command.Line(config.DecodeUtf8());
+        var trace = try File.ReadBytes(tracePath, 1048576, token);
+        var marker = ByteBuffer.FromUtf8("execve(\"");
+        var quote = ByteBuffer.FromUtf8("\"");
+        if (trace.IndexOf(ByteBuffer.FromUtf8("execveat("), 0) >= 0)
+            return Result<int,string>.Failure("execution audit cannot admit execveat");
+        int witnesses = 0;
+        int start = trace.IndexOf(marker, 0);
+        while (start >= 0) {
+            int origin = start + marker.Length;
+            int end = trace.IndexOf(quote, origin);
+            if (end <= origin)
+                return Result<int,string>.Failure("malformed execution trace");
+            string path = trace.Slice(origin, end - origin).DecodeUtf8();
+            if (!Admitted(path))
+                return Result<int,string>.Failure("unexpected build or qualification executable: " + path);
+            witnesses = witnesses + 1;
+            start = trace.IndexOf(marker, end + 1);
+        }
+        if (witnesses < 2)
+            return Result<int,string>.Failure("execution audit is missing the build and qualification trace");
+        return Result<int,string>.Success(witnesses);
+    }
+
+    private static bool Admitted(string path) {
+        var bytes = ByteBuffer.FromUtf8(path);
+        int start = 0;
+        for (int index = 0; index < bytes.Length; index = index + 1) {
+            if (bytes.At(index) == 47u)
+                start = index + 1;
+        }
+        string name = bytes.Slice(start, bytes.Length - start).DecodeUtf8();
+        Array<string> tools = [".ci-pipeserve-build", "native-build", "basename", "dirname", "install",
+            "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd", "llc", "mkdir", "mktemp", "mv", "openssl", "pipelang",
+            "pipelang-objectc", "pipelang-sdk-tool", "realpath", "rm", "sha256sum", "sleep", "test",
+            "ClientContract", "ClientPeer", "CancelledClient", "StreamingPeer", "WireRequest"];
+        foreach (string tool in tools) {
+            if (tool == name)
+                return true;
+        }
+        return false;
+    }
+}

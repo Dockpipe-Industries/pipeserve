@@ -1,2 +1,5 @@
 .dockpipe/
 /build/
+
+/.ci-pipeserve-build
+/.ci-pipeserve-native.exec

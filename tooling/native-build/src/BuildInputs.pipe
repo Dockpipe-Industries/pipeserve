@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Record BuildInputs {
+    public string repository = "";
+    public string sdk = "";
+    public string sdkDigest = "";
+    public string linkSdk = "";
+    public string linkDigest = "";
+    public string llvm = "";
+    public string linker = "";
+    public string openssl = "";
+    public string provider = "";
+    public string providerDirectory = "";
+    public string providerDigest = "";
+    public string output = "";
+}

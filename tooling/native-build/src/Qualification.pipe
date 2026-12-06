@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Processes;
+
+public Class Qualification {
+    public static Result<void,string> Run(string work, CancellationToken token) {
+        try Plain(work, "missing", "plain", "404\n", token);
+        try Plain(work, "redirect", "empty", "302\n", token);
+        try Plain(work, "echo", "echo", "200\n", token);
+        try Plain(work, "echo", "limit", "0\n", token);
+        try Plain(work, "large-header", "large-header", "0\n", token);
+        try Plain(work, "timeout", "timeout", "0\n", token);
+        try Cancellation(work, token);
+        try Expect(work, ["request-limit", "http://127.0.0.1:1", "/echo"], "0\n", 8000, token);
+        try Expect(work, ["invalid-header", "http://127.0.0.1:1", "/echo"], "0\n", 8000, token);
+        try Expect(work, ["invalid-origin", "http://127.0.0.1:80@127.0.0.1:80", "/"], "0\n", 8000, token);
+        try Expect(work, ["invalid-origin", "http://localhost:80", "/"], "0\n", 8000, token);
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Plain(string work, string mode, string action, string expected,
+                                             CancellationToken token) {
+        string directory = work + "/plain-" + action;
+        try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);
+        var peer = Process.Start(work + "/ClientPeer", [mode, directory], directory, [], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start plain peer: " + mode);
+
+        try {
+            string port = try AwaitFile(directory + "/port", token);
+            int milliseconds = 8000;
+            if (mode == "timeout")
+                milliseconds = 750;
+            try Expect(work, [action, "http://127.0.0.1:" + port, "/" + mode], expected, milliseconds, token);
+            if (mode == "timeout")
+                try ObserveClosure(directory, token);
+            try AwaitPeer(peer.handle, token);
+        } finally {
+            var stopped = Stop(peer.handle);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Cancellation(string work, CancellationToken token) {
+        string directory = work + "/cancel";
+        try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);
+        var peer = Process.Start(work + "/ClientPeer", ["cancel", directory], directory, [], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start cancellation peer");
+        try {
+            string port = try AwaitFile(directory + "/port", token);
+            var origin = ByteBuffer.FromUtf8("http://127.0.0.1:" + port);
+            try File.WriteBytesAtomic(directory + "/origin", origin, 64, token);
+            string output = try Command.Run(work + "/CancelledClient", ["--cancel-body-after-ms=350"],
+                directory, 750, token);
+            if (output != "0\n")
+                return Result<void,string>.Failure("unexpected cancellation contract result: " + output);
+            string marker = try AwaitFile(directory + "/arrived", token);
+            if (marker != "1")
+                return Result<void,string>.Failure("client did not reach the in-flight body read");
+            try ObserveClosure(directory, token);
+            try AwaitPeer(peer.handle, token);
+        } finally {
+            var stopped = Stop(peer.handle);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+        return Result<void,string>.Success();
+    }
+
+    public static Result<void,string> ObserveClosure(string directory, CancellationToken token) {
+        string marker = try AwaitFile(directory + "/closed", token);
+        if (marker != "1")
+            return Result<void,string>.Failure("invalid closure marker");
+        return Result<void,string>.Success();
+    }
+
+    public static Result<string,string> AwaitFile(string path, CancellationToken token) {
+        for (int attempt = 0; attempt < 100; attempt = attempt + 1) {
+            var bytes = File.ReadBytes(path, 128, token);
+            if (bytes.IsSuccess && bytes.Value.Length > 0)
+                return Result<string,string>.Success(bytes.Value.DecodeUtf8());
+            try Command.Execute("/usr/bin/sleep", ["0.02"], "/", 500, token);
+        }
+        return Result<string,string>.Failure("fixture did not publish: " + path);
+    }
+
+    public static Result<void,string> AwaitPeer(int handle, CancellationToken token) {
+        var exited = Process.ReadReady(handle, 128, 3000, token);
+        if (exited.outcome != ManagedProcessOutcome.Ready || exited.line.DecodeUtf8() != "0")
+            return Result<void,string>.Failure("fixture peer did not complete: " + exited.stderr.DecodeUtf8());
+        return Result<void,string>.Success();
+    }
+
+    public static Result<void,string> Stop(int handle) {
+        var stopped = Process.Stop(handle, 100, 1000);
+        if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
+            return Result<void,string>.Failure("fixture peer cleanup failed: " + stopped.stderr.DecodeUtf8());
+        return Result<void,string>.Success();
+    }
+
+    public static Result<void,string> Expect(string work, Array<string> arguments, string expected,
+                                              int milliseconds, CancellationToken token) {
+        string output = try Command.Run(work + "/ClientContract", arguments, work, milliseconds, token);
+        if (output != expected)
+            return Result<void,string>.Failure("unexpected client contract result for " + arguments.At(0) + ": " + output);
+        return Result<void,string>.Success();
+    }
+}
