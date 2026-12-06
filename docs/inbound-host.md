@@ -65,6 +65,15 @@ the maximum bounded response, allowlist denial, cancellation, deadlines,
 cleanup and explicit hybrid policy. The inbound suite builds its own
 `HybridPeer` client against the selected provider.
 
+Use the compiled PipeServe tooling to build the inbound fixtures from an
+installed host prefix. The dispatch fixture compiles and runs without a
+TLS dependency. The two wire fixtures link the selected installed provider.
+The three executables are published together after the checks succeed.
+
+```text
+native-build host-build REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT HOST_PREFIX
+```
+
 Before cutting over a long-lived service, run the same-listener check for
 each provider against the installed `WireHost` fixture.
 

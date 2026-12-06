@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class HostBuild {
+    public static Result<void,string> Compile(BuildInputs inputs, string packageRoot, string work, string staged,
+                                               CancellationToken token) {
+        if (!string.StartsWith(packageRoot, "/"))
+            return Result<void,string>.Failure("the installed host prefix must be absolute");
+
+        string host = packageRoot + "/share/pipeserve/host";
+        string library = try FixtureBuild.LibraryReference(inputs.repository + "/native-host", host, token);
+        string nativeLibrary = FixtureBuild.SdkReference("PipeLang.Native", inputs.sdkDigest);
+        string dispatchReferences = work + "/host-dispatch.json";
+        try WriteReferences(dispatchReferences, nativeLibrary + "," + library, token);
+
+        string project = inputs.repository + "/tests/native-host";
+        try FixtureBuild.CompileFixture(inputs, dispatchReferences, staged, project,
+            "NativeHostProof", "HostContract", "", "", token);
+        try Command.Execute(staged + "/HostContract", [], work, 10000, token);
+
+        string wireReferences = work + "/host-wire.json";
+        string networking = FixtureBuild.SdkReference("PipeLang.Networking", inputs.sdkDigest);
+        string tls = FixtureBuild.SdkReference("PipeLang.Tls", inputs.sdkDigest);
+        try WriteReferences(wireReferences, nativeLibrary + "," + networking + "," + tls + "," + library, token);
+        string dependencies = inputs.providerDirectory + "/native.json";
+        try FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
+            "NativeHostWire", "WireHost", dependencies, inputs.providerDigest, token);
+        return FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
+            "NativeHostWire", "HybridPeer", dependencies, inputs.providerDigest, token);
+    }
+
+    private static Result<void,string> WriteReferences(string output, string libraries, CancellationToken token) {
+        string document = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":[" + libraries + "]}";
+        return File.WriteBytesAtomic(output, ByteBuffer.FromUtf8(document), 65536, token);
+    }
+}
