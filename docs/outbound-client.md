@@ -72,10 +72,11 @@ The installed client supports PipeLang dev at
 `78a046634b3c1f25b9b7ab407e922cc9a90788a6` and qualified descendants.
 Build the OpenSSL TLS provider for the selected SDK using the
 [PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
-Set the artifact variables checked by `tests/native-http-client/build.sh`
-to compile the installed-source HTTP contract, cancellation test, two-service
-MCP smoke, wire helper, browser peer, HTTPS catalog peer, and descriptor
-verifier. Use an SDK with standalone JSON and server-only TLS from PipeLang
+The compiled runner builds the installed-source HTTP and cancellation
+contracts with `test`. It builds the MCP fixture, browser peer, and HTTPS
+catalog peer with `mcp-build`. During parity qualification,
+`mcp-build-with-baseline` also builds the wire helper and descriptor verifier.
+Use an SDK with standalone JSON and server-only TLS from PipeLang
 PRs #174 and #175, plus the standalone crypto package from PR #181.
 
 The SDK reports selection of an untrusted peer and a remote
@@ -83,19 +84,15 @@ The SDK reports selection of an untrusted peer and a remote
 The PipeLang client returns `http.tls_peer_verification` when it receives
 that result. The pinned MCP adapter also closes an unauthenticated TLS
 connection abruptly, which can surface as `http.transport_failure`. The
-smoke pairs the rejection with an authenticated request to the same peer.
+inventory check pairs the rejection with an authenticated request to the same adapter.
 Transport timeouts, cancellations, and body limits retain separate outcomes.
 
-To run the direct MCP smoke, supply the pinned runtime and adapter paths
-described below and run `tests/native-http-client/verify-mcp.sh`. The PipeLang
-test creates private workspaces, launches both services with separate explicit
-environments, reads both startup origins, verifies the runtime’s 404 and the
-adapter’s certificate requirement, and exercises MCP initialization and tool
-discovery. It stops and reaps the children before disposing of its workspace.
-Set `DOCKPIPE_MCP_WORKFLOW_WORKDIR` to a prepared package consumer workspace to
-repeat the smoke through the installed workflow. The launcher uses the caller's
-DockPipe global package root. Set `DOCKPIPE_GLOBAL_ROOT` if the package was
-installed into a custom root.
+The compiled `mcp` inventory group qualifies both direct and installed MCP
+paths from the pinned workflow archive. Its managed fixture starts both
+services in private workspaces, checks the REST runtime’s 404 and rejects a
+request without a client certificate at each adapter. The replay negotiates
+the MCP session and verifies all 129 descriptors. The fixture reaps the
+services before disposing of the workspace.
 
 ### Linux x64 native client qualification
 
