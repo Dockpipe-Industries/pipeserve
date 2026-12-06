@@ -7,6 +7,8 @@ public Class Command {
     public static Result<string,string> Run(string executable, Array<string> arguments, string directory,
                                              int milliseconds, CancellationToken token) {
         var result = Process.Run(executable, arguments, directory, milliseconds, 262144, 262144, token);
+        if (result.outcome == ProcessOutcome.Cancelled && result.cleanupError == 0)
+            return Result<string,string>.Cancelled(executable + " cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<string,string>.Failure(executable + " failed: " + result.stderr.DecodeUtf8()
                 + result.stdout.DecodeUtf8());

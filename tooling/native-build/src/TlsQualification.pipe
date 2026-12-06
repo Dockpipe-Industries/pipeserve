@@ -27,7 +27,9 @@ public Class TlsQualification {
 
     private static Result<void,string> Authority(string openssl, string directory, string name, CancellationToken token) {
         return Command.Execute(openssl, ["req", "-config", "openssl.cnf", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-            "-nodes", "-days", "1", "-subj", "/CN=" + name, "-keyout", name + ".key", "-out", name + ".crt"],
+            "-nodes", "-days", "1", "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-addext", "subjectKeyIdentifier=hash",
+            "-subj", "/CN=" + name, "-keyout", name + ".key", "-out", name + ".crt"],
             directory, 5000, token);
     }
 

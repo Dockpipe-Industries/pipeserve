@@ -104,7 +104,10 @@ public Class Qualification {
 
     public static Result<void,string> Expect(string work, Array<string> arguments, string expected,
                                               int milliseconds, CancellationToken token) {
-        string output = try Command.Run(work + "/ClientContract", arguments, work, milliseconds, token);
+        var result = Command.Run(work + "/ClientContract", arguments, work, milliseconds, token);
+        if (result.IsFailure)
+            return Result<void,string>.Failure(arguments.At(0) + ": " + result.Error);
+        string output = try result;
         if (output != expected)
             return Result<void,string>.Failure("unexpected client contract result for " + arguments.At(0) + ": " + output);
         return Result<void,string>.Success();
