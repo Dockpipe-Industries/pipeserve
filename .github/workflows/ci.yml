@@ -9,9 +9,19 @@ permissions:
   contents: read
 jobs:
   native-linux:
-    name: Linux x86-64 (OpenSSL and Rustls)
+    name: Linux x86-64 (${{ matrix.title }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: outbound
+            title: OpenSSL and Rustls
+            sdk: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
+          - lane: inbound
+            title: inbound OpenSSL and Rustls
+            sdk: 5a3f1965c4b19e761be651d1f6a66f564814fac1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -19,18 +29,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
+          ref: ${{ matrix.sdk }}
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev lld llvm openssl python3 ripgrep socat strace unzip
+          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ iproute2 libcurl4-openssl-dev libssl-dev lld llvm openssl python3 ripgrep socat strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
       - name: Verify nested Chromium isolation on the hosted runner
+        if: ${{ matrix.lane == 'outbound' }}
         run: |
           test -x /usr/bin/socat
           test -x /usr/bin/ld.lld
@@ -199,6 +210,7 @@ jobs:
           --output
           ${{ github.workspace }}/.ci-pipeserve-build
       - name: Qualify the installed native outbound client
+        if: ${{ matrix.lane == 'outbound' }}
         env:
           http_proxy: http://127.0.0.1:1
           https_proxy: http://127.0.0.1:1
@@ -219,6 +231,7 @@ jobs:
           ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
           ${{ runner.temp }}/pipeserve-installed-client
       - name: Qualify the installed native outbound client with Rustls
+        if: ${{ matrix.lane == 'outbound' }}
         env:
           http_proxy: http://127.0.0.1:1
           https_proxy: http://127.0.0.1:1
@@ -239,9 +252,49 @@ jobs:
           ${{ env.PIPE_SERVE_NATIVE_RUSTLS_SHA256 }}
           ${{ runner.temp }}/pipeserve-installed-client-rustls
       - name: Audit the outbound build, install, and test process tree
+        if: ${{ matrix.lane == 'outbound' }}
         shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
         run: ${{ github.workspace }}/.ci-pipeserve-native.exec
+      - name: Qualify the installed inbound host with OpenSSL
+        if: ${{ matrix.lane == 'inbound' }}
+        shell: /usr/bin/timeout --kill-after=5s 300s /usr/bin/strace -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-host.exec ./.ci-pipeserve-build config {0}
+        run: |
+          host-test
+          ${{ github.workspace }}
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          /usr/bin/ld
+          /usr/bin/openssl
+          OpenSSL
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER }}
+          ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
+          ${{ runner.temp }}/pipeserve-installed-host-openssl
+      - name: Qualify the installed inbound host with Rustls
+        if: ${{ matrix.lane == 'inbound' }}
+        shell: /usr/bin/timeout --kill-after=5s 300s /usr/bin/strace -A -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-host.exec ./.ci-pipeserve-build config {0}
+        run: |
+          host-test
+          ${{ github.workspace }}
+          ${{ env.PIPE_SERVE_SDK_PREFIX }}
+          ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
+          ${{ env.PIPE_SERVE_LINK_SHA256 }}
+          ${{ env.PIPE_SERVE_POLICY_LLC }}
+          /usr/bin/ld.lld
+          /usr/bin/openssl
+          Rustls
+          ${{ env.PIPE_SERVE_NATIVE_RUSTLS_PROVIDER }}
+          ${{ env.PIPE_SERVE_NATIVE_RUSTLS_SHA256 }}
+          ${{ runner.temp }}/pipeserve-installed-host-rustls
+      - name: Audit the inbound build, install, and test process tree
+        if: ${{ matrix.lane == 'inbound' }}
+        shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit-host {0}
+        run: ${{ github.workspace }}/.ci-pipeserve-host.exec
       - name: Provision the pinned SHA-256 binding
+        if: ${{ matrix.lane == 'outbound' }}
         run: |
           digest() { sha256sum "$1" | cut -d " " -f 1; }
           crypto_source="$PWD/.ci-pipelang/modules/crypto"
@@ -284,6 +337,7 @@ jobs:
             echo "PIPE_SERVE_CRYPTO_SHA256=$PIPELANG_CRYPTO_SHA256"
           } >> "$GITHUB_ENV"
       - name: Compile the native MCP replay fixtures
+        if: ${{ matrix.lane == 'outbound' }}
         shell: /usr/bin/timeout --kill-after=5s 240s ./.ci-pipeserve-build config {0}
         run: |
           mcp-build
@@ -305,34 +359,40 @@ jobs:
           ${{ env.PIPE_SERVE_CRYPTO_DEPENDENCIES }}
           ${{ env.PIPE_SERVE_CRYPTO_SHA256 }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ matrix.lane == 'outbound' }}
         with:
           repository: Dockpipe-Industries/dockpipe-mcp
           ref: 658fc0bb46310b4a6f9ab809d8ae5a9e80a29227
           path: .ci-mcp
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ matrix.lane == 'outbound' }}
         with:
           repository: Dockpipe-Industries/pipelang
           ref: 186b2d9ea37767d1b1b10d7afa29631f171417e3
           path: .ci-mcp/.ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ matrix.lane == 'outbound' }}
         with:
           repository: Dockpipe-Industries/pipeserve
           ref: 2cd0de087bd585ad0cdd62b09f3cb4f0c0ecdd06
           path: .ci-mcp/.ci-pipeserve
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ matrix.lane == 'outbound' }}
         with:
           repository: Dockpipe-Industries/dockpipe
           ref: 1aaf129c141723d63542455075aeb19dfba967b3
           path: .ci-mcp/.ci-dockpipe
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: ${{ matrix.lane == 'outbound' }}
         with:
           go-version: '1.26.11'
           cache-dependency-path: .ci-mcp/.ci-dockpipe/go.sum
       - name: Build the pinned MCP adapter and REST runtime
+        if: ${{ matrix.lane == 'outbound' }}
         working-directory: .ci-mcp
         run: |
           export RUNNER_TEMP="$RUNNER_TEMP/mcp-acceptance"
@@ -341,6 +401,7 @@ jobs:
           export DOCKPIPE_BIN="$RUNNER_TEMP/dockpipe/dockpipe"
           "$DOCKPIPE_BIN" --workflow-file workflows/ci/dependencies/config.yml
       - name: Package and verify the pinned MCP fixtures
+        if: ${{ matrix.lane == 'outbound' }}
         working-directory: .ci-mcp
         run: |
           export RUNNER_TEMP="$RUNNER_TEMP/mcp-acceptance"
@@ -348,6 +409,7 @@ jobs:
           "$DOCKPIPE_BIN" --workflow-file workflows/package/config.yml
           "$DOCKPIPE_BIN" --workflow-file workflows/acceptance/bootstrap/config.yml
       - name: Qualify managed native MCP workflows
+        if: ${{ matrix.lane == 'outbound' }}
         shell: /usr/bin/timeout --kill-after=5s 450s ./.ci-pipeserve-build config {0}
         run: |
           mcp
@@ -358,6 +420,7 @@ jobs:
           ${{ runner.temp }}
           /usr/bin/openssl
       - name: Qualify native direct and installed MCP inventory
+        if: ${{ matrix.lane == 'outbound' }}
         shell: /usr/bin/timeout --kill-after=5s 155s ./.ci-pipeserve-build config {0}
         run: |
           mcp
@@ -370,6 +433,7 @@ jobs:
           ${{ env.DOCKPIPE_MCP_WORKFLOW_ARCHIVE }}
           ${{ github.workspace }}/tests/native-mcp-replay/legacy-tool-descriptors.sha256.json
       - name: Qualify managed native MCP registry and reviewed CLI
+        if: ${{ matrix.lane == 'outbound' }}
         shell: /usr/bin/timeout --kill-after=5s 370s ./.ci-pipeserve-build config {0}
         run: |
           mcp
@@ -380,6 +444,7 @@ jobs:
           ${{ runner.temp }}
           /usr/bin/openssl
       - name: Qualify managed native Chromium browser replay
+        if: ${{ matrix.lane == 'outbound' }}
         shell: /usr/bin/timeout --kill-after=5s 175s ./.ci-pipeserve-build config {0}
         run: |
           mcp

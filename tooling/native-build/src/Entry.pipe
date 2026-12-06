@@ -25,7 +25,7 @@ public Class Entry {
         }
         if (operation != "install" && operation != "test" && operation != "test-hybrid"
             && operation != "test-installed" && operation != "mcp-build" && operation != "host-build"
-            && operation != "host-install")
+            && operation != "host-install" && operation != "host-test")
             return Usage();
         var inputs = try BuildArguments.Parse(values, token);
         try SdkAdmission.Verify(inputs, token);
@@ -45,13 +45,8 @@ public Class Entry {
                 else
                     try HostBuild.Compile(inputs, values.At(13), work, staged, token);
                 try Publish(staged, inputs.output, token);
-            } else if (operation == "host-install") {
-                string staged = work + "/relocated host";
-                try SourcePackage.StageHost(inputs.repository, staged + "/share/pipeserve/host", token);
-                try Command.Execute("/usr/bin/install", ["-m", "0644", "--", inputs.repository + "/LICENSE",
-                    staged + "/share/pipeserve/LICENSE"], "/", 3000, token);
-                try HostBuild.Compile(inputs, staged, work, work, token);
-                try Publish(staged, inputs.output, token);
+            } else if (operation == "host-install" || operation == "host-test") {
+                try InstallHost(inputs, work, operation, token);
             } else {
                 try Install(inputs, work, operation, token);
             }
@@ -81,6 +76,21 @@ public Class Entry {
         try Command.Execute("/usr/bin/mv", ["-T", "--", staging, relocated], "/", 3000, token);
         try ClientBuild.Compile(inputs, relocated, work, operation, token);
 
+        return Publish(relocated, inputs.output, token);
+    }
+
+    private static Result<void,string> InstallHost(BuildInputs inputs, string work, string operation,
+                                                   CancellationToken token) {
+        string staged = work + "/host";
+        try SourcePackage.StageHost(inputs.repository, staged + "/share/pipeserve/host", token);
+        try Command.Execute("/usr/bin/install", ["-m", "0644", "--", inputs.repository + "/LICENSE",
+            staged + "/share/pipeserve/LICENSE"], "/", 3000, token);
+
+        string relocated = work + "/relocated host";
+        try Command.Execute("/usr/bin/mv", ["-T", "--", staged, relocated], "/", 3000, token);
+        try HostBuild.Compile(inputs, relocated, work, work, token);
+        if (operation == "host-test")
+            try HostBuild.Qualify("suite", work, inputs.openssl, work, token);
         return Publish(relocated, inputs.output, token);
     }
 

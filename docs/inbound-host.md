@@ -74,6 +74,7 @@ links the selected provider and uses synthetic loopback TLS credentials.
 
 ```text
 native-build host-install REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA HOST_PREFIX
+native-build host-test REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA HOST_PREFIX
 native-build host-build REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT HOST_PREFIX
 native-build host-verify suite FIXTURES OPENSSL SCRATCH
 ```
@@ -97,6 +98,8 @@ Run `host-verify` under an independent outer timeout. The Linux verifier uses
 has accepted the stalled handshake and releases interrupted sockets. Use
 `native-build audit-host` with a one-line argument file naming the combined
 execution trace for host installation, fixture compilation and wire qualification.
+CI uses `host-test` to run the installed wire suite before publishing the host
+package for each selected provider.
 
 ## Compatibility and qualification
 

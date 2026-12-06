@@ -3,4 +3,5 @@
 
 /.ci-pipeserve-build
 /.ci-pipeserve-build-libraries.json
+/.ci-pipeserve-host.exec
 /.ci-pipeserve-native.exec

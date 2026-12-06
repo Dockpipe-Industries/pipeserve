@@ -13,12 +13,18 @@ public Class HostBuild {
             || !string.StartsWith(openssl, "/") || !string.StartsWith(scratch, "/"))
             return Result<int,string>.Failure("expected a host verification mode and absolute paths");
 
+        try Qualify(mode, fixtures, openssl, scratch, token);
+        return Result<int,string>.Success(0);
+    }
+
+    public static Result<void,string> Qualify(string mode, string fixtures, string openssl, string scratch,
+                                              CancellationToken token) {
         string verifier = fixtures + "/HostWireVerify";
         string output = try Command.Run(verifier, [mode, verifier, fixtures + "/WireHost", fixtures + "/HybridPeer",
             openssl, scratch], scratch, 65000, token);
         if (output != "0\n")
-            return Result<int,string>.Failure("unexpected host verifier result: " + output);
-        return Result<int,string>.Success(0);
+            return Result<void,string>.Failure("unexpected host verifier result: " + output);
+        return Result<void,string>.Success();
     }
 
     public static Result<void,string> Compile(BuildInputs inputs, string packageRoot, string work, string staged,
