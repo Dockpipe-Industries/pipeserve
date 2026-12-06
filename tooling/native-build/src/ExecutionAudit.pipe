@@ -5,41 +5,42 @@ public Class ExecutionAudit {
     public static Result<int,string> Run(string configPath, CancellationToken token) {
         var config = try File.ReadBytes(configPath, 4096, token);
         string tracePath = try Command.Line(config.DecodeUtf8());
-        var trace = try File.ReadBytes(tracePath, 1048576, token);
-        var marker = ByteBuffer.FromUtf8("execve(\"");
-        var quote = ByteBuffer.FromUtf8("\"");
-        if (trace.IndexOf(ByteBuffer.FromUtf8("execveat("), 0) >= 0)
-            return Result<int,string>.Failure("execution audit cannot admit execveat");
+        if (!string.StartsWith(tracePath, "/"))
+            return Result<int,string>.Failure("audit requires an absolute trace path");
+        // Uniqueness keeps the source-level check independent of the number of child invocations.
+        string command = "/^[0-9]+ +execveat\\(/ { print \"execveat\"; next } "
+            + "/^[0-9]+ +execve\\(/ { split($0, fields, sprintf(\"%c\", 34)); "
+            + "count = split(fields[2], path, \"/\"); if (!seen[path[count]]++) print path[count] }";
+        string output = try Command.Run("/usr/bin/awk", [command, tracePath], "/", 5000, token);
+        var names = ByteBuffer.FromUtf8(output);
+        var newline = ByteBuffer.FromUtf8("\n");
         int witnesses = 0;
-        int start = trace.IndexOf(marker, 0);
-        while (start >= 0) {
-            int origin = start + marker.Length;
-            int end = trace.IndexOf(quote, origin);
-            if (end <= origin)
-                return Result<int,string>.Failure("malformed execution trace");
-            string path = trace.Slice(origin, end - origin).DecodeUtf8();
-            if (!Admitted(path))
-                return Result<int,string>.Failure("unexpected build or qualification executable: " + path);
+        bool compiler = false;
+        bool fixture = false;
+        int start = 0;
+        while (start < names.Length) {
+            int end = names.IndexOf(newline, start);
+            if (end <= start)
+                return Result<int,string>.Failure("malformed execution trace inventory");
+            string name = names.Slice(start, end - start).DecodeUtf8();
+            if (!Admitted(name))
+                return Result<int,string>.Failure("unexpected build or qualification executable: " + name);
+            compiler = compiler || name == "pipelang-objectc";
+            fixture = fixture || name == "WireRequest";
             witnesses = witnesses + 1;
-            start = trace.IndexOf(marker, end + 1);
+            start = end + 1;
         }
-        if (witnesses < 2)
+        if (!compiler || !fixture)
             return Result<int,string>.Failure("execution audit is missing the build and qualification trace");
         return Result<int,string>.Success(witnesses);
     }
 
-    private static bool Admitted(string path) {
-        var bytes = ByteBuffer.FromUtf8(path);
-        int start = 0;
-        for (int index = 0; index < bytes.Length; index = index + 1) {
-            if (bytes.At(index) == 47u)
-                start = index + 1;
-        }
-        string name = bytes.Slice(start, bytes.Length - start).DecodeUtf8();
+    private static bool Admitted(string name) {
         Array<string> tools = [".ci-pipeserve-build", "native-build", "basename", "dirname", "install",
-            "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd", "llc", "mkdir", "mktemp", "mv", "openssl", "pipelang",
-            "pipelang-objectc", "pipelang-sdk-tool", "realpath", "rm", "sha256sum", "sleep", "test",
-            "ClientContract", "ClientPeer", "CancelledClient", "StreamingPeer", "WireRequest"];
+            "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd", "llc", "mkdir",
+            "mktemp", "mv", "openssl", "pipelang", "pipelang-objectc", "pipelang-sdk-tool", "realpath",
+            "rm", "sha256sum", "sleep", "test", "ClientContract", "ClientPeer", "CancelledClient",
+            "StreamingPeer", "WireRequest"];
         foreach (string tool in tools) {
             if (tool == name)
                 return true;

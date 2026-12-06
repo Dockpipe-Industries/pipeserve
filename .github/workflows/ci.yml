@@ -132,4 +132,4 @@ jobs:
           ${{ runner.temp }}/pipeserve-installed-client
       - name: Audit the outbound build, install, and test process tree
         shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
-        run: .ci-pipeserve-native.exec
+        run: ${{ github.workspace }}/.ci-pipeserve-native.exec
