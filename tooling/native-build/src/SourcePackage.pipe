@@ -6,13 +6,22 @@ import PipeLang.Json;
 public Class SourcePackage {
     public static Result<void,string> Stage(string source, string destination, string name,
                                              CancellationToken token) {
+        return StageLibrary(source, destination, name, "", token);
+    }
+
+    public static Result<void,string> StageHost(string repository, string destination, CancellationToken token) {
+        return StageLibrary(repository + "/native-host", destination, "PipeServe.Host", repository, token);
+    }
+
+    private static Result<void,string> StageLibrary(string source, string destination, string name,
+                                                    string hostRepository, CancellationToken token) {
         var reader = Json.CreateReader();
         try {
             int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
             try {
                 var manifest = new Manifest(reader);
                 var root = try manifest.Read(document, source + "/library.json", token);
-                return CopyLibrary(manifest, root, source, destination, name, token);
+                return CopyLibrary(manifest, root, source, destination, name, hostRepository, token);
             } finally {
                 var closed = reader.CloseDocument(document);
             }
@@ -22,7 +31,8 @@ public Class SourcePackage {
     }
 
     private static Result<void,string> CopyLibrary(Manifest manifest, JsonNode root, string source,
-                                                    string destination, string name, CancellationToken token) {
+                                                    string destination, string name, string hostRepository,
+                                                    CancellationToken token) {
         if (try manifest.Text(root, "protocol") != "pipelang.source-library.v1"
             || try manifest.Text(root, "name") != name
             || try manifest.Text(root, "source_root") != "src")
@@ -40,26 +50,36 @@ public Class SourcePackage {
             var entry = try manifest.At(sources, index);
             string path = try manifest.Text(entry, "path");
             string digest = try manifest.Text(entry, "sha256");
-            if (!IsSourceName(path))
+            if (!IsSourceName(path, hostRepository != ""))
                 return Result<void,string>.Failure("invalid PipeServe source file: " + path);
             string staged = destination + "/src/" + path;
-            try Command.Execute("/usr/bin/install", ["-m", "0644", "--", source + "/" + path, staged],
-                "/", 3000, token);
+            if (hostRepository == "") {
+                try Command.Execute("/usr/bin/install", ["-m", "0644", "--", source + "/" + path, staged],
+                    "/", 3000, token);
+            } else {
+                try HostSource.Copy(hostRepository, path, staged, token);
+            }
             try Command.VerifyDigest(staged, digest, token);
         }
         return Result<void,string>.Success();
     }
 
-    private static bool IsSourceName(string path) {
+    private static bool IsSourceName(string path, bool nested) {
         var bytes = ByteBuffer.FromUtf8(path);
         if (bytes.Length <= 5 || bytes.IndexOf(ByteBuffer.FromUtf8(".pipe"), bytes.Length - 5) < 0)
             return false;
+        int segmentLength = 0;
         for (int index = 0; index < bytes.Length - 5; index = index + 1) {
             uint32 code = bytes.At(index);
-            if ((code < 65u || code > 90u) && (code < 97u || code > 122u)
-                && (code < 48u || code > 57u) && code != 95u)
+            if (nested && code == 47u && segmentLength > 0) {
+                segmentLength = 0;
+            } else if ((code >= 65u && code <= 90u) || (code >= 97u && code <= 122u)
+                || (code >= 48u && code <= 57u) || code == 95u) {
+                segmentLength = segmentLength + 1;
+            } else {
                 return false;
+            }
         }
-        return true;
+        return segmentLength > 0;
     }
 }

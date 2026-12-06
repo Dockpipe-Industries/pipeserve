@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+public Class HostSource {
+    public static Result<void,string> Copy(string repository, string path, string output, CancellationToken token) {
+        string source = repository + "/src/" + path;
+        if (path == "Hosting/Server.pipe") {
+            string compatibility = "Result<HttpResponse,string> handled = application.Handle(request);";
+            string awaited = "Result<HttpResponse,string> handled = await application.Handle(request, cancellation);\n"
+                + "            if (handled.IsCancelled)\n"
+                + "                return Result<int,string>.Cancelled(\"application cancelled\");";
+            return WriteNativePort(source, output, compatibility, awaited, token);
+        }
+        if (path == "Tls/ITlsTransport.pipe")
+            return WriteNativePort(source, output, "public Interface ITlsTransport",
+                "public source Interface ITlsTransport", token);
+
+        if (path == "Http/IHttpApplication.pipe" || string.StartsWith(path, "Native/"))
+            source = repository + "/native-host/src/" + path;
+        return Command.Execute("/usr/bin/install", ["-Dm0644", "--", source, output], "/", 3000, token);
+    }
+
+    private static Result<void,string> WriteNativePort(string source, string output, string compatibility,
+                                                       string nativePort, CancellationToken token) {
+        var bytes = try File.ReadBytes(source, 65536, token);
+        var marker = ByteBuffer.FromUtf8(compatibility);
+        int start = bytes.IndexOf(marker, 0);
+        if (start < 0 || bytes.IndexOf(marker, start + marker.Length) >= 0)
+            return Result<void,string>.Failure("expected one compatibility declaration in " + source);
+
+        int tail = start + marker.Length;
+        var converted = bytes.Slice(0, start);
+        converted.Append(ByteBuffer.FromUtf8(nativePort));
+        converted.Append(bytes.Slice(tail, bytes.Length - tail));
+        string directory = try Command.Run("/usr/bin/dirname", ["--", output], "/", 3000, token);
+        try Command.Execute("/usr/bin/mkdir", ["-p", "--", try Command.Line(directory)], "/", 3000, token);
+        try File.WriteBytesAtomic(output, converted, 65536, token);
+        return Command.Execute("/usr/bin/chmod", ["0644", "--", output], "/", 3000, token);
+    }
+}

@@ -22,7 +22,8 @@ public Class Entry {
             return Usage();
         }
         if (operation != "install" && operation != "test" && operation != "test-hybrid"
-            && operation != "test-installed" && operation != "mcp-build" && operation != "host-build")
+            && operation != "test-installed" && operation != "mcp-build" && operation != "host-build"
+            && operation != "host-install")
             return Usage();
         var inputs = try BuildArguments.Parse(values, token);
         try SdkAdmission.Verify(inputs, token);
@@ -41,6 +42,13 @@ public Class Entry {
                     try ReplayBuild.Compile(inputs, values, work, staged, token);
                 else
                     try HostBuild.Compile(inputs, values.At(13), work, staged, token);
+                try Publish(staged, inputs.output, token);
+            } else if (operation == "host-install") {
+                string staged = work + "/relocated host";
+                try SourcePackage.StageHost(inputs.repository, staged + "/share/pipeserve/host", token);
+                try Command.Execute("/usr/bin/install", ["-m", "0644", "--", inputs.repository + "/LICENSE",
+                    staged + "/share/pipeserve/LICENSE"], "/", 3000, token);
+                try HostBuild.Compile(inputs, staged, work, work, token);
                 try Publish(staged, inputs.output, token);
             } else {
                 try Install(inputs, work, operation, token);
