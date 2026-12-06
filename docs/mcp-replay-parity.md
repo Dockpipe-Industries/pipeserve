@@ -56,5 +56,6 @@ comes from the explicitly selected Linux x64 inputs.
 During cutover, the original browser replay also calls the native binary
 through `--native-replay` to compare its full decoded PNG and metadata with
 the native stream on the same Chromium session. The Linux job installs
-Bubblewrap and socat, probes browser namespaces, and loads Ubuntu's Bubblewrap
-profile when the runner requires it.
+Bubblewrap and socat and requires a nested headless Chromium render before
+it builds the SDK. Ubuntu runners can use executable-scoped AppArmor
+namespace permissions for Bubblewrap and Chrome so both sandbox layers work.

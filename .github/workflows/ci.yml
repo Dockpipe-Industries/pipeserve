@@ -27,20 +27,38 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep socat strace unzip
-          test -x /usr/bin/socat
-          browser_isolation() {
-            /usr/bin/bwrap --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
-              --die-with-parent --new-session --cap-drop ALL --ro-bind / / -- /usr/bin/true
-          }
-          if ! browser_isolation; then
-            sudo apt-get install --yes --no-install-recommends apparmor-profiles
-            sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
-            browser_isolation
-          fi
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Verify nested Chromium isolation on the hosted runner
+        run: |
+          test -x /usr/bin/socat
+          test -x /opt/google/chrome/chrome
+          browser_isolation() {
+            /usr/bin/timeout --kill-after=5s 30s /usr/bin/bwrap \
+              --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+              --die-with-parent --new-session --cap-drop ALL \
+              --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /tmp \
+              --ro-bind / / --dev /dev --tmpfs /dev/shm --proc /proc --tmpfs /tmp -- \
+              /opt/google/chrome/chrome --headless --disable-setuid-sandbox --disable-gpu \
+              --disable-background-networking --no-first-run --user-data-dir=/tmp/pipeserve-browser-probe \
+              --dump-dom about:blank
+          }
+          if ! browser_isolation; then
+            # The Chromium zygote creates a second user namespace inside Bubblewrap.
+            cat > "$RUNNER_TEMP/pipeserve-browser.apparmor" <<'POLICY'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          POLICY
+            sudo apparmor_parser -r "$RUNNER_TEMP/pipeserve-browser.apparmor"
+            sudo apparmor_parser -r /etc/apparmor.d/chrome
+            browser_isolation
+          fi
       - name: Build the pinned PipeLang SDK
         working-directory: .ci-pipelang
         run: |
@@ -234,7 +252,7 @@ jobs:
           umask 077
           scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-browser.XXXXXXXX")"
           trap 'rmdir "$scratch"' EXIT
-          chromium="$(command -v google-chrome)"
+          chromium=/opt/google/chrome/chrome
           test -x "$chromium"
           proof="$RUNNER_TEMP/pipeserve-native-mcp"
           result="$(timeout --kill-after=5s 170s "$proof/McpFixture" \
@@ -244,7 +262,7 @@ jobs:
           printf '%s\n' 'Native Chromium lifecycle, streamed PNG and MCP/REST page parity passed'
       - name: Run the native MCP replay and pinned browser baseline
         run: |
-          export DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"
+          export DOCKPIPE_MCP_TEST_CHROMIUM=/opt/google/chrome/chrome
           test -x "$DOCKPIPE_MCP_TEST_CHROMIUM"
           timeout --kill-after=5s 310s python3 -B tests/installed-client/qualify_mcp.py \
             "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-replay/WireRequest" \
