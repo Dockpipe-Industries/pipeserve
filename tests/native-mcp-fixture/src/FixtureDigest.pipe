@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixtureSupport;
+
+import PipeLang.Crypto;
+
+public Class FixtureDigest {
+    public static Result<string,string> Hash(ByteBuffer bytes, CancellationToken token) {
+        var digest = Sha256.Hash(bytes, token);
+        if (digest.IsCancelled)
+            return Result<string,string>.Cancelled(digest.Error.code);
+        if (digest.IsFailure)
+            return Result<string,string>.Failure(digest.Error.code);
+        return Result<string,string>.Success(Hex(digest.Value));
+    }
+
+    private static pure string Hex(ByteBuffer bytes) {
+        var alphabet = ByteBuffer.FromUtf8("0123456789abcdef");
+        var result = ByteBuffer.Empty();
+        for (int offset = 0; offset < bytes.Length; offset = offset + 1) {
+            int value = int.FromUInt32(bytes.At(offset));
+            result.Append(alphabet.Slice(value / 16, 1));
+            result.Append(alphabet.Slice(value % 16, 1));
+        }
+        return result.DecodeUtf8();
+    }
+}

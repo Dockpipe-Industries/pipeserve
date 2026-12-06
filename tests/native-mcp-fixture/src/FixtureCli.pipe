@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpCli;
+
+import PipeLang.Json;
+import PipeServe.McpFixtureSupport;
+
+public Class FixtureCli {
+    private const string PackageTool = "dockpipe.workflow.package.prepare_run";
+
+    private JsonReader reader;
+    private FixtureJson json;
+    private FixtureWire wire;
+    private ReviewedCli cli;
+    private FixturePackages packages;
+    private string scope;
+
+    private FixtureCli(JsonReader reader, Array<string> arguments) {
+        this.reader = reader;
+        this.json = new FixtureJson(reader);
+        this.wire = new FixtureWire(reader, arguments, arguments.At(6));
+        this.cli = new ReviewedCli(reader, this.wire, arguments.At(9));
+        this.packages = new FixturePackages(arguments.At(6), arguments.At(8));
+        this.scope = arguments.At(7);
+    }
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 10)
+            return Result<int,string>.Failure("expected CLI scenario, origins, identity, replay and private fixture paths");
+        var service = Json.CreateReader();
+        try {
+            var fixture = new FixtureCli(service, arguments);
+            try fixture.Verify(arguments.At(0), token);
+            return Result<int,string>.Success(0);
+        } finally {
+            Json.ReleaseReader(service);
+        }
+    }
+
+    private Result<void,string> Verify(string mode, CancellationToken token) {
+        try wire.Connect(token);
+        if (mode == "cli-init")
+            return InitProject(token);
+        if (mode == "cli-package")
+            return RunPackage(token);
+        if (mode == "cli-clone")
+            return ClonePackage(token);
+        if (mode == "cli-staged")
+            return StagedDependency(token);
+        return Result<void,string>.Failure("unknown CLI fixture scenario");
+    }
+
+    private Result<void,string> InitProject(CancellationToken token) {
+        int mcpDocument = try json.Open();
+        try {
+            var reply = try wire.Call(mcpDocument, "dockpipe.cli.commands", "{}", token);
+            var help = try json.Member(reply, "structuredContent");
+            int restDocument = try json.Open();
+            try {
+                var guide = try wire.Request(restDocument, "GET", "/api/v1/cli/commands", "", 200, token);
+                try json.Match(help, guide, "CLI command help", token);
+                if (try reader.Count(try json.Member(guide, "sections")) == 0)
+                    return Result<void,string>.Failure("CLI command help omitted its sections");
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(mcpDocument);
+        }
+
+        string arguments = "[\"init\",\"--gitignore\"]";
+        var revision = try cli.Prepare(arguments, token);
+        try cli.ExactArguments(revision, arguments, token);
+        var run = try cli.Start(revision, "dockpipe.cli.run", "pipeserve-native-cli-init", token);
+        var config = try File.ReadBytes(scope + "/dockpipe.config.json", 4096, token);
+        var ignore = try File.ReadBytes(scope + "/.gitignore", 4096, token);
+        var starter = try File.ReadBytes(scope + "/workflows/example/config.yml", 4096, token);
+        if (starter.IndexOf(ByteBuffer.FromUtf8("Hello from Dockpipe"), 0) < 0)
+            return Result<void,string>.Failure("reviewed init did not create the expected workspace project");
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> RunPackage(CancellationToken token) {
+        string archive = try packages.Workflow(false, token);
+        string pin = try FixturePackages.Pin(archive, token);
+        var revision = try cli.PackageReview(PackageTool, "{" + (try Selection(archive, pin)) + "}", token);
+        string arguments = "[\"workflow\",\"run-package-reviewed\",\"--archive\"," + (try FixtureJson.Quote(archive))
+            + ",\"--entry\",\"" + FixturePackages.WorkflowEntry + "\",\"--workdir\"," + (try FixtureJson.Quote(scope))
+            + ",\"--expected-sha256\",\"" + pin + "\"]";
+        try cli.ExactArguments(revision, arguments, token);
+        var run = try cli.Start(revision, "dockpipe.workflow.run", "pipeserve-native-cli-package", token);
+        if (ByteBuffer.FromUtf8(run.output).IndexOf(ByteBuffer.FromUtf8(FixturePackages.Message), 0) < 0)
+            return Result<void,string>.Failure("reviewed package failed to execute imports with its packaged asset");
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> ClonePackage(CancellationToken token) {
+        string archive = try packages.Workflow(false, token);
+        string pin = try FixturePackages.Pin(archive, token);
+        string selection = "{" + (try Selection(archive, pin)) + ",\"name\":\"reviewed-clone\"}";
+        var revision = try cli.PackageReview("dockpipe.package.prepare_clone", selection, token);
+        string arguments = "[\"workflow\",\"clone-package-reviewed\",\"--archive\"," + (try FixtureJson.Quote(archive))
+            + ",\"--entry\",\"" + FixturePackages.WorkflowEntry + "\",\"--expected-sha256\",\"" + pin
+            + "\",\"--workdir\"," + (try FixtureJson.Quote(scope)) + ",\"--name\",\"reviewed-clone\"]";
+        try cli.ExactArguments(revision, arguments, token);
+        var run = try cli.Start(revision, "dockpipe.workflow.run", "pipeserve-native-cli-clone", token);
+        var asset = try File.ReadBytes(scope + "/workflows/reviewed-clone/assets/message.txt", 4096, token);
+        if (asset.DecodeUtf8() != FixturePackages.Message)
+            return Result<void,string>.Failure("reviewed clone lost the package asset");
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> StagedDependency(CancellationToken token) {
+        string dependency = try packages.Dependency(false, token);
+        string pin = try FixturePackages.Pin(dependency, token);
+        string archive = try packages.Workflow(true, token);
+        string input = "{\"archive\":" + (try FixtureJson.Quote(archive)) + ",\"entry\":\"" + FixturePackages.WorkflowEntry
+            + "\",\"target\":\"host\",\"artifacts\":[\"report.txt\"],\"dependencies\":[{\"archive\":"
+            + (try FixtureJson.Quote(dependency)) + ",\"sha256\":\"" + pin + "\"}]}";
+        var revision = try cli.PackageReview(PackageTool, input, token);
+        try cli.DependencyDigest(revision, pin, token);
+        var replaced = try packages.Dependency(true, token);
+        var run = try cli.Start(revision, "dockpipe.workflow.run", "pipeserve-native-cli-staged", token);
+        if (ByteBuffer.FromUtf8(run.output).IndexOf(ByteBuffer.FromUtf8(FixturePackages.DependencyMarker), 0) < 0)
+            return Result<void,string>.Failure("approved run lost its staged dependency after archive replacement");
+
+        try wire.Connect(token);
+        int document = try json.Open();
+        try {
+            string read = "{\"id\":" + (try FixtureJson.Quote(run.id)) + ",\"path\":\"report.txt\"}";
+            var artifact = try wire.Rest(document, "dockpipe.run.artifacts.read", read, token);
+            var bytes = try wire.Decode(try json.Member(artifact, "data"), 4096, token);
+            if (!(try reader.BoolValue(try json.Member(artifact, "done"))) || bytes.DecodeUtf8() != FixturePackages.DependencyMarker)
+                return Result<void,string>.Failure("reconnected client could not retrieve the staged artifact");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private static Result<string,string> Selection(string archive, string pin)
+        => Result<string,string>.Success("\"archive\":" + (try FixtureJson.Quote(archive)) + ",\"entry\":\""
+            + FixturePackages.WorkflowEntry + "\",\"archive_sha256\":\"" + pin + "\"");
+}

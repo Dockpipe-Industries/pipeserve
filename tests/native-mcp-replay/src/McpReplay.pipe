@@ -22,9 +22,26 @@ public Class McpReplay {
         if (arguments.Length == 8 && arguments.At(0) == "rest-rpc")
             return ReplayRpc.RunRest(arguments, token);
 
+        if (arguments.Length == 4 && arguments.At(0) == "check-small-png")
+            return ReplayPng.CheckSmall(arguments.At(1), arguments.At(2), arguments.At(3), token);
+
+        if (arguments.Length == 5 && arguments.At(0) == "decode-buffer")
+            return ReplayPng.DecodeFile(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4), token);
+
         var service = Json.CreateReader();
         try {
             var proof = new McpReplay(service);
+            if (arguments.Length == 4 && arguments.At(0) == "connect") {
+                var connected = try proof.OpenSession(arguments, token);
+                try connected.Connect(token);
+                return Result<int,string>.Success(0);
+            }
+            if (arguments.Length == 7 && arguments.At(0) == "navigate-rest") {
+                var bearer = try File.ReadBytes(arguments.At(2), 256, token);
+                var browser = new ReplayImage(service);
+                return browser.NavigateRest(arguments.At(1), bearer.DecodeUtf8(), arguments.At(4),
+                                            arguments.At(6), arguments.At(5), token);
+            }
             if (arguments.Length == 6 && arguments.At(0) == "capture-rest") {
                 var bearer = try File.ReadBytes(arguments.At(2), 256, token);
                 var browser = new ReplayImage(service);

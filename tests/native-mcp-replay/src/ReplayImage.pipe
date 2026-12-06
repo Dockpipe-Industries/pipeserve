@@ -16,20 +16,22 @@ public Class ReplayImage {
     }
 
     public Result<int,string> CaptureRest(string origin, string bearer, string sessionId, string output, CancellationToken token) {
-        string input = try CaptureInput(sessionId);
+        string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture\"}}";
+        return Send(origin, bearer, input, output, false, token);
+    }
+
+    public Result<int,string> NavigateRest(string origin, string bearer, string sessionId, string address, string output,
+                                           CancellationToken token) {
+        string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"navigate\",\"address\":"
+            + (try ReplayJson.Quote(address)) + "}}";
+        return Send(origin, bearer, input, output, true, token);
+    }
+
+    private Result<int,string> Send(string origin, string bearer, string input, string output, bool navigate, CancellationToken token) {
         var request = new ClientRequest { method = "POST", origin = origin, target = BrowserRoute };
         request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer)));
         request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
         request.body = ByteBuffer.FromUtf8(input);
-        return Capture(request, output, token);
-    }
-
-    private static Result<string,string> CaptureInput(string sessionId) {
-        string id = try ReplayJson.Quote(sessionId);
-        return Result<string,string>.Success("{\"id\":" + id + ",\"command\":{\"kind\":\"capture\"}}");
-    }
-
-    private Result<int,string> Capture(ClientRequest request, string output, CancellationToken token) {
         var sink = new ImageJsonSink(output, "image");
         var response = try HttpClient.SendStream(request, ImageJsonSink.MaximumBodyBytes, sink, token);
         if (response.status != 200 || response.bodyBytes != sink.BodyBytes())
@@ -49,6 +51,8 @@ public Class ReplayImage {
             var root = try json.Read(document, metadata, token);
             if (try json.Text(try json.Member(root, "image")) != "")
                 return Result<int,string>.Failure("browser capture lacked the streamed top-level image");
+            if (navigate && !(try reader.BoolValue(try json.Member(root, "ready"))))
+                return Result<int,string>.Failure("browser did not finish dense media navigation");
         } finally {
             json.Close(document);
         }

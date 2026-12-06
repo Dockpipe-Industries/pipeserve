@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpCli;
+
+public Record CliResult {
+    public string id;
+    public string output;
+}

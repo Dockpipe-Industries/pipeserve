@@ -48,6 +48,8 @@ public Class ImageJsonSink : IHttpBodySink {
                 try AppendImage(bytes, offset, end, token);
                 offset = end;
                 if (offset < bytes.Length) {
+                    if (metadata.Length == MaximumMetadataBytes)
+                        return Result<void,string>.Failure("browser response exceeded its metadata limit");
                     inImage = false;
                     imageClosed = true;
                     metadata.Add(34u);

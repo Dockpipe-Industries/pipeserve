@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+import PipeLang.Json;
+import PipeLang.Networking;
+import PipeServe.McpFixtureSupport;
+
+public Class FixtureBrowser {
+    private const string Action = "dockpipe.browser.action";
+
+    private JsonReader reader;
+    private FixtureJson json;
+    private FixtureWire wire;
+    private string address;
+
+    private FixtureBrowser(JsonReader reader, Array<string> arguments, string directory) {
+        this.reader = reader;
+        this.json = new FixtureJson(reader);
+        this.wire = new FixtureWire(reader, arguments, directory);
+        this.address = "http://" + arguments.At(7);
+    }
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        string directory = try Workspace.Create(arguments.At(6), token);
+        var result = Result<int,string>.Failure("browser fixture did not run");
+        var cleanup = Result<void,string>.Success();
+        var service = Json.CreateReader();
+        try {
+            var browser = new FixtureBrowser(service, arguments, directory);
+            result = browser.Verify(token);
+        } finally {
+            Json.ReleaseReader(service);
+            cleanup = Workspace.Dispose(directory);
+        }
+        if (result.IsSuccess && !cleanup.IsSuccess)
+            return Result<int,string>.Failure("browser workspace cleanup failed");
+        return result;
+    }
+
+    private Result<int,string> Verify(CancellationToken token) {
+        try wire.Connect(token);
+        var browser = try OpenBrowser(token);
+        var primary = Interact(browser, token);
+        var closed = CloseBrowser(browser, token);
+        if (!primary.IsSuccess) {
+            if (primary.IsCancelled)
+                return Result<int,string>.Cancelled(primary.Error);
+            return Result<int,string>.Failure(primary.Error);
+        }
+        if (closed.IsCancelled)
+            return Result<int,string>.Cancelled(closed.Error);
+        if (closed.IsFailure)
+            return Result<int,string>.Failure(closed.Error);
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<BrowserHandle,string> OpenBrowser(CancellationToken token) {
+        int catalogDocument = try json.Open();
+        try {
+            var catalog = try wire.Tool(catalogDocument, "dockpipe.browser.catalog", "{}", token);
+            if (try reader.Count(catalog) != 1)
+                return Result<BrowserHandle,string>.Failure("browser catalog did not expose exactly one grant");
+            var target = try json.Render(try json.Member(try reader.At(catalog, 0), "target"), token);
+            int openDocument = try json.Open();
+            try {
+                var opened = try wire.Tool(openDocument, "dockpipe.browser.open", target.DecodeUtf8(), token);
+                string id = try Text(opened, "id");
+                var closeInput = try json.Render(opened, token);
+                if (id == "")
+                    return Result<BrowserHandle,string>.Failure("browser did not publish a session ID");
+                return Result<BrowserHandle,string>.Success(BrowserHandle(id, target.DecodeUtf8(), closeInput.DecodeUtf8()));
+            } finally {
+                json.Close(openDocument);
+            }
+        } finally {
+            json.Close(catalogDocument);
+        }
+    }
+
+    private Result<void,string> Interact(BrowserHandle browser, CancellationToken token) {
+        try VerifyViewport(browser.id, token);
+        try Navigate(browser.id, token);
+        try wire.Connect(token);
+        try VerifyActive(browser, token);
+        try WaitForControl(browser.id, "Fixture control", token);
+        try ClickFilteredControl(browser.id, token);
+        try WaitForControl(browser.id, "Fixture activated", token);
+        try FindAndStop(browser.id, token);
+        return wire.ValidateFullCapture(browser.id, address + "/dense", token);
+    }
+
+    private Result<void,string> VerifyViewport(string id, CancellationToken token) {
+        string resize = try Command(id, "{\"kind\":\"viewport-resize\",\"width\":640,\"height\":480}");
+        string read = try Command(id, "{\"kind\":\"viewport\"}");
+        int document = try json.Open();
+        try {
+            var resized = try wire.Tool(document, Action, resize, token);
+            int restDocument = try json.Open();
+            try {
+                var observed = try wire.Rest(restDocument, Action, read, token);
+                try json.Match(resized, observed, "viewport", token);
+                var viewport = try json.Render(try json.Member(observed, "viewport"), token);
+                if (viewport.DecodeUtf8() != "{\"height\":480,\"width\":640}")
+                    return Result<void,string>.Failure("browser viewport did not match 640 by 480");
+                return Result<void,string>.Success();
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<void,string> Navigate(string id, CancellationToken token) {
+        string next = address + "/no-capture";
+        string go = try Command(id, "{\"kind\":\"navigation-go\",\"address\":" + (try FixtureJson.Quote(next)) + "}");
+        int document = try json.Open();
+        try {
+            var navigated = try wire.Tool(document, Action, go, token);
+            var start = try json.Member(navigated, "navigation_start");
+            if (!(try reader.BoolValue(try json.Member(navigated, "ready"))) ||
+                try reader.Count(start) != 1 || (try Text(start, "requested_address")) != next ||
+                (try reader.FindMember(navigated, "image")).HasValue)
+                return Result<void,string>.Failure("navigation-go did not report the accepted address without an image");
+        } finally {
+            json.Close(document);
+        }
+
+        string capture = try Command(id, "{\"kind\":\"navigate\",\"address\":" + (try FixtureJson.Quote(address)) + "}");
+        int captureDocument = try json.Open();
+        try {
+            var result = try wire.Call(captureDocument, Action, capture, token);
+            return wire.CheckFrame(result, token);
+        } finally {
+            json.Close(captureDocument);
+        }
+    }
+
+    private Result<void,string> VerifyActive(BrowserHandle browser, CancellationToken token) {
+        int mcpDocument = try json.Open();
+        try {
+            var active = try wire.Tool(mcpDocument, "dockpipe.browser.sessions", "{}", token);
+            if (try reader.Count(active) != 1)
+                return Result<void,string>.Failure("fresh client could not discover the browser session");
+            var record = try reader.At(active, 0);
+            var target = try json.Render(try json.Member(record, "target"), token);
+            var expiry = try json.Member(record, "expires_at");
+            if ((try Text(record, "id")) != browser.id || target.DecodeUtf8() != browser.target ||
+                try reader.Kind(expiry) == JsonKind.Null || try reader.ScalarLength(expiry) == 0)
+                return Result<void,string>.Failure("reconnected browser session changed its identity or grant");
+
+            int restDocument = try json.Open();
+            try {
+                var retained = try wire.Rest(restDocument, "dockpipe.browser.sessions", "{}", token);
+                return json.Match(active, retained, "reconnected browser session", token);
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(mcpDocument);
+        }
+    }
+
+    private Result<void,string> WaitForControl(string id, string name, CancellationToken token) {
+        string command = try Command(id, "{\"kind\":\"snapshot-controls\"}");
+        var deadline = Tcp.DeadlineAfter(3000);
+        while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
+            int document = try json.Open();
+            try {
+                var view = try wire.Tool(document, Action, command, token);
+                var viewSnapshot = try json.Member(view, "snapshot");
+                var elements = try json.Member(viewSnapshot, "elements");
+                int count = try reader.Count(elements);
+                for (int index = 0; index < count; index = index + 1) {
+                    var element = try reader.At(elements, index);
+                    if ((try Text(element, "role")) == "button" && (try Text(element, "name")) == name &&
+                        (try Nonempty(element, "ref")) && (try Nonempty(viewSnapshot, "id")))
+                        return Result<void,string>.Success();
+                }
+            } finally {
+                json.Close(document);
+            }
+            try wire.Wait(token);
+        }
+        return Result<void,string>.Failure("browser snapshot did not expose " + name);
+    }
+
+    private Result<void,string> ClickFilteredControl(string id, CancellationToken token) {
+        string request = try Command(id, "{\"kind\":\"snapshot-controls\",\"snapshot_filter\":{\"role\":\"button\","
+            + "\"name_contains\":\"FIXTURE CONTROL\",\"limit\":1}}");
+        int document = try json.Open();
+        string snapshotId = "";
+        string elementRef = "";
+        try {
+            var mcp = try wire.Tool(document, Action, request, token);
+            var viewSnapshot = try json.Member(mcp, "snapshot");
+            var elements = try json.Member(viewSnapshot, "elements");
+            if (try reader.Count(elements) != 1 || (try Text(try reader.At(elements, 0), "name")) != "Fixture control")
+                return Result<void,string>.Failure("filtered MCP snapshot lost the fixture control");
+
+            int restDocument = try json.Open();
+            try {
+                var rest = try wire.Rest(restDocument, Action, request, token);
+                var retained = try json.Member(rest, "snapshot");
+                var controls = try json.Member(retained, "elements");
+                try json.Match(elements, controls, "filtered accessibility controls", token);
+                snapshotId = (try json.Render(try json.Member(retained, "id"), token)).DecodeUtf8();
+                elementRef = (try json.Render(try json.Member(try reader.At(controls, 0), "ref"), token)).DecodeUtf8();
+                if (snapshotId == (try json.Render(try json.Member(viewSnapshot, "id"), token)).DecodeUtf8())
+                    return Result<void,string>.Failure("filtered snapshots reused an identity");
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(document);
+        }
+
+        string click = try Command(id, "{\"kind\":\"element-click\",\"snapshot_id\":" + snapshotId
+            + ",\"element_ref\":" + elementRef + "}");
+        int clickDocument = try json.Open();
+        try {
+            var result = try wire.Tool(clickDocument, Action, click, token);
+            if (!(try reader.BoolValue(try json.Member(result, "ready"))))
+                return Result<void,string>.Failure("reconnected client could not activate the browser control");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(clickDocument);
+        }
+    }
+
+    private Result<void,string> FindAndStop(string id, CancellationToken token) {
+        string find = try Command(id, "{\"kind\":\"find\",\"find\":{\"text\":\"Fixture activated\"}}");
+        int document = try json.Open();
+        try {
+            var found = try wire.Tool(document, Action, find, token);
+            var foundText = try json.Render(try json.Member(found, "find"), token);
+            if (foundText.DecodeUtf8() != "{\"matched\":true}" || (try reader.FindMember(found, "image")).HasValue)
+                return Result<void,string>.Failure("browser did not find the activated text without an image");
+        } finally {
+            json.Close(document);
+        }
+
+        string stop = try Command(id, "{\"kind\":\"navigation-stop\"}");
+        int stoppedDocument = try json.Open();
+        try {
+            var stopped = try wire.Tool(stoppedDocument, Action, stop, token);
+            var navigation = try json.Member(stopped, "navigation");
+            if ((try Text(navigation, "address")) != address + "/" || (try reader.FindMember(stopped, "image")).HasValue)
+                return Result<void,string>.Failure("stop loading did not preserve the active tab");
+            int restDocument = try json.Open();
+            try {
+                var rest = try wire.Rest(restDocument, Action, stop, token);
+                return json.Match(stopped, rest, "stop loading", token);
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(stoppedDocument);
+        }
+    }
+
+    private Result<void,string> CloseBrowser(BrowserHandle browser, CancellationToken token) {
+        int closeDocument = try json.Open();
+        try {
+            var closed = try wire.Tool(closeDocument, "dockpipe.browser.close", browser.closeInput, token);
+        } finally {
+            json.Close(closeDocument);
+        }
+        int listDocument = try json.Open();
+        try {
+            var sessions = try wire.Tool(listDocument, "dockpipe.browser.sessions", "{}", token);
+            if (try reader.Count(sessions) != 0)
+                return Result<void,string>.Failure("closed browser remained discoverable");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(listDocument);
+        }
+    }
+
+    private static Result<string,string> Command(string id, string arguments)
+        => Result<string,string>.Success("{\"id\":" + (try FixtureJson.Quote(id)) + ",\"command\":" + arguments + "}");
+
+    private Result<bool,string> Nonempty(JsonNode node, string name) {
+        var field = try reader.FindMember(node, name);
+        if (!field.HasValue)
+            return Result<bool,string>.Success(false);
+        var kind = try reader.Kind(field.Value);
+        if (kind == JsonKind.Null)
+            return Result<bool,string>.Success(false);
+        if (kind == JsonKind.String)
+            return Result<bool,string>.Success((try reader.ScalarLength(field.Value)) != 0);
+        return Result<bool,string>.Success(true);
+    }
+
+    private Result<string,string> Text(JsonNode node, string name) {
+        var read = json.Text(try json.Member(node, name));
+        if (read.IsFailure)
+            return Result<string,string>.Failure(name + ": " + read.Error);
+        return read;
+    }
+}

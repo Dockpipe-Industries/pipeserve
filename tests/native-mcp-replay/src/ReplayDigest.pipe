@@ -45,18 +45,24 @@ public Class ReplayDigest {
                 return Result<void,string>.Failure("invalid digest batch range");
 
             for (int index = offset; index < offset + count; index = index + 1)
-                try VerifyDescriptor(try reader.At(tools, index), expected, token);
+                try VerifyDescriptor(try reader.At(tools, index), expected, index == 0, token);
             return Result<void,string>.Success();
         } finally {
             json.Close(document);
         }
     }
 
-    private Result<void,string> VerifyDescriptor(JsonNode descriptor, JsonNode expected, CancellationToken token) {
+    private Result<void,string> VerifyDescriptor(JsonNode descriptor, JsonNode expected, bool first, CancellationToken token) {
         string name = try json.Text(try json.Member(descriptor, "name"));
         string expectedDigest = try json.Text(try json.Member(expected, name));
         var options = new JsonRenderOptions { maximumBytes = MaximumPageBytes, ascii = true };
+        if (first) {
+            var rejected = Json.RenderValue(reader, descriptor, new JsonRenderOptions { maximumBytes = 1 }, token);
+            if (!rejected.IsFailure || rejected.Error != "json.render.byte_limit")
+                return Result<void,string>.Failure("descriptor renderer exceeded its output limit");
+        }
         var canonical = try Json.RenderValue(reader, descriptor, options, token);
+        try VerifyRoundTrip(canonical, options, token);
         var digest = Sha256.Hash(canonical, token);
         if (digest.IsCancelled)
             return Result<void,string>.Cancelled(digest.Error.code);
@@ -66,6 +72,19 @@ public Class ReplayDigest {
             return Result<void,string>.Failure("discovery hash differed for " + name);
 
         return Result<void,string>.Success();
+    }
+
+    private Result<void,string> VerifyRoundTrip(ByteBuffer source, JsonRenderOptions options, CancellationToken token) {
+        int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumPageBytes });
+        try {
+            var restored = try json.Read(document, source, token);
+            var rendered = try Json.RenderValue(reader, restored, options, token);
+            if (rendered != source)
+                return Result<void,string>.Failure("descriptor rendering changed across JSON roundtrip");
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
     }
 
     public static string Hex(ByteBuffer bytes) {

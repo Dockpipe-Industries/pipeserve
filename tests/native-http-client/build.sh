@@ -100,6 +100,10 @@ if [ "${1:-replay}" = mcp-replay ]; then
     fixture_project=$(CDPATH='' cd -- "$root/../native-mcp-fixture" && pwd)
     compile McpFixture "$replay_references" "$provider/native.json" "$replay_provider_pin" \
         "$fixture_project" PipeServe.McpFixture
+    compile FixtureRegistry "$replay_references" "$provider/native.json" "$replay_provider_pin" \
+        "$fixture_project" PipeServe.McpRegistry
+    compile FixtureCli "$replay_references" "$provider/native.json" "$replay_provider_pin" \
+        "$fixture_project" PipeServe.McpCli
     exit 0
 fi
 

@@ -75,6 +75,22 @@ public Class ReplayPng {
         return Result<void,string>.Success();
     }
 
+    public static Result<int,string> DecodeFile(string path, string output, string directory, string executable,
+                                               CancellationToken token) {
+        var encoded = try File.ReadBytes(path, 32768, token);
+        var decoded = try DecodeEncoded(encoded, directory, executable, true, token);
+        try File.WriteBytesAtomic(output, decoded, 32768, token);
+        return Result<int,string>.Success(decoded.Length);
+    }
+
+    public static Result<int,string> CheckSmall(string path, string directory, string executable, CancellationToken token) {
+        var encoded = try File.ReadBytes(path, 65536, token);
+        var decoded = try DecodeEncoded(encoded, directory, executable, true, token);
+        if (!HasSignature(decoded))
+            return Result<int,string>.Failure("projected browser frame lacked a PNG signature");
+        return Result<int,string>.Success(0);
+    }
+
     private static pure bool HasSignature(ByteBuffer bytes) {
         var signature = ByteBuffer.Empty();
         signature.Add(137u);

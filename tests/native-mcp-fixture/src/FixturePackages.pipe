@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpCli;
+
+import PipeLang.Processes;
+import PipeServe.McpFixtureSupport;
+
+public Class FixturePackages {
+    public const string WorkflowEntry = "workflows/fixture/config.yml";
+    public const string Message = "PipeServe installed package fixture\n";
+    public const string DependencyMarker = "reviewed-pipeserve-dependency\n";
+
+    private string staging;
+    private string globalRoot;
+
+    public FixturePackages(string staging, string globalRoot) {
+        this.staging = staging;
+        this.globalRoot = globalRoot;
+    }
+
+    public Result<string,string> Workflow(bool dependency, CancellationToken token) {
+        string prefix = staging + "/workflows/fixture";
+        try Mkdir(prefix + "/assets", token);
+        string metadata = "schema: 1\nkind: workflow\nname: fixture\nversion: 1.0.0\nallow_clone: true\n";
+        string steps = "steps:\n  - kind: host\n    cmd: cat \"$DOCKPIPE_WORKFLOW_DIR/assets/message.txt\"\n";
+        if (dependency) {
+            metadata = metadata + "requires_resolvers: [dependency]\n";
+            steps = "steps:\n  - kind: host\n    run: scripts/dependency/report.sh\n";
+        }
+        try Write(prefix + "/package.yml", metadata, token);
+        try Write(prefix + "/config.yml", "name: fixture\nimports: [steps.yml]\n", token);
+        try Write(prefix + "/steps.yml", steps, token);
+        try Write(prefix + "/assets/message.txt", Message, token);
+        return Archive("workflow", "fixture", token);
+    }
+
+    public Result<string,string> Dependency(bool changed, CancellationToken token) {
+        string prefix = staging + "/resolvers/dependency";
+        try Mkdir(prefix + "/assets/scripts", token);
+        try Write(prefix + "/package.yml", "kind: resolver\nname: dependency\nversion: 1.0.0\n", token);
+        try Write(prefix + "/profile", "# resolver fixture\n", token);
+        string script = "#!/bin/sh\necho reviewed-pipeserve-dependency > \"$DOCKPIPE_WORKDIR/report.txt\"\n"
+            + "cat \"$DOCKPIPE_WORKDIR/report.txt\"\n";
+        if (changed)
+            script = "#!/bin/sh\nexit 83\n";
+        try Write(prefix + "/assets/scripts/report.sh", script, token);
+        return Archive("resolver", "dependency", token);
+    }
+
+    public static Result<string,string> Pin(string path, CancellationToken token) {
+        var bytes = try File.ReadBytes(path, 32768, token);
+        return FixtureDigest.Hash(bytes, token);
+    }
+
+    private Result<string,string> Archive(string kind, string name, CancellationToken token) {
+        string category = kind + "s";
+        string store = globalRoot + "/packages/" + category;
+        try Mkdir(store, token);
+        string destination = store + "/dockpipe-" + kind + "-" + name + "-1.0.0.tar.gz";
+        try Run("/usr/bin/tar", ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "-czf", destination,
+            "-C", staging, category + "/" + name], token);
+        return Result<string,string>.Success(destination);
+    }
+
+    private Result<void,string> Mkdir(string path, CancellationToken token)
+        => Run("/usr/bin/mkdir", ["-p", "--", path], token);
+
+    private static Result<void,string> Write(string path, string text, CancellationToken token)
+        => File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(text), 4096, token);
+
+    private Result<void,string> Run(string tool, Array<string> arguments, CancellationToken token) {
+        var result = Process.Run(tool, arguments, staging, 5000, 0, 4096, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("fixture package setup cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<void,string>.Failure("fixture package setup failed: " + result.stderr.DecodeUtf8());
+        return Result<void,string>.Success();
+    }
+}

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+import PipeServe.McpFixtureSupport;
+
+public Class FixtureRegistry {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 9)
+            return Result<int,string>.Failure("expected registry check, origins, identity, replay, workspace, scope and provider directory");
+        var reader = Json.CreateReader();
+        try {
+            var wire = new FixtureWire(reader, arguments, arguments.At(6));
+            try wire.Connect(token);
+            if (arguments.At(0) == "registry-files") {
+                var files = new RegistryFiles(reader, wire, arguments.At(7));
+                try files.Run(token);
+            } else if (arguments.At(0) == "registry-git") {
+                var git = new RegistryGit(reader, wire, arguments.At(7));
+                try git.Run(token);
+            } else {
+                var controls = new RegistryControls(reader, wire);
+                try controls.Run(arguments.At(7), arguments.At(8), token);
+            }
+            return Result<int,string>.Success(0);
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+}

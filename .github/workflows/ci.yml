@@ -26,7 +26,7 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep strace unzip
+          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev llvm openssl python3 ripgrep strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -204,6 +204,34 @@ jobs:
             "$PWD/tests/native-mcp-replay/legacy-tool-descriptors.sha256.json")"
           test "$result" = 0
           printf '%s\n' 'Native direct and installed MCP paths each matched all 129 descriptor hashes'
+      - name: Qualify managed native MCP registry and reviewed CLI
+        run: |
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-controls.XXXXXXXX")"
+          trap 'rmdir "$scratch"' EXIT
+          proof="$RUNNER_TEMP/pipeserve-native-mcp"
+          run() {
+            result="$(timeout --kill-after=5s 180s "$proof/McpFixture" \
+              "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" \
+              /usr/bin/openssl "$1" "$proof/$2")"
+            test "$result" = 0
+            printf 'Native %s replay passed\n' "$1"
+          }
+          run registry FixtureRegistry
+          run cli FixtureCli
+      - name: Qualify the managed native Chromium browser replay
+        run: |
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/pipeserve-native-browser.XXXXXXXX")"
+          trap 'rmdir "$scratch"' EXIT
+          chromium="$(command -v google-chrome)"
+          test -x "$chromium"
+          proof="$RUNNER_TEMP/pipeserve-native-mcp"
+          result="$(timeout --kill-after=5s 170s "$proof/McpFixture" \
+            "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$proof/McpReplay" /usr/bin/openssl \
+            browser "$proof/BrowserPeer" "$chromium" "$proof/McpFixture")"
+          test "$result" = 0
+          printf '%s\n' 'Native Chromium lifecycle, streamed PNG and MCP/REST page parity passed'
       - name: Run the native MCP replay and pinned browser baseline
         run: |
           export DOCKPIPE_MCP_TEST_CHROMIUM="$(command -v google-chrome)"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.McpFixture;
 
-import PipeLang.Crypto;
+import PipeServe.McpFixtureSupport;
 import PipeLang.Networking;
 import PipeLang.Processes;
 
@@ -13,7 +13,7 @@ public Class FixtureCatalog {
                                                string directory, string credentials, string consumer, string globalRoot,
                                                CancellationToken token) {
         var content = try File.ReadBytes(archive, MaximumArchiveBytes, token);
-        string digest = try ReplayCertificates.Hash(content, token);
+        string digest = try FixtureDigest.Hash(content, token);
         if (digest != expected)
             return Result<void,string>.Failure("MCP workflow archive failed its SHA-256 pin");
 

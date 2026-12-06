@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixtureSupport;
+
+import PipeLang.Json;
+import PipeLang.Processes;
+
+public Class FixtureWire {
+    private const string Prefix = "/api/v1/capabilities/";
+
+    private JsonReader reader;
+    private FixtureJson json;
+    private string origin;
+    private string restOrigin;
+    private string bearer;
+    private string credentials;
+    private string executable;
+    private string directory;
+
+    public FixtureWire(JsonReader reader, Array<string> arguments, string directory) {
+        this.reader = reader;
+        this.json = new FixtureJson(reader);
+        this.origin = arguments.At(1);
+        this.restOrigin = arguments.At(2);
+        this.bearer = arguments.At(3);
+        this.credentials = arguments.At(4);
+        this.executable = arguments.At(5);
+        this.directory = directory;
+    }
+
+    public Result<JsonNode,string> Call(int document, string name, string arguments, CancellationToken token) {
+        return CallTool(document, name, arguments, false, token);
+    }
+
+    public Result<JsonNode,string> RejectedTool(int document, string name, string arguments, CancellationToken token) {
+        return CallTool(document, name, arguments, true, token);
+    }
+
+    private Result<JsonNode,string> CallTool(int document, string name, string arguments, bool rejected,
+                                            CancellationToken token) {
+        string input = directory + "/browser-request.json";
+        string output = directory + "/browser-response.json";
+        string parameters = "{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}";
+        try File.WriteBytesAtomic(input, ByteBuffer.FromUtf8(parameters), 16384, token);
+        try Run(["legacy-rpc", origin, bearer, credentials, input, output], "0", 10000, token);
+
+        var body = try File.ReadBytes(output, 65536, token);
+        var envelope = try json.Read(document, body, token);
+        var id = try json.Member(envelope, "id");
+        if ((try json.Text(try json.Member(envelope, "jsonrpc"))) != "2.0" ||
+            try reader.Kind(id) != JsonKind.Number || (try reader.ScalarSlice(id, 0, try reader.ScalarLength(id))).DecodeUtf8() != "1")
+            return Result<JsonNode,string>.Failure("browser call changed its RPC envelope");
+        var result = try json.Member(envelope, "result");
+        var failed = try reader.FindMember(result, "isError");
+        bool hasError = failed.HasValue && try reader.BoolValue(failed.Value);
+        if (hasError != rejected)
+            return Result<JsonNode,string>.Failure("unexpected MCP tool result for " + name);
+        return Result<JsonNode,string>.Success(result);
+    }
+
+    public Result<JsonNode,string> Tool(int document, string name, string arguments, CancellationToken token) {
+        var result = try Call(document, name, arguments, token);
+        return json.Member(try json.Member(result, "structuredContent"), "result");
+    }
+
+    public Result<JsonNode,string> Rest(int document, string tool, string arguments, CancellationToken token) {
+        return Request(document, "POST", Prefix + tool, arguments, 200, token);
+    }
+
+    public Result<JsonNode,string> Request(int document, string method, string route, string arguments,
+                                          int status, CancellationToken token) {
+        return RequestAs(document, bearer, method, route, arguments, status, token);
+    }
+
+    public Result<JsonNode,string> RequestAs(int document, string credentialsFile, string method, string route,
+                                            string arguments, int status, CancellationToken token) {
+        string input = directory + "/browser-rest-request.json";
+        string output = directory + "/browser-rest-response.json";
+        try File.WriteBytesAtomic(input, ByteBuffer.FromUtf8(arguments), 16384, token);
+        try Run(["rest-rpc", restOrigin, credentialsFile, method, route, input, output, string.FromInt(status)], "0", 10000, token);
+        if (status >= 400)
+            return json.Read(document, ByteBuffer.FromUtf8("{}"), token);
+        var bytes = try File.ReadBytes(output, 65536, token);
+        return json.Read(document, bytes, token);
+    }
+
+    public Result<ByteBuffer,string> Decode(JsonNode data, int maximum, CancellationToken token) {
+        int length = try reader.ScalarLength(data);
+        if (try reader.Kind(data) != JsonKind.String || length <= 0 || length > maximum)
+            return Result<ByteBuffer,string>.Failure("fixture response exceeded scoped base64 limit");
+        var encoded = try reader.ScalarSlice(data, 0, length);
+        string input = directory + "/encoded-base64";
+        string output = directory + "/decoded-bytes";
+        try File.WriteBytesAtomic(input, encoded, maximum, token);
+        int count = try Number(["decode-buffer", input, output, directory, executable], 16000, token);
+        var decoded = try File.ReadBytes(output, maximum, token);
+        if (decoded.Length != count)
+            return Result<ByteBuffer,string>.Failure("fixture decoder returned the wrong byte count");
+        return Result<ByteBuffer,string>.Success(decoded);
+    }
+
+    public Result<void,string> Connect(CancellationToken token) {
+        return Run(["connect", origin, bearer, credentials], "0", 10000, token);
+    }
+
+    public Result<void,string> CheckFrame(JsonNode result, CancellationToken token) {
+        var content = try json.Member(result, "content");
+        int count = try reader.Count(content);
+        bool found = false;
+        for (int index = 0; index < count; index = index + 1) {
+            var item = try reader.At(content, index);
+            if ((try json.Text(try json.Member(item, "type"))) == "image") {
+                if (found || (try json.Text(try json.Member(item, "mimeType"))) != "image/png")
+                    return Result<void,string>.Failure("browser did not project a single image/png");
+                var data = try json.Member(item, "data");
+                int length = try reader.ScalarLength(data);
+                if (length <= 0 || length > 65536 || try reader.Kind(data) != JsonKind.String)
+                    return Result<void,string>.Failure("browser image omitted bounded base64 data");
+                var encoded = try reader.ScalarSlice(data, 0, length);
+                string path = directory + "/small-png.base64";
+                try File.WriteBytesAtomic(path, encoded, 65536, token);
+                try Run(["check-small-png", path, directory, executable], "0", 15000, token);
+                found = true;
+            }
+        }
+        if (!found)
+            return Result<void,string>.Failure("browser returned no PNG frame");
+        var metadata = try json.Member(try json.Member(result, "structuredContent"), "result");
+        if ((try reader.FindMember(metadata, "image")).HasValue)
+            return Result<void,string>.Failure("MCP duplicated the PNG in browser metadata");
+        return Result<void,string>.Success();
+    }
+
+    public Result<void,string> ValidateFullCapture(string id, string address, CancellationToken token) {
+        string navigation = try Workspace.CreateDirectory(directory, "navigation", token);
+        var navigated = try Number(["navigate-rest", restOrigin, bearer, credentials, id, navigation, address], 10000, token);
+        if (navigated <= 0)
+            return Result<void,string>.Failure("dense navigation yielded no image");
+        string exchange = try Workspace.CreateDirectory(directory, "capture", token);
+        int parts = try Number(["capture-rest", restOrigin, bearer, credentials, id, exchange], 10000, token);
+        int size = try Number(["decode-image", exchange, executable, string.FromInt(parts)], 85000, token);
+        string extent = string.FromInt(size);
+        try Run(["screenshot-export", origin, bearer, credentials, id, exchange, string.FromInt(parts)], extent, 10000, token);
+        for (int offset = 0; offset < size; offset = offset + 16384) {
+            int length = size - offset;
+            if (length > 16384)
+                length = 16384;
+            try Run(["screenshot-chunk", origin, bearer, credentials, id, exchange, executable, restOrigin,
+                string.FromInt(offset), extent], string.FromInt(length), 15000, token);
+        }
+        try VerifyRejections(exchange, id, extent, token);
+        return Result<void,string>.Success();
+    }
+
+    private Result<void,string> VerifyRejections(string exchange, string id, string extent, CancellationToken token) {
+        string invalid = exchange + "/invalid-base64";
+        string rejected = exchange + "/rejected-bytes";
+        try File.WriteBytesAtomic(invalid, ByteBuffer.FromUtf8("abc"), 16, token);
+        try ExpectFailure(["decode", invalid, rejected], "invalid base64 length", token);
+        try File.WriteBytesAtomic(invalid, ByteBuffer.FromUtf8("A!AA"), 16, token);
+        try ExpectFailure(["decode", invalid, rejected], "invalid base64 alphabet", token);
+
+        string first = exchange + "/png-0";
+        var original = try File.ReadBytes(first, 12288, token);
+        var changed = ByteBuffer.Empty();
+        changed.Add(0u);
+        changed.Append(original.Slice(1, original.Length - 1));
+        try File.WriteBytesAtomic(first, changed, 12288, token);
+        var different = ExpectFailure(["screenshot-chunk", origin, bearer, credentials, id, exchange, executable,
+            restOrigin, "0", extent], "screenshot chunk differed at offset 0", token);
+        try File.WriteBytesAtomic(first, original, 12288, token);
+        return different;
+    }
+
+    private Result<void,string> ExpectFailure(Array<string> arguments, string error, CancellationToken token) {
+        var result = Process.Run(executable, arguments, directory, 15000, 16, 4096, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("browser rejection check cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode == 0 || result.cleanupError != 0 ||
+            result.stderr.IndexOf(ByteBuffer.FromUtf8(error), 0) < 0)
+            return Result<void,string>.Failure("browser replay did not reject " + error);
+        return Result<void,string>.Success();
+    }
+
+    public Result<void,string> Wait(CancellationToken token) {
+        var result = Process.Run("/usr/bin/sleep", ["0.05"], directory, 1000, 0, 0, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("browser snapshot wait cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<void,string>.Failure("browser snapshot wait failed");
+        return Result<void,string>.Success();
+    }
+
+    private Result<int,string> Number(Array<string> arguments, int timeout, CancellationToken token) {
+        var response = try Invoke(arguments, timeout, token);
+        int length = response.Length;
+        if (length <= 1 || length > 8 || response.At(length - 1) != 10u)
+            return Result<int,string>.Failure("browser replay worker did not publish a bounded number");
+        int count = 0;
+        for (int offset = 0; offset < length - 1; offset = offset + 1) {
+            int digit = int.FromUInt32(response.At(offset)) - 48;
+            if (digit < 0 || digit > 9)
+                return Result<int,string>.Failure("browser replay worker returned an invalid number");
+            count = count * 10 + digit;
+        }
+        return Result<int,string>.Success(count);
+    }
+
+    private Result<void,string> Run(Array<string> arguments, string expected, int timeout, CancellationToken token) {
+        var response = try Invoke(arguments, timeout, token);
+        if (response.DecodeUtf8() != expected + "\n")
+            return Result<void,string>.Failure("browser replay worker reported an unexpected count");
+        return Result<void,string>.Success();
+    }
+
+    private Result<ByteBuffer,string> Invoke(Array<string> arguments, int timeout, CancellationToken token) {
+        var result = Process.Run(executable, arguments, directory, timeout, 16, 4096, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<ByteBuffer,string>.Cancelled("browser replay worker cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<ByteBuffer,string>.Failure("browser replay worker failed: " + result.stderr.DecodeUtf8());
+        return Result<ByteBuffer,string>.Success(result.stdout);
+    }
+}

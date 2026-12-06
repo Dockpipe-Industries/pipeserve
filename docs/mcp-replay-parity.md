@@ -9,10 +9,10 @@ Linux x64 CI workflow with Chromium enabled.
 | --- | --- |
 | `inventory_contract.py` selects the checksummed workflow archive, installs it from the TLS catalog, starts the installed package, and compares every descriptor. | The managed native fixture verifies the archive SHA-256, serves the TLS catalog and launches the direct and installed adapters in scoped workspaces. `ReplayInventory` negotiates the legacy protocol, checks notification status and JSON-RPC identity, rejects repeated cursors, missing or duplicate names, requires multiple pages and exactly 129 results, and compares each canonical digest in `ReplayDigest` using installed SHA-256. |
 | `adapter_contract.py` streams a full REST capture of the dense page and compares its metadata and bytes with the MCP and REST screenshot export. | `ReplayImage` streams the reference into bounded parts. `ReplayPng` validates and decodes the PNG, and `ReplayScreenshot` verifies the exported dimensions, size and digest, then compares every chunk’s metadata, offset and bytes. The first chunk goes through MCP and the rest go through loopback REST. CI compares the streamed result with the original replay on the same browser session. |
-| `adapter_contract.py` checks browser grant, viewport, navigation, PNG projection, discovery from a second client, accessibility snapshot, click, find, stop and close. | The pinned baseline exercises the browser lifecycle around the native capture and export. |
-| `mcp_contract.py` checks direct authenticated negotiation, preview and full request limits, workflow validation and planning, review, operator approval, idempotency, reconnect, events, artifacts, broker monitoring and cancellation. | `ReplayApproval`, `ReplayRun`, `ReplayArtifact` and `ReplayCancellation` verify approvals, reconnect, broker results, preview artifacts and ordered cancellation in the native fixture. The original driver still runs both pinned wire profiles, including its discovery assertions. |
+| `adapter_contract.py` checks browser grant, viewport, navigation, PNG projection, discovery from a second client, accessibility snapshot, click, find, stop and close. | `FixtureBrowser` owns the live browser session through grant discovery, viewport, navigation, projection, reconnect, accessibility actions, find, stop and close. It uses the pinned dense page for the complete capture and readback. |
+| `mcp_contract.py` checks direct authenticated negotiation, preview and full request limits, workflow validation and planning, review, operator approval, idempotency, reconnect, events, artifacts, broker monitoring and cancellation. | `ReplayApproval`, `ReplayRun`, `ReplayArtifact` and `ReplayCancellation` verify approvals, reconnect, broker results, preview artifacts and ordered cancellation in the native fixture. The direct discovery inventory independently verifies the fixed workflow tools, cursor progress and pinned hashes. |
 | `modern_contract.py` checks per-request discovery, public metadata, absence of session cookies, workflow review, REST approval and second-client monitoring. | `ReplayModern` verifies advertisement, per-request headers and metadata, discovery, approval, start and monitoring in the native fixture. |
-| `adapter_contract.py` checks credential refusal, registry and scoped capabilities, policy preview, workspace reads and writes, Git conflict review, reviewed CLI and package dependency retention. | The pinned baseline continues to exercise these assertions through the installed wire client. |
+| `adapter_contract.py` checks credential refusal, registry and scoped capabilities, policy preview, workspace reads and writes, Git conflict review, reviewed CLI and package dependency retention. | `McpFixture` rejects a missing client identity. `FixtureRegistry` checks remote schemas, dependency review, process identity, activity, scoped sessions, Access Matrix preview, binary paging and patching, and stale Git conflict review. `FixtureCli` retains exact operator argv, denied unapproved starts, reviewed package execution and clone, and dependency bytes after archive replacement. |
 
 The discovery map is copied from the pinned acceptance scripts. Its SHA-256 is
 `d45e96bb05d84642bb4d3371c317b72cda7423c64aa14ca971de810df153ad15`.
@@ -37,9 +37,23 @@ invocation. Each worker has an independent deadline and output limit.
 The build entry is `tests/native-http-client/build.sh mcp-replay`. It compiles
 `PipeServe.McpReplay.McpReplay.Run` with installed PipeLang Native, Networking,
 TLS, Processes and JSON, installed PipeServe common and native client
-libraries, and the standalone PipeLang SHA-256 binding. The build also compiles `PipeServe.McpFixture.McpFixture.Run` from
+libraries, and the standalone PipeLang SHA-256 binding. The build also compiles
+`PipeServe.McpFixture.McpFixture.Run` from
 `tests/native-mcp-fixture` to launch the runtime and direct adapter, create
 private short-lived credentials, and verify the ready addresses and cleanup.
-The browser CI command passes the replay binary to the existing qualification driver using
-`--native-replay`. The baseline remains active while the native lifecycle,
-workflow and capability assertions are being ported.
+Its first six arguments are the REST runtime, direct adapter, private scratch
+root, `McpReplay` executable, OpenSSL executable and scenario. Each artifact
+comes from the explicitly selected Linux x64 inputs.
+
+| Scenario | Additional arguments |
+| --- | --- |
+| `modern`, `approval`, `approval-preview`, `cancellation` | None |
+| `inventory` | `CatalogPeer`, the workflow archive, its exact SHA-256, and the descriptor map |
+| `registry` | `FixtureRegistry` executable |
+| `cli` | `FixtureCli` executable |
+| `browser` | `BrowserPeer`, Chromium executable, and the `McpFixture` executable |
+
+During cutover, the original browser replay also calls the native binary
+through `--native-replay` to compare its full decoded PNG and metadata with
+the native stream on the same Chromium session. The Linux job installs
+Bubblewrap so the pinned runtime can start Chromium with browser isolation.
