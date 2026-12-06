@@ -188,10 +188,14 @@ public Class RegistryControls {
             var proposed = try json.Member(preview, "proposed");
             var first = try reader.At(try json.Member(proposed, "rules"), 0);
             var edited = try json.Render(try json.Member(first, "grants"), token);
+            if ((try Text(proposed, "sha256")) == initial || edited.DecodeUtf8() != grants)
+                return Result<void,string>.Failure("Access Matrix preview returned the wrong grants or hash");
+
+            try MatchRest(preview, tool, input, token);
             var onDisk = try File.ReadBytes(path, 4096, token);
-            if ((try Text(proposed, "sha256")) == initial || edited.DecodeUtf8() != grants || onDisk != contents)
-                return Result<void,string>.Failure("Access Matrix preview changed grants or wrote the source file");
-            return MatchRest(preview, tool, input, token);
+            if (onDisk != contents)
+                return Result<void,string>.Failure("Access Matrix preview wrote the source file");
+            return Result<void,string>.Success();
         } finally {
             json.Close(previewDocument);
         }

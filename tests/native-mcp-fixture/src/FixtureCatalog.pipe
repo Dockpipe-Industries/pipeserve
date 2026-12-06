@@ -30,15 +30,30 @@ public Class FixtureCatalog {
 
         var result = Result<void,string>.Failure("TLS catalog did not serve the archive");
         var stopped = startup;
+        bool exited = false;
         try {
             string port = try Ready(directory + "/port", directory, 5, token);
             result = InstallFromPeer(runtime, port, credentials, consumer, globalRoot, digest, token);
+            if (result.IsSuccess) {
+                // The catalog publishes readiness to a file and leaves stdout empty.
+                // The SDK reports its natural exit through the unused stdout observation.
+                var observed = Process.ReadReady(startup.handle, 64, 5000, token);
+                exited = observed.outcome == ManagedProcessOutcome.Exited;
+                if (observed.outcome == ManagedProcessOutcome.Cancelled)
+                    result = Result<void,string>.Cancelled("TLS catalog exit wait cancelled");
+                else if (!exited || observed.exitCode != 0)
+                    result = Result<void,string>.Failure("TLS catalog did not exit cleanly: " + observed.stderr.DecodeUtf8());
+            }
         } finally {
-            stopped = Process.Stop(startup.handle, 5000, 5000);
+            // Stop consumes the managed handle even after a natural exit.
+            int grace = 5000;
+            if (exited)
+                grace = 0;
+            stopped = Process.Stop(startup.handle, grace, 5000);
         }
         if (result.IsSuccess && (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0 ||
             stopped.exitCode != 0 || stopped.signal != 0))
-            return Result<void,string>.Failure("TLS catalog did not retire cleanly: " + stopped.stderr.DecodeUtf8());
+            return Result<void,string>.Failure("TLS catalog did not reap cleanly: " + stopped.stderr.DecodeUtf8());
         return result;
     }
 

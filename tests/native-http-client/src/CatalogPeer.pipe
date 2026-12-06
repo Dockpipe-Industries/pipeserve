@@ -9,9 +9,9 @@ public Class CatalogPeer {
     private const int MaximumHeaderBytes = 16384;
     private const int TransferChunkBytes = 16384;
 
-    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+    public static Result<void,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 3)
-            return Result<int,string>.Failure("expected catalog directory, fixture credentials and archive filename");
+            return Result<void,string>.Failure("expected catalog directory, fixture credentials and archive filename");
 
         string directory = arguments.At(0);
         string credentials = arguments.At(1);
@@ -37,7 +37,7 @@ public Class CatalogPeer {
             if (closed.outcome != TcpOutcome.Success)
                 throw Error("catalog could not release listener");
         }
-        return Result<int,string>.Success(0);
+        return Result<void,string>.Success();
     }
 
     private static void Serve(int listener, int deadline, ByteBuffer certificate, ByteBuffer privateKey,

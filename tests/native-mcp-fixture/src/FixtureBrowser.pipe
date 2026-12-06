@@ -98,7 +98,7 @@ public Class FixtureBrowser {
             int restDocument = try json.Open();
             try {
                 var observed = try wire.Rest(restDocument, Action, read, token);
-                try json.Match(resized, observed, "viewport", token);
+                try json.Match(resized, observed, "viewport response", token);
                 var viewport = try json.Render(try json.Member(observed, "viewport"), token);
                 if (viewport.DecodeUtf8() != "{\"height\":480,\"width\":640}")
                     return Result<void,string>.Failure("browser viewport did not match 640 by 480");
