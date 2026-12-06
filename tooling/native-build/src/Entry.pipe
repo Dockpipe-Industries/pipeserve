@@ -12,13 +12,14 @@ public Class Entry {
         if (values.Count == 0)
             return Usage();
         string operation = values.At(0);
-        if (operation == "mcp-build") {
+        bool replayBuild = operation == "mcp-build" || operation == "mcp-build-with-baseline";
+        if (replayBuild) {
             if (values.Count != 18)
                 return Result<int,string>.Failure("mcp-build requires the installed client prefix and crypto paths and pins");
         } else if (values.Count != 13) {
             return Usage();
         }
-        if (operation != "install" && operation != "test" && operation != "test-hybrid" && operation != "test-installed" && operation != "mcp-build")
+        if (operation != "install" && operation != "test" && operation != "test-hybrid" && operation != "test-installed" && !replayBuild)
             return Usage();
         var inputs = try BuildArguments.Parse(values, token);
         try SdkAdmission.Verify(inputs, token);
@@ -30,10 +31,10 @@ public Class Entry {
         try {
             if (operation == "test-installed") {
                 try ClientBuild.Compile(inputs, inputs.output, work, operation, token);
-            } else if (operation == "mcp-build") {
+            } else if (replayBuild) {
                 string staged = work + "/bin";
                 try Command.Execute("/usr/bin/mkdir", ["--", staged], "/", 3000, token);
-                try ReplayBuild.Compile(inputs, values, work, staged, token);
+                try ReplayBuild.Compile(inputs, values, work, staged, operation == "mcp-build-with-baseline", token);
                 try Publish(staged, inputs.output, token);
             } else {
                 try Install(inputs, work, operation, token);

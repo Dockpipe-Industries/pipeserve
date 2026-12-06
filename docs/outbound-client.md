@@ -303,7 +303,9 @@ replay and its browser parity.
 The replay integration uses the same compiled runner. The CI argument files
 for `mcp-build` name the installed client package, crypto source descriptor,
 and both native dependency manifests with their SHA-256 pins. Only the six
-compiled fixture executables are published. The `mcp` argument files select
+compiled fixture executables are published by `mcp-build`. During parity
+qualification, `mcp-build-with-baseline` also builds `WireRequest` and
+`McpDescriptors` into the same prefix. The `mcp` argument files select
 workflows, inventory, controls, or browser qualification with bounded child
 processes and a private temporary directory. The pinned baseline remains
 active while #20 completes qualification.

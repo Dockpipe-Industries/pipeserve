@@ -150,22 +150,9 @@ jobs:
       - name: Audit the outbound build, install, and test process tree
         shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
         run: ${{ github.workspace }}/.ci-pipeserve-native.exec
-      - name: Provision the pinned SHA-256 binding and baseline fixtures
+      - name: Provision the pinned SHA-256 binding
         run: |
           digest() { sha256sum "$1" | cut -d " " -f 1; }
-          export PIPELANG_TLS_DEPENDENCIES="$PIPE_SERVE_NATIVE_PROVIDER/native.json"
-          export PIPELANG_TLS_SHA256="$PIPE_SERVE_NATIVE_PROVIDER_SHA256"
-          export PIPESERVE_PREFIX="$RUNNER_TEMP/pipeserve-installed-client"
-          PIPESERVE_COMMON_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client/library.json")"
-          export PIPESERVE_COMMON_SHA256
-          PIPESERVE_NATIVE_SHA256="$(digest "$PIPESERVE_PREFIX/share/pipeserve/client-native/library.json")"
-          export PIPESERVE_NATIVE_SHA256
-          export PIPELANG_PREFIX="$PIPE_SERVE_SDK_PREFIX"
-          export PIPELANG_SDK_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256"
-          export PIPELANG_LINK_SDK="$PIPE_SERVE_POLICY_LINK_SDK"
-          PIPELANG_LINK_SDK_SHA256="$(cat "$PIPELANG_LINK_SDK/link-sdk.sha256")"
-          export PIPELANG_LINK_SDK_SHA256
-          export PIPELANG_LLC="$PIPE_SERVE_POLICY_LLC"
           crypto_source="$PWD/.ci-pipelang/modules/crypto"
           crypto_provider="$RUNNER_TEMP/pipelang-replay-crypto-provider"
           crypto_install="$RUNNER_TEMP/pipelang-replay-crypto-install"
@@ -179,9 +166,9 @@ jobs:
           jq -n --arg artifact "$crypto_archive_pin" --arg lock "$crypto_lock_pin" \
             '{target: "x86_64-unknown-linux-gnu", artifact_sha256: $artifact, lock_sha256: $lock}' > "$crypto_receipt"
           cmake -S .ci-pipelang/modules/crypto-stream -B "$RUNNER_TEMP/pipelang-replay-crypto-build" \
-            -DCMAKE_PREFIX_PATH="$PIPELANG_PREFIX" -DCMAKE_INSTALL_PREFIX="$crypto_install" \
+            -DCMAKE_PREFIX_PATH="$PIPE_SERVE_SDK_PREFIX" -DCMAKE_INSTALL_PREFIX="$crypto_install" \
             -DCMAKE_BUILD_TYPE=Release -DPIPELANG_CRYPTO_WITH_NATIVE_BINDING=ON \
-            -DPIPELANG_CORE_MANIFEST_SHA256="$PIPELANG_SDK_SHA256" \
+            -DPIPELANG_CORE_MANIFEST_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256" \
             -DPIPELANG_CRYPTO_PROVIDER_PREFIX="$crypto_provider" \
             -DPIPELANG_CRYPTO_PROVIDER_LIBRARY_SHA256="$crypto_archive_pin" \
             -DPIPELANG_CRYPTO_PROVIDER_HEADER_SHA256="$(digest "$crypto_provider/include/pipelang_crypto_stream.h")" \
@@ -191,7 +178,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/pipelang-replay-crypto-build" --parallel 2
           cmake --install "$RUNNER_TEMP/pipelang-replay-crypto-build"
           crypto_manifest="$crypto_install/share/pipelang-crypto-stream/sdk-manifest.json"
-          "$PIPELANG_PREFIX/bin/pipelang-sdk-tool" verify --prefix "$crypto_install" \
+          "$PIPE_SERVE_SDK_PREFIX/bin/pipelang-sdk-tool" verify --prefix "$crypto_install" \
             --manifest "$crypto_manifest" --sha256 "$(digest "$crypto_manifest")"
           export PIPELANG_CRYPTO_LIBRARY="$crypto_install/share/pipelang-crypto-stream/standalone"
           PIPELANG_CRYPTO_LIBRARY_SHA256="$(digest "$PIPELANG_CRYPTO_LIBRARY/library.json")"
@@ -199,8 +186,6 @@ jobs:
           export PIPELANG_CRYPTO_DEPENDENCIES="$crypto_install/lib/pipelang-crypto-native.json"
           PIPELANG_CRYPTO_SHA256="$(digest "$PIPELANG_CRYPTO_DEPENDENCIES")"
           export PIPELANG_CRYPTO_SHA256
-          export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-replay"
-          timeout --kill-after=5s 240s sh tests/native-http-client/build.sh replay
           {
             echo "PIPE_SERVE_CRYPTO_LIBRARY=$PIPELANG_CRYPTO_LIBRARY"
             echo "PIPE_SERVE_CRYPTO_LIBRARY_SHA256=$PIPELANG_CRYPTO_LIBRARY_SHA256"
@@ -210,7 +195,7 @@ jobs:
       - name: Compile the native MCP replay fixtures
         shell: /usr/bin/timeout --kill-after=5s 240s ./.ci-pipeserve-build config {0}
         run: |
-          mcp-build
+          mcp-build-with-baseline
           ${{ github.workspace }}
           ${{ env.PIPE_SERVE_SDK_PREFIX }}
           ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
@@ -320,5 +305,5 @@ jobs:
           export DOCKPIPE_MCP_TEST_CHROMIUM
           test -x "$DOCKPIPE_MCP_TEST_CHROMIUM"
           timeout --kill-after=5s 310s python3 -B tests/installed-client/qualify_mcp.py \
-            "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-replay/WireRequest" \
+            "$PWD/.ci-mcp" "$RUNNER_TEMP/pipeserve-native-mcp/WireRequest" \
             --native-replay "$RUNNER_TEMP/pipeserve-native-mcp/McpReplay"
