@@ -58,6 +58,7 @@ comes from the explicitly selected Linux x64 inputs.
 During cutover, the original browser replay also calls the native binary
 through `--native-replay` to compare its full decoded PNG and metadata with
 the native stream on the same Chromium session. The Linux job installs
-Bubblewrap and socat on Ubuntu 22.04 and requires a nested headless Chromium
-render before it builds the SDK. The browser probe uses the runner’s existing
-namespace policy and keeps Chromium’s user-namespace sandbox enabled.
+Bubblewrap and socat on Ubuntu 24.04 and requires a nested headless Chromium
+render before it builds the SDK. If the runner requires AppArmor setup, the
+probe loads the executable-scoped Bubblewrap allowance and the packaged
+Chrome profile while keeping Chromium’s user-namespace sandbox enabled.

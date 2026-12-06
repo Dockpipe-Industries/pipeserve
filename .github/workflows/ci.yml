@@ -11,7 +11,7 @@ permissions:
 jobs:
   native-linux:
     name: Linux x86-64 (OpenSSL and Rustls)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -26,25 +26,40 @@ jobs:
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev lld-15 llvm-15 openssl python3 ripgrep socat strace unzip
+          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ libcurl4-openssl-dev libssl-dev lld llvm openssl python3 ripgrep socat strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
-          test -x /usr/lib/llvm-15/bin/llc
-          test -x /usr/lib/llvm-15/bin/ld.lld
-      - name: Verify isolated Chromium on the hosted runner
+      - name: Verify nested Chromium isolation on the hosted runner
         run: |
           test -x /usr/bin/socat
+          test -x /usr/bin/ld.lld
           test -x /opt/google/chrome/chrome
-          /usr/bin/timeout --kill-after=5s 30s /usr/bin/bwrap \
-            --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
-            --die-with-parent --new-session --cap-drop ALL \
-            --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /tmp \
-            --ro-bind / / --dev /dev --tmpfs /dev/shm --proc /proc --tmpfs /tmp -- \
-            /opt/google/chrome/chrome --headless --disable-setuid-sandbox --disable-gpu \
-            --disable-background-networking --no-first-run --user-data-dir=/tmp/pipeserve-browser-probe \
-            --dump-dom about:blank
+          browser_isolation() {
+            /usr/bin/timeout --kill-after=5s 30s /usr/bin/bwrap \
+              --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+              --die-with-parent --new-session --cap-drop ALL \
+              --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /tmp \
+              --ro-bind / / --dev /dev --tmpfs /dev/shm --proc /proc --tmpfs /tmp -- \
+              /opt/google/chrome/chrome --headless --disable-setuid-sandbox --disable-gpu \
+              --disable-background-networking --no-first-run --user-data-dir=/tmp/pipeserve-browser-probe \
+              --dump-dom about:blank
+          }
+          if ! browser_isolation; then
+            # The Chromium zygote creates a second user namespace inside Bubblewrap.
+            cat > "$RUNNER_TEMP/pipeserve-browser.apparmor" <<'POLICY'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          POLICY
+            sudo apparmor_parser -r "$RUNNER_TEMP/pipeserve-browser.apparmor"
+            sudo apparmor_parser -r /etc/apparmor.d/chrome
+            browser_isolation
+          fi
       - name: Build the pinned PipeLang SDK
         working-directory: .ci-pipelang
         run: |
@@ -64,7 +79,7 @@ jobs:
           {
             echo "PIPE_SERVE_SDK_PREFIX=$sdk"
             echo "PIPE_SERVE_POLICY_LINK_SDK=$link_sdk"
-            echo "PIPE_SERVE_POLICY_LLC=/usr/lib/llvm-15/bin/llc"
+            echo "PIPE_SERVE_POLICY_LLC=$(command -v llc)"
             echo "PIPE_SERVE_SDK_HASH_FILE=$sdk_hashes"
             echo "PIPE_SERVE_SDK_MANIFEST_SHA256=$(awk 'NR == 1 { print $1 }' "$sdk_hashes")"
           } >> "$GITHUB_ENV"
@@ -192,7 +207,7 @@ jobs:
           ${{ env.PIPE_SERVE_POLICY_LINK_SDK }}
           ${{ env.PIPE_SERVE_LINK_SHA256 }}
           ${{ env.PIPE_SERVE_POLICY_LLC }}
-          /usr/lib/llvm-15/bin/ld.lld
+          /usr/bin/ld.lld
           /usr/bin/openssl
           Rustls
           ${{ env.PIPE_SERVE_NATIVE_RUSTLS_PROVIDER }}
