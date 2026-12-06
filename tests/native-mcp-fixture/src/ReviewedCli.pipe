@@ -62,10 +62,14 @@ public Class ReviewedCli {
         try {
             var details = try Details(document, revision, token);
             var command = try json.Member(details, "command");
-            var stored = try json.Render(try json.Member(command, "arguments"), token);
-            if (stored.DecodeUtf8() != arguments)
-                return Result<void,string>.Failure("operator review did not retain the exact CLI arguments");
-            return Result<void,string>.Success();
+            var stored = try json.Member(command, "arguments");
+            int expectedDocument = try json.Open();
+            try {
+                var expected = try json.Read(expectedDocument, ByteBuffer.FromUtf8(arguments), token);
+                return json.Match(expected, stored, "reviewed CLI arguments", token);
+            } finally {
+                json.Close(expectedDocument);
+            }
         } finally {
             json.Close(document);
         }
