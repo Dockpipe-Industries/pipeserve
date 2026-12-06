@@ -2,7 +2,7 @@
 module PipeServe.Build;
 
 public Class ExecutionAudit {
-    public static Result<int,string> Run(string configPath, CancellationToken token) {
+    public static Result<int,string> Run(string configPath, bool host, CancellationToken token) {
         var arguments = try BuildArguments.Read(["config", configPath], token);
         if (arguments.Count != 1)
             return Result<int,string>.Failure("audit requires one trace path");
@@ -17,34 +17,45 @@ public Class ExecutionAudit {
         var names = ByteBuffer.FromUtf8(output);
         var newline = ByteBuffer.FromUtf8("\n");
         int witnesses = 0;
-        bool compiler = false;
-        bool fixture = false;
         int start = 0;
         while (start < names.Length) {
             int end = names.IndexOf(newline, start);
             if (end <= start)
                 return Result<int,string>.Failure("malformed execution trace inventory");
             string name = names.Slice(start, end - start).DecodeUtf8();
-            if (!Admitted(name))
+            if (!Admitted(name, host))
                 return Result<int,string>.Failure("unexpected build or qualification executable: " + name);
-            compiler = compiler || name == "pipelang-objectc";
-            fixture = fixture || name == "WireRequest";
             witnesses = witnesses + 1;
             start = end + 1;
         }
-        if (!compiler || !fixture)
-            return Result<int,string>.Failure("execution audit is missing the build and qualification trace");
+
+        Array<string> required = ["pipelang-objectc", "WireRequest"];
+        if (host)
+            required = ["pipelang-objectc", "HostContract", "HostWireVerify", "WireHost", "HybridPeer", "socat"];
+        var inventory = ByteBuffer.FromUtf8("\n" + output);
+        foreach (string name in required) {
+            if (inventory.IndexOf(ByteBuffer.FromUtf8("\n" + name + "\n"), 0) < 0)
+                return Result<int,string>.Failure("execution audit is missing " + name);
+        }
         return Result<int,string>.Success(witnesses);
     }
 
-    private static bool Admitted(string name) {
+    private static bool Admitted(string name, bool host) {
         Array<string> tools = [".ci-pipeserve-build", "native-build", "basename", "dirname", "install",
             "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd", "llc", "mkdir",
             "mktemp", "mv", "openssl", "pipelang", "pipelang-objectc", "pipelang-sdk-tool", "realpath",
-            "rm", "sha256sum", "sleep", "test", "ClientContract", "ClientPeer", "CancelledClient",
-            "StreamingPeer", "WireRequest"];
+            "rm", "sha256sum", "sleep", "test"];
         foreach (string tool in tools) {
             if (tool == name)
+                return true;
+        }
+        Array<string> fixtures = ["ClientContract", "ClientPeer", "CancelledClient", "StreamingPeer", "WireRequest"];
+        if (host) {
+            fixtures = ["chmod", "dd", "ln", "mkfifo", "socat", "ss", "wire-host", "HostContract",
+                "WireHost", "HybridPeer", "HostWireVerify"];
+        }
+        foreach (string fixture in fixtures) {
+            if (fixture == name)
                 return true;
         }
         return false;

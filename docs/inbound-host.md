@@ -68,19 +68,21 @@ cleanup and explicit hybrid policy. The inbound suite builds its own
 Use the compiled PipeServe tooling to stage the host into a fresh prefix. It
 verifies the descriptor's source checksums, builds the fixtures against the
 staged copy, and publishes the verified package. Use an installed prefix to
-publish the three fixture executables separately. The dispatch fixture runs
-without a TLS dependency. The two wire fixtures link the selected provider.
+publish the dispatch fixture, the two wire peers, and the native verifier.
+The dispatch fixture runs without a TLS dependency. The wire qualification
+links the selected provider and uses synthetic loopback TLS credentials.
 
 ```text
 native-build host-install REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA HOST_PREFIX
 native-build host-build REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT HOST_PREFIX
+native-build host-verify suite FIXTURES OPENSSL SCRATCH
 ```
 
 Before cutting over a long-lived service, run the same-listener check for
 each provider against the installed `WireHost` fixture.
 
-```sh
-timeout --kill-after=3s 60s python3 -B tests/native-host/verify-wire.py --same-listener /path/to/WireHost
+```text
+native-build host-verify same-listener FIXTURES OPENSSL SCRATCH
 ```
 
 The check requires 1,024 authenticated echo requests on one listener in one
@@ -89,6 +91,12 @@ byte buffers accumulate in the native invocation.
 [PipeLang #185](https://github.com/Dockpipe-Industries/pipelang/issues/185)
 tracks reclamation. Keep the existing CMake host available until both
 providers pass this check and the real MCP replay.
+
+Run `host-verify` under an independent outer timeout. The Linux verifier uses
+`socat` to supply the cancellation descriptor and `ss` to confirm the host
+has accepted the stalled handshake and releases interrupted sockets. Use
+`native-build audit-host` with a one-line argument file naming the combined
+execution trace for host installation, fixture compilation and wire qualification.
 
 ## Compatibility and qualification
 

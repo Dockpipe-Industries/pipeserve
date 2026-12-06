@@ -2,6 +2,25 @@
 module PipeServe.Build;
 
 public Class HostBuild {
+    public static Result<int,string> Verify(List<string> arguments, CancellationToken token) {
+        if (arguments.Count != 5)
+            return Result<int,string>.Failure("host-verify requires suite|same-listener FIXTURES OPENSSL SCRATCH");
+        string mode = arguments.At(1);
+        string fixtures = arguments.At(2);
+        string openssl = arguments.At(3);
+        string scratch = arguments.At(4);
+        if ((mode != "suite" && mode != "same-listener") || !string.StartsWith(fixtures, "/")
+            || !string.StartsWith(openssl, "/") || !string.StartsWith(scratch, "/"))
+            return Result<int,string>.Failure("expected a host verification mode and absolute paths");
+
+        string verifier = fixtures + "/HostWireVerify";
+        string output = try Command.Run(verifier, [mode, verifier, fixtures + "/WireHost", fixtures + "/HybridPeer",
+            openssl, scratch], scratch, 65000, token);
+        if (output != "0\n")
+            return Result<int,string>.Failure("unexpected host verifier result: " + output);
+        return Result<int,string>.Success(0);
+    }
+
     public static Result<void,string> Compile(BuildInputs inputs, string packageRoot, string work, string staged,
                                                CancellationToken token) {
         if (!string.StartsWith(packageRoot, "/"))
@@ -25,8 +44,15 @@ public Class HostBuild {
         string dependencies = inputs.providerDirectory + "/native.json";
         try FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
             "NativeHostWire", "WireHost", dependencies, inputs.providerDigest, token);
-        return FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
+        try FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
             "NativeHostWire", "HybridPeer", dependencies, inputs.providerDigest, token);
+
+        string verifierReferences = work + "/host-verifier.json";
+        string processes = FixtureBuild.SdkReference("PipeLang.Processes", inputs.sdkDigest);
+        try WriteReferences(verifierReferences, nativeLibrary + "," + networking + "," + tls + "," + processes, token);
+        return FixtureBuild.CompileFixture(inputs, verifierReferences, staged,
+            inputs.repository + "/tests/native-host-verifier", "NativeHostVerification", "HostWireVerify",
+            dependencies, inputs.providerDigest, token);
     }
 
     private static Result<void,string> WriteReferences(string output, string libraries, CancellationToken token) {

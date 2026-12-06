@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHostVerification;
+
+import PipeLang.Networking;
+import PipeLang.Processes;
+
+public Class WireTools {
+    public static Result<string,string> Output(string executable, Array<string> arguments, string directory,
+                                               int milliseconds, CancellationToken token) {
+        var result = Process.Run(executable, arguments, directory, milliseconds, 8192, 4096, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<string,string>.Cancelled(executable + " cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0
+            || result.stdoutTruncated)
+            return Result<string,string>.Failure(executable + " failed: " + result.stderr.DecodeUtf8());
+        return Result<string,string>.Success(result.stdout.DecodeUtf8());
+    }
+
+    public static Result<void,string> Pause(string directory, string seconds, CancellationToken token) {
+        string ignored = try Output("/usr/bin/sleep", [seconds], directory, 1000, token);
+        return Result<void,string>.Success();
+    }
+
+    public static Result<int,string> ReadPort(string directory, CancellationToken token) {
+        int deadline = Tcp.DeadlineAfter(5000).deadline;
+        while (Tcp.DeadlineAfter(1).deadline <= deadline) {
+            var published = File.ReadBytes(directory + "/listener.port", 5, token);
+            if (published.IsSuccess)
+                return Port(published.Value.DecodeUtf8());
+            try Pause(directory, "0.02", token);
+        }
+        return Result<int,string>.Failure("host did not publish a listener port");
+    }
+
+    public static Result<int,string> Port(string text) {
+        var bytes = ByteBuffer.FromUtf8(text);
+        int port = 0;
+        for (int index = 0; index < bytes.Length; index = index + 1) {
+            uint32 digit = bytes.At(index);
+            if (digit < 48u || digit > 57u || index >= 5)
+                return Result<int,string>.Failure("invalid fixture port");
+            port = port * 10 + int.FromUInt32(digit - 48u);
+        }
+        if (port < 1 || port > 65535)
+            return Result<int,string>.Failure("invalid fixture port");
+        return Result<int,string>.Success(port);
+    }
+
+    public static Result<void,string> ObserveOwner(string directory, int port, bool expected, CancellationToken token) {
+        int deadline = Tcp.DeadlineAfter(2000).deadline;
+        while (Tcp.DeadlineAfter(1).deadline <= deadline) {
+            string table = try Output("/usr/bin/ss", ["-Hntp", "sport", "=", ":" + string.FromInt(port)],
+                directory, 1500, token);
+            bool owned = ByteBuffer.FromUtf8(table).IndexOf(ByteBuffer.FromUtf8("users:"), 0) >= 0;
+            if (owned == expected)
+                return Result<void,string>.Success();
+            try Pause(directory, "0.02", token);
+        }
+        if (expected)
+            return Result<void,string>.Failure("host did not accept the stalled handshake");
+        return Result<void,string>.Failure("host retained a socket after connection cleanup");
+    }
+}

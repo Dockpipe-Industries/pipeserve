@@ -3,12 +3,14 @@ module PipeServe.Build;
 
 public Class Entry {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
-        if (arguments.Length == 2 && arguments.At(0) == "audit")
-            return ExecutionAudit.Run(arguments.At(1), token);
+        if (arguments.Length == 2 && (arguments.At(0) == "audit" || arguments.At(0) == "audit-host"))
+            return ExecutionAudit.Run(arguments.At(1), arguments.At(0) == "audit-host", token);
 
         var values = try BuildArguments.Read(arguments, token);
         if (values.Count > 0 && values.At(0) == "mcp")
             return McpQualification.Run(values, token);
+        if (values.Count > 0 && values.At(0) == "host-verify")
+            return HostBuild.Verify(values, token);
         if (values.Count == 0)
             return Usage();
         string operation = values.At(0);
