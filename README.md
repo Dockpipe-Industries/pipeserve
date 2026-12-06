@@ -21,12 +21,6 @@ server. The inbound native adapter owns POSIX sockets, polling, signals and the 
 TLS provider. Applications inject `IHttpApplication`; DorkPipe supplies its own
 PipeLang MCP dispatch and source permissions through that port.
 
-## Installed inbound host
-
-Ordinary PipeLang applications can build the installed PipeServe HTTP server
-with a source-owned application port. See the [installed host guide](docs/inbound-host.md)
-for the consumer contract and its qualification.
-
 ## Outbound client
 
 Linux x64 standalone PipeLang applications can import the installed native HTTP
