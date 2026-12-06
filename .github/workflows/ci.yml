@@ -142,6 +142,7 @@ jobs:
             "protocol": "pipelang.source-library-references.v1",
             "libraries": [
               {"sdk_library": "PipeLang.Native", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
+              {"sdk_library": "PipeLang.Networking", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
               {"sdk_library": "PipeLang.Processes", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
               {"sdk_library": "PipeLang.Json", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"}
             ]

@@ -94,8 +94,9 @@ public Class RegistryGit {
         } finally {
             json.Close(abortDocument);
         }
-        if ((try Git(["show", "HEAD:" + FileName], 0, token)) != "destination")
-            return Result<void,string>.Failure("Git abort did not restore the original tracked bytes");
+        var workingTree = try File.ReadBytes(scope + "/" + FileName, 4096, token);
+        if (workingTree != ByteBuffer.FromUtf8("destination\n"))
+            return Result<void,string>.Failure("Git abort did not restore the working-tree bytes");
         return Result<void,string>.Success();
     }
 

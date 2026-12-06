@@ -81,15 +81,17 @@ public Class RegistryFiles {
     }
 
     private Result<void,string> VerifyPagedFile(CancellationToken token) {
-        var pattern = ByteBuffer.Empty();
-        for (int value = 0; value < 256; value = value + 1)
-            pattern.Add(uint32.FromInt(value));
-        var original = pattern;
-        while (original.Length < 102400) {
-            var copy = original;
-            original.Append(copy);
+        var payload = ByteBuffer.Empty();
+        for (int value = 0; value < 254; value = value + 1)
+            payload.Add(uint32.FromInt(value));
+
+        // The first two bytes identify each 256-byte block across page boundaries.
+        var original = ByteBuffer.Empty();
+        for (int block = 0; block < 400; block = block + 1) {
+            original.Add(uint32.FromInt(block / 256));
+            original.Add(uint32.FromInt(block % 256));
+            original.Append(payload);
         }
-        original = original.Slice(0, 102400);
         string path = served + "/" + BinaryFile;
         try File.WriteBytesAtomic(path, original, 102400, token);
 
@@ -170,7 +172,11 @@ public Class RegistryFiles {
             json.Close(document);
         }
         try RejectStale(Reader, lastRead, token);
-        return RejectStale(Writer, input, token);
+        try RejectStale(Writer, input, token);
+        var retained = try File.ReadBytes(path, 103000, token);
+        if (retained != updated)
+            return Result<void,string>.Failure("rejected stale patch changed the workspace file");
+        return Result<void,string>.Success();
     }
 
     private Result<void,string> RejectStale(string tool, string input, CancellationToken token) {

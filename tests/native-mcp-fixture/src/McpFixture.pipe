@@ -118,7 +118,11 @@ public Class McpFixture {
     }
 
     private Result<int,string> WithRuntime(string fingerprint, string browserAddress, CancellationToken token) {
-        string served = try Workspace.CreateDirectory(workspace, "served", token);
+        // Package and clone argv contain the served path. Exercise Unicode JSON round trips.
+        string servedName = "served";
+        if (scenario == "cli")
+            servedName = "served-café";
+        string served = try Workspace.CreateDirectory(workspace, servedName, token);
         string runtimeDirectory = try Workspace.CreateDirectory(workspace, "runtime", token);
         string adapterDirectory = try Workspace.CreateDirectory(workspace, "adapter", token);
         string config = runtimeDirectory + "/capabilities.json";
