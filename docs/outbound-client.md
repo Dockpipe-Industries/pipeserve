@@ -137,19 +137,24 @@ and hybrid-policy admission, and the list of transport-controlled request
 headers. The client invokes that policy on every request.
 
 The Linux policy test imports the installed source manifest and runs as an
-ordinary direct-native executable. It configures with `LANGUAGES NONE`,
-needs only the native SDK and the installed client source, and links a
-standalone executable with no request fixture or C++ test host.
+ordinary direct-native executable. The normal OpenSSL test workflow builds
+and runs it. To run it independently, use the same SDK and dependency pins.
 
 ```sh
-cmake -S tests/native-client-policy -B "$POLICY_TEST" \
-  -DCMAKE_PREFIX_PATH="$PIPELANG_PREFIX" \
-  -DPIPESERVE_CLIENT_LIBRARY="$PIPESERVE_PREFIX/share/pipeserve/client" \
-  -DPIPESERVE_CLIENT_LIBRARY_SHA256="$CLIENT_LIBRARY_SHA" \
-  -DPIPELANG_LLC="$LLC" -DPIPELANG_LINKER="$LD" \
-  -DPIPELANG_LINK_SDK="$LINK_SDK" -DPIPELANG_LINK_SDK_SHA256="$LINK_SHA"
-cmake --build "$POLICY_TEST" --parallel 1
-ctest --test-dir "$POLICY_TEST" --output-on-failure
+mkdir "$POLICY_TEST"
+jq -n --arg root "$PIPESERVE_PREFIX/share/pipeserve/client" --arg digest "$CLIENT_LIBRARY_SHA" '
+  {
+    protocol: "pipelang.source-library-references.v1",
+    libraries: [{root: $root, descriptor: "library.json", sha256: $digest}]
+  }' > "$POLICY_TEST/libraries.json"
+"$PIPELANG_PREFIX/bin/pipelang" build \
+  --project-root "$PWD/tests/native-client-policy" --project-entry PolicyContract.pipe \
+  --source-libraries "$POLICY_TEST/libraries.json" \
+  --sdk-prefix "$PIPELANG_PREFIX" --sdk-manifest "$SDK_MANIFEST" --sdk-manifest-sha256 "$SDK_SHA" \
+  --target linux-x64 --profile release --entry ClientPolicyTests.PolicyContract.Run \
+  --llc "$LLC" --linker "$LD" --link-sdk "$LINK_SDK" --link-sdk-sha256 "$LINK_SHA" \
+  --output "$POLICY_TEST/policy-contract"
+test "$(timeout 10s "$POLICY_TEST/policy-contract")" = 0
 ```
 
 At PipeLang `dev` revision `9a665e284c756bd2bcfe3ece775d8f33589d8e57`, an
