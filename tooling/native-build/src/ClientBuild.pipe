@@ -10,10 +10,29 @@ public Class ClientBuild {
             Array<string> fixtures = ["ClientPeer", "CancelledClient", "CancellationDriver", "StreamingPeer", "WireRequest"];
             foreach (string name in fixtures)
                 try CompileClientFixture(inputs, references, work, name, token);
-            try Qualification.Run(work, token);
-            try TlsQualification.Run(work, inputs.openssl, operation == "test-hybrid", token);
-            try StreamQualification.Run(work, token);
+            try Qualify(inputs, work, operation, token);
         }
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Qualify(BuildInputs inputs, string work, string operation,
+                                                CancellationToken token) {
+        string references = work + "/qualification-references.json";
+        string libraries = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":["
+            + SdkReference("PipeLang.Native", inputs.sdkDigest)
+            + "," + SdkReference("PipeLang.Processes", inputs.sdkDigest)
+            + "," + SdkReference("PipeLang.Json", inputs.sdkDigest) + "]}";
+        try File.WriteBytesAtomic(references, ByteBuffer.FromUtf8(libraries), 65536, token);
+        try CompileFixture(inputs, references, work, inputs.repository + "/tooling/native-build",
+            "PipeServe.Build", "ClientQualification", inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
+
+        string executable = work + "/ClientQualification";
+        string tls = operation == "test-hybrid" ? "hybrid" : "tls";
+        try Command.Execute(executable, ["plain", work], work, 60000, token);
+        try Command.Execute(executable, [tls, work, inputs.openssl], work, 60000, token);
+        Array<string> modes = ["length", "chunked", "close", "over"];
+        foreach (string mode in modes)
+            try Command.Execute(executable, ["stream", work, mode], work, 20000, token);
         return Result<void,string>.Success();
     }
 
