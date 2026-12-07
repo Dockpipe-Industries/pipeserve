@@ -158,7 +158,6 @@ jobs:
             "protocol": "pipelang.source-library-references.v1",
             "libraries": [
               {"sdk_library": "PipeLang.Native", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
-              {"sdk_library": "PipeLang.Networking", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
               {"sdk_library": "PipeLang.Processes", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"},
               {"sdk_library": "PipeLang.Json", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"}
             ]
@@ -200,6 +199,7 @@ jobs:
           --output
           ${{ github.workspace }}/.ci-pipeserve-build
       - name: Qualify the installed native outbound client
+        id: native_outbound_openssl
         env:
           http_proxy: http://127.0.0.1:1
           https_proxy: http://127.0.0.1:1
@@ -220,6 +220,7 @@ jobs:
           ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
           ${{ runner.temp }}/pipeserve-installed-client
       - name: Qualify the installed native outbound client with Rustls
+        id: native_outbound_rustls
         env:
           http_proxy: http://127.0.0.1:1
           https_proxy: http://127.0.0.1:1
@@ -239,6 +240,10 @@ jobs:
           ${{ env.PIPE_SERVE_NATIVE_RUSTLS_PROVIDER }}
           ${{ env.PIPE_SERVE_NATIVE_RUSTLS_SHA256 }}
           ${{ runner.temp }}/pipeserve-installed-client-rustls
+      - name: Report the outbound process trace on qualification failure
+        if: ${{ failure() && (steps.native_outbound_openssl.outcome == 'failure' || steps.native_outbound_rustls.outcome == 'failure') }}
+        shell: /usr/bin/tail -n 35 .ci-pipeserve-native.exec {0}
+        run: End of outbound qualification process trace
       - name: Audit the outbound build, install, and test process tree
         shell: /usr/bin/timeout --kill-after=5s 10s ./.ci-pipeserve-build audit {0}
         run: ${{ github.workspace }}/.ci-pipeserve-native.exec

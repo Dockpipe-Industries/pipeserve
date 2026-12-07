@@ -246,8 +246,8 @@ PipeLang SDK, link SDK, and native dependency manifests for OpenSSL and Rustls.
 The compile step passes a declarative argument file directly to `pipelang build`
 to build `tooling/native-build/src/Entry.pipe` as `PipeServe.Build.Entry.Run`.
 The source-library reference document pins `PipeLang.Native`,
-`PipeLang.Networking`, `PipeLang.Processes`, and `PipeLang.Json` to that SDK.
-Each CI test step passes a declarative file with one argument per line to the compiled entry and runs
+`PipeLang.Processes`, and `PipeLang.Json` to that SDK. Each CI test step passes
+a declarative file with one argument per line to the compiled entry and runs
 under an independent timeout. CI audits the compile and outbound test process
 tree. SDK and provider provisioning remain separate upstream build steps.
 

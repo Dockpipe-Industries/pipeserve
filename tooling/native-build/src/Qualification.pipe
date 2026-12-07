@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
-import PipeLang.Networking;
 import PipeLang.Processes;
 
 public Class Qualification {
-    private const int CancellationCompletionMilliseconds = 750;
-
     public static Result<void,string> Run(string work, CancellationToken token) {
         try Plain(work, "missing", "plain", "404\n", token);
         try Plain(work, "redirect", "empty", "302\n", token);
@@ -57,50 +54,13 @@ public Class Qualification {
             string port = try AwaitFile(directory + "/port", token);
             var origin = ByteBuffer.FromUtf8("http://127.0.0.1:" + port);
             try File.WriteBytesAtomic(directory + "/origin", origin, 64, token);
-            try CancelAfterArrival(directory, token);
+            string output = try Command.Run(work + "/CancellationDriver", [directory], directory, 3500, token);
+            if (output != "0\n")
+                return Result<void,string>.Failure("unexpected cancellation contract result: " + output);
             try ObserveClosure(directory, token);
             try AwaitPeer(peer.handle, token);
         } finally {
             var stopped = Stop(peer.handle);
-            if (!stopped.IsSuccess)
-                throw Error(stopped.Error);
-        }
-        return Result<void,string>.Success();
-    }
-
-    private static Result<void,string> CancelAfterArrival(string directory, CancellationToken token) {
-        try Command.Execute("/usr/bin/mkfifo", ["-m", "0600", "--", "cancel"], directory, 3000, token);
-        try File.WriteBytesAtomic(directory + "/cancel-byte", ByteBuffer.FromUtf8("x"), 1, token);
-
-        // The managed launcher closes inherited descriptors. Socat opens the
-        // private FIFO and passes it to the client as descriptor 3 without forking.
-        var client = Process.Start("/usr/bin/socat", ["-u", "OPEN:cancel,rdwr",
-            "EXEC:../CancelledClient --cancel-body-on-readable-fd=3,nofork,fdin=3"], directory, [], 8192, token);
-        if (client.outcome == ManagedProcessOutcome.Cancelled)
-            return Result<void,string>.Cancelled("could not start the cancellation client");
-        if (client.outcome != ManagedProcessOutcome.Started)
-            return Result<void,string>.Failure("could not start the cancellation client");
-
-        try {
-            string marker = try AwaitFile(directory + "/arrived", token);
-            if (marker != "1")
-                return Result<void,string>.Failure("client did not reach the in-flight body read");
-
-            var deadline = Tcp.DeadlineAfter(CancellationCompletionMilliseconds);
-            if (deadline.outcome != TcpOutcome.Success)
-                return Result<void,string>.Failure("could not start the cancellation deadline");
-            try Command.Execute("/usr/bin/dd", ["if=cancel-byte", "of=cancel", "bs=1", "count=1", "status=none"],
-                directory, CancellationCompletionMilliseconds, token);
-            var now = Tcp.DeadlineAfter(1);
-            if (now.outcome != TcpOutcome.Success || now.deadline >= deadline.deadline)
-                return Result<void,string>.Failure("cancellation exceeded its completion bound");
-            var completed = Process.ReadReady(client.handle, 128, deadline.deadline - now.deadline, token);
-            if (completed.outcome == ManagedProcessOutcome.Cancelled)
-                return Result<void,string>.Cancelled("cancellation contract observation cancelled");
-            if (completed.outcome != ManagedProcessOutcome.Ready || completed.line.DecodeUtf8() != "0")
-                return Result<void,string>.Failure("cancellation client did not complete: " + completed.stderr.DecodeUtf8());
-        } finally {
-            var stopped = Stop(client.handle);
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
