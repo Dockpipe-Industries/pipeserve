@@ -49,7 +49,7 @@ public Class ExecutionAudit {
             if (tool == name)
                 return true;
         }
-        Array<string> fixtures = ["ClientContract", "ClientPeer", "CancelledClient", "StreamingPeer", "WireRequest"];
+        Array<string> fixtures = ["ClientContract", "ClientPeer", "CancelledClient", "CancellationDriver", "StreamingPeer", "WireRequest"];
         if (host) {
             fixtures = ["chmod", "ln", "ss", "wire-host", "HostContract",
                 "WireHost", "HybridPeer", "HostWireVerify"];

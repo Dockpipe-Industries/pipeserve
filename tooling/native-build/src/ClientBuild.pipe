@@ -7,7 +7,7 @@ public Class ClientBuild {
         string references = try WriteReferences(inputs, packageRoot, work + "/references.json", token);
         try CompileClientFixture(inputs, references, work, "ClientContract", token);
         if (operation != "install") {
-            Array<string> fixtures = ["ClientPeer", "CancelledClient", "StreamingPeer", "WireRequest"];
+            Array<string> fixtures = ["ClientPeer", "CancelledClient", "CancellationDriver", "StreamingPeer", "WireRequest"];
             foreach (string name in fixtures)
                 try CompileClientFixture(inputs, references, work, name, token);
             try Qualification.Run(work, token);
