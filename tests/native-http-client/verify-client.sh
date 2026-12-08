@@ -4,6 +4,7 @@ set -eu
 
 : "${PIPESERVE_NATIVE_PROOF:?Select the compiled native test directory}"
 : "${PIPE_SERVE_TEST_OPENSSL:=openssl}"
+PIPESERVE_NATIVE_PROOF=$(CDPATH= cd -- "$PIPESERVE_NATIVE_PROOF" && pwd -P)
 scratch=$(mktemp -d)
 peer=
 client=

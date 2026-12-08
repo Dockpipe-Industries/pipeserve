@@ -10,11 +10,14 @@ public Class McpSmoke {
     private const string OperatorToken = "pipe-native-synthetic-rest-operator";
 
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
-        if (arguments.Length != 4 && arguments.Length != 5)
-            return Result<int,string>.Failure("expected runtime, direct adapter, scratch root, credentials and optional installed workdir");
+        if (arguments.Length != 4 && arguments.Length != 6)
+            return Result<int,string>.Failure("expected runtime, adapter, scratch root, credentials and optional installed workdir and package root");
         string installed = "";
-        if (arguments.Length == 5)
+        string packageRoot = "";
+        if (arguments.Length == 6) {
             installed = arguments.At(4);
+            packageRoot = arguments.At(5);
+        }
         string workspace = try Workspace.Create(arguments.At(2), token);
         var primary = Result<int,string>.Failure("fixture did not run");
         var cleanup = Result<void,string>.Success();
@@ -23,7 +26,7 @@ public Class McpSmoke {
             string adapterRoot = try Workspace.CreateDirectory(workspace, "adapter", token);
             string served = try Workspace.CreateDirectory(workspace, "served", token);
             primary = RunServices(arguments.At(0), arguments.At(1), runtimeRoot, adapterRoot, served,
-                                  arguments.At(3), installed, token);
+                                  arguments.At(3), installed, packageRoot, token);
         } finally {
             cleanup = Workspace.Dispose(workspace);
         }
@@ -34,6 +37,7 @@ public Class McpSmoke {
 
     private static Result<int,string> RunServices(string runtime, string adapter, string runtimeRoot,
                                                   string adapterRoot, string served, string credentials, string installed,
+                                                  string packageRoot,
                                                   CancellationToken token) {
         var started = Process.Start(runtime,
             ["workflow", "serve", "--workdir", served, "--run-store", runtimeRoot + "/run-store",
@@ -55,7 +59,8 @@ public Class McpSmoke {
             if (response.status != 404)
                 return Result<int,string>.Failure("REST runtime accepted the MCP route");
             var endpoint = ClientRequestHead.Endpoint(origin, false);
-            primary = RunAdapter(runtime, adapter, adapterRoot, credentials, string.FromInt(endpoint.port), installed, token);
+            primary = RunAdapter(runtime, adapter, adapterRoot, credentials, string.FromInt(endpoint.port),
+                                 installed, packageRoot, token);
         } finally {
             clean = Stop(started.handle);
         }
@@ -65,22 +70,24 @@ public Class McpSmoke {
     }
 
     private static Result<int,string> RunAdapter(string runtime, string adapter, string root, string credentials,
-                                                 string port, string installed, CancellationToken token) {
+                                                 string port, string installed, string packageRoot, CancellationToken token) {
         var fingerprint = try ReadCredential(credentials, "client.sha256", token);
         var digest = fingerprint.Slice(0, 64).DecodeUtf8();
         string authority = credentials + "/ca.crt";
         string executable = adapter;
+        string globalRoot = root + "/global";
         int readinessTimeout = 12000;
         Array<string> childArguments = [credentials + "/server.crt", credentials + "/server.key", authority, digest, port];
         if (installed != "") {
             executable = runtime;
+            globalRoot = packageRoot;
             readinessTimeout = 45000;
             childArguments = ["--workdir", installed, "--workflow", "dockpipe-mcp", "--",
                               credentials + "/server.crt", credentials + "/server.key", authority, digest, port];
         }
         var started = Process.Start(executable, childArguments, root,
             ["PATH=/usr/bin:/bin", "HOME=" + root, "XDG_STATE_HOME=" + root,
-             "DOCKPIPE_GLOBAL_ROOT=" + root + "/global", "DOCKPIPE_MCP_TOKEN=" + CallerToken], 4096, token);
+             "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_MCP_TOKEN=" + CallerToken], 4096, token);
         if (started.outcome != ManagedProcessOutcome.Started)
             return Result<int,string>.Failure("MCP adapter startup failed");
 

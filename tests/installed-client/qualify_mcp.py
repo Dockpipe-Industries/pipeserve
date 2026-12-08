@@ -101,9 +101,36 @@ def stage(harness, directory):
     path = directory / "verify.py"
     source = path.read_text(encoding="utf-8")
     source = replace_exact(source, "import adapter_contract as fixture\n",
-                           "import adapter_contract as fixture\nimport pipeserve_wire\n", 1)
+                           """import adapter_contract as fixture
+import pipeserve_wire
+import signal
+
+
+def stop_replay(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+signal.signal(signal.SIGTERM, stop_replay)
+""", 1)
     source = replace_exact(source, "fixture.browser_fixture_page()", "pipeserve_wire.browser_fixture_page()", 1)
     path.write_text(source, encoding="utf-8")
+
+
+def run_replay(script, environment):
+    command = [sys.executable, script]
+    with subprocess.Popen(command, env=environment) as replay:
+        try:
+            status = replay.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            replay.terminate()
+            try:
+                replay.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                replay.kill()
+                replay.wait()
+            raise
+        if status:
+            raise subprocess.CalledProcessError(status, command)
 
 
 def main():
@@ -124,7 +151,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:
         scripts = Path(directory) / "scripts"
         stage(args.mcp_checkout.resolve(strict=True), scripts)
-        subprocess.run([sys.executable, scripts / "verify.py"], env=env, check=True, timeout=300)
+        run_replay(scripts / "verify.py", env)
 
 
 if __name__ == "__main__":

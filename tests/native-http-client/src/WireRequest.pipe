@@ -48,7 +48,7 @@ public Class WireRequest {
     private static Result<void,string> WriteHeaders(string directory, List<ClientHeader> fields, CancellationToken token) {
         var headers = ByteBuffer.Empty();
         foreach (ClientHeader field in fields) {
-            headers.Append(ByteBuffer.FromUtf8(field.name + ": "));
+            headers.Append(ByteBuffer.FromUtf8(field.name + ":"));
             headers.Append(field.value);
             headers.Append(ByteBuffer.FromUtf8("\r\n"));
         }

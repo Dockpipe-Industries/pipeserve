@@ -36,6 +36,8 @@ smoke() {
 smoke
 printf '%s\n' 'Native PipeLang direct MCP smoke passed'
 if [ -n "${DOCKPIPE_MCP_WORKFLOW_WORKDIR:-}" ]; then
-    smoke "$DOCKPIPE_MCP_WORKFLOW_WORKDIR"
+    store=${DOCKPIPE_GLOBAL_ROOT:-${XDG_DATA_HOME:-"$HOME/.local/share"}/dockpipe}
+    store=$(realpath -m -- "$store")
+    smoke "$DOCKPIPE_MCP_WORKFLOW_WORKDIR" "$store"
     printf '%s\n' 'Native PipeLang installed MCP smoke passed'
 fi

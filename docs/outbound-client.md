@@ -93,7 +93,9 @@ environments, reads both startup origins, verifies the runtime’s 404 and the
 adapter’s certificate requirement, and exercises MCP initialization and tool
 discovery. It stops and reaps the children before disposing of its workspace.
 Set `DOCKPIPE_MCP_WORKFLOW_WORKDIR` to a prepared package consumer workspace to
-repeat the smoke through the installed workflow.
+repeat the smoke through the installed workflow. The launcher uses the caller's
+DockPipe global package root. Set `DOCKPIPE_GLOBAL_ROOT` if the package was
+installed into a custom root.
 
 ### Linux x64 native client qualification
 
