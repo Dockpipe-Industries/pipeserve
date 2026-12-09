@@ -87,6 +87,9 @@ public Class ReplaySession {
         if (received.DecodeUtf8() != requestId)
             return Result<JsonNode,string>.Failure("MCP changed the JSON-RPC request ID");
 
+        if ((try reader.FindMember(root, "error")).HasValue)
+            return Result<JsonNode,string>.Failure("MCP returned a top-level JSON-RPC error");
+
         var result = try json.Member(root, "result");
         if (try reader.Kind(result) != JsonKind.Object)
             return Result<JsonNode,string>.Failure("invalid JSON-RPC result");

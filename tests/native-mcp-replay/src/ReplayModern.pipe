@@ -153,6 +153,9 @@ public Class ReplayModern {
 
             try {
                 var run = try rpc.ModernTool(document, "dockpipe.run.get", reference, token);
+                if (Tcp.DeadlineAfter(1).deadline >= deadline.deadline)
+                    break;
+
                 string status = try ReadText(run, "status");
                 if (status != "running") {
                     string output = try ReadText(run, "output");
