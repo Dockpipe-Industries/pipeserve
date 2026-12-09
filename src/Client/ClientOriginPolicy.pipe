@@ -24,16 +24,19 @@ public model Class ClientOriginPolicy {
         int size = string.Utf8Length(origin);
         if (size > MaximumBytes)
             return ClientOrigin.Invalid;
+
         ByteBuffer bytes = ByteBuffer.FromUtf8(origin);
         int start = prefixBytes;
         int cursor = start;
         int components = 0;
         int value = 0;
+
         while (cursor < size) {
             uint32 character = bytes.At(cursor);
             if (character == Dot || character == Colon) {
                 if (cursor == start || value > 255)
                     return ClientOrigin.Invalid;
+
                 components = components + 1;
                 if (character == Colon && components == 3)
                     break;
@@ -46,13 +49,16 @@ public model Class ClientOriginPolicy {
                 int digit = Digit(character);
                 if (digit < 0 || cursor - start >= 3 || (cursor > start && bytes.At(start) == Zero))
                     return ClientOrigin.Invalid;
+
                 value = value * 10 + digit;
             }
+
             cursor = cursor + 1;
         }
 
         if (cursor == size || !HasPort(bytes, cursor + 1))
             return ClientOrigin.Invalid;
+
         return scheme;
     }
 
@@ -62,19 +68,23 @@ public model Class ClientOriginPolicy {
 
         int port = 0;
         int index = start;
+
         while (index < bytes.Length) {
             int digit = Digit(bytes.At(index));
             if (digit < 0)
                 return false;
+
             port = port * 10 + digit;
             index = index + 1;
         }
+
         return port <= 65535;
     }
 
     private static pure int Digit(uint32 character) {
         if (character < Zero || character > Nine)
             return -1;
+
         return int.FromUInt32(character - Zero);
     }
 }

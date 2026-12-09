@@ -54,6 +54,7 @@ public Class McpFixture {
         } else if (this.scenario == "registry" || this.scenario == "cli") {
             this.registry = arguments.At(6);
         }
+
         this.workspace = workspace;
         this.credentials = workspace + "/credentials";
         this.callerFile = workspace + "/caller";
@@ -71,17 +72,21 @@ public Class McpFixture {
             return Result<int,string>.Failure("browser requires BrowserPeer, Chromium and the absolute fixture executable");
         if ((arguments.At(5) == "registry" || arguments.At(5) == "cli") != (arguments.Length == 7))
             return Result<int,string>.Failure("registry and CLI scenarios require their absolute native witness");
+
         string directory = try Workspace.Create(arguments.At(2), token);
         var result = Result<int,string>.Failure("managed fixture did not run");
         var cleanup = Result<void,string>.Success();
+
         try {
             var services = new McpFixture(arguments, directory);
             result = services.Qualify(token);
         } finally {
             cleanup = Workspace.Dispose(directory);
         }
+
         if (result.IsSuccess && !cleanup.IsSuccess)
             return Result<int,string>.Failure("managed replay workspace cleanup failed");
+
         return result;
     }
 
@@ -93,6 +98,7 @@ public Class McpFixture {
 
         if (scenario == "browser")
             return WithBrowserPeer(fingerprint, token);
+
         return WithRuntime(fingerprint, "", token);
     }
 
@@ -104,16 +110,20 @@ public Class McpFixture {
             return Result<int,string>.Cancelled("browser peer launch cancelled");
         if (started.outcome != ManagedProcessOutcome.Started)
             return Result<int,string>.Failure("browser peer launch failed");
+
         var result = Result<int,string>.Failure("browser peer did not run");
         var stopped = started;
+
         try {
             string address = try FixtureCatalog.Ready(path, directory, 32, token);
             result = WithRuntime(fingerprint, address, token);
         } finally {
             stopped = Process.Stop(started.handle, 1000, 5000);
         }
+
         if (result.IsSuccess && !CleanStop(stopped))
             return Result<int,string>.Failure("browser peer cleanup failed");
+
         return result;
     }
 
@@ -140,6 +150,7 @@ public Class McpFixture {
             if (prepared.outcome != ProcessOutcome.Exited || prepared.exitCode != 0 || prepared.cleanupError != 0)
                 return Result<int,string>.Failure("fixture provider path could not be created");
         }
+
         if (scenario == "inventory") {
             configured = "{\"enable\":[" + InventoryCapabilities + "],\"scoped_remote_state\":\"" + workspace + "/scoped\"}";
             consumer = try Workspace.CreateDirectory(workspace, "consumer", token);
@@ -147,10 +158,12 @@ public Class McpFixture {
             try FixtureCatalog.Install(runtime, catalog, archive, archiveDigest, store, credentials, consumer,
                                        workspace + "/package-root", token);
         }
+
         if (scenario == "browser") {
             configured = "{\"enable\":[\"browser\"],\"local_browser\":{\"chromium\":" + (try FixtureJson.Quote(chromium))
                 + ",\"destination\":" + (try FixtureJson.Quote(browserAddress)) + "}}";
         }
+
         try File.WriteBytesAtomic(config, ByteBuffer.FromUtf8(configured), 4096, token);
 
         var started = Process.Start(runtime, ["workflow", "serve", "--workdir", served, "--capabilities-file", config,
@@ -165,6 +178,7 @@ public Class McpFixture {
 
         var result = Result<int,string>.Failure("REST fixture did not run");
         var stopped = started;
+
         try {
             string origin = try ReadOrigin(started.handle, ClientOrigin.Http, 12000, token);
             result = WithAdapter(origin, adapterDirectory, fingerprint, "", browserAddress, token);
@@ -173,8 +187,10 @@ public Class McpFixture {
         } finally {
             stopped = Process.Stop(started.handle, 8000, 5000);
         }
+
         if (result.IsSuccess && !CleanStop(stopped))
             return Result<int,string>.Failure("REST runtime cleanup failed");
+
         return result;
     }
 
@@ -200,6 +216,7 @@ public Class McpFixture {
             args = ["--workdir", installed, "--workflow", "dockpipe-mcp", "--", credentials + "/server.crt",
                 credentials + "/server.key", authority, fingerprint, string.FromInt(endpoint.port)];
         }
+
         var started = Process.Start(target, args, directory, ["PATH=/usr/bin:/bin", "HOME=" + directory,
             "XDG_STATE_HOME=" + directory, "DOCKPIPE_GLOBAL_ROOT=" + packageRoot, "DOCKPIPE_MCP_TOKEN=" + Caller],
             4096, token);
@@ -210,6 +227,7 @@ public Class McpFixture {
 
         var result = Result<int,string>.Failure("MCP adapter did not run");
         var stopped = started;
+
         try {
             string secured = try ReadOrigin(started.handle, ClientOrigin.Https, timeout, token);
             try RejectMissingIdentity(secured, authority, token);
@@ -217,20 +235,24 @@ public Class McpFixture {
         } finally {
             stopped = Process.Stop(started.handle, 8000, 5000);
         }
+
         if (result.IsSuccess && !CleanStop(stopped))
             return Result<int,string>.Failure("MCP adapter cleanup failed");
+
         return result;
     }
 
     private Result<int,string> RunScenario(string secured, string plain, string browserAddress, CancellationToken token) {
         if (scenario == "registry" || scenario == "cli")
             return RunRegistry(secured, plain, token);
+
         Array<string> arguments = [scenario, secured, callerFile, credentials, plain, operatorFile, workspace, executable];
         string expected = "0\n";
         if (scenario == "inventory") {
             arguments = ["inventory", secured, callerFile, credentials, expectedMap, workspace, executable];
             expected = "129\n";
         }
+
         string runner = executable;
         int timeout = 85000;
         if (scenario == "browser") {
@@ -239,12 +261,14 @@ public Class McpFixture {
             runner = fixture;
             timeout = 150000;
         }
+
         var result = Process.Run(runner, arguments, workspace, timeout, 16, 4096, token);
         if (result.outcome == ProcessOutcome.Cancelled)
             return Result<int,string>.Cancelled("managed replay scenario cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0 ||
             result.stdout.DecodeUtf8() != expected)
             return Result<int,string>.Failure("managed " + scenario + " replay failed: " + result.stderr.DecodeUtf8());
+
         return Result<int,string>.Success(0);
     }
 
@@ -265,6 +289,7 @@ public Class McpFixture {
                 result.stdout.DecodeUtf8() != "0\n")
                 return Result<int,string>.Failure(scope + " failed: " + result.stderr.DecodeUtf8());
         }
+
         return Result<int,string>.Success(0);
     }
 
@@ -279,6 +304,7 @@ public Class McpFixture {
         if (!response.IsFailure || (response.Error != "http.tls_handshake" &&
             response.Error != "http.tls_peer_verification" && response.Error != "http.transport_failure"))
             return Result<void,string>.Failure("adapter accepted missing mTLS client identity");
+
         return Result<void,string>.Success();
     }
 
@@ -296,6 +322,7 @@ public Class McpFixture {
             authority = "https://127.0.0.1:";
         if (policy.Classify(origin) != scheme || ready.line.IndexOf(ByteBuffer.FromUtf8(authority), 0) != 0)
             return Result<string,string>.Failure("listener did not publish the expected loopback origin");
+
         return Result<string,string>.Success(origin);
     }
 

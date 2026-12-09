@@ -23,6 +23,7 @@ public Class McpQualification {
         string group = values.At(1);
         if (!ValidGroup(group, values.Count))
             return Result<int,string>.Failure("invalid native replay group or arguments: " + group);
+
         string parent = values.At(5);
         if (!string.StartsWith(parent, "/"))
             return Result<int,string>.Failure("replay scratch parent must be an absolute path");
@@ -33,11 +34,13 @@ public Class McpQualification {
         var replay = new McpQualification(values, scratchPath);
         var result = Result<void,string>.Failure("managed MCP replay did not run");
         var cleanup = Result<void,string>.Success();
+
         try {
             result = replay.Qualify(group, values, token);
         } finally {
             cleanup = Command.Execute("/usr/bin/rmdir", ["--", scratchPath], "/", 3000, CancellationToken.None);
         }
+
         try result;
         try cleanup;
         return Result<int,string>.Success(0);
@@ -48,6 +51,7 @@ public Class McpQualification {
             return count == 7;
         if (group == "browser")
             return count == 8;
+
         return group == "inventory" && count == 9;
     }
 
@@ -56,6 +60,7 @@ public Class McpQualification {
         string replay = binaries + "/McpReplay";
         if (group == "workflows") {
             Array<string> scenarios = ["modern", "approval", "approval-preview", "cancellation"];
+
             foreach (string scenario in scenarios)
                 try Verify(scenario, [runtime, adapter, scratch, replay, openssl, scenario], 110000, token);
         } else if (group == "controls") {
@@ -72,6 +77,7 @@ public Class McpQualification {
             try Verify("inventory", [runtime, adapter, scratch, replay, openssl, "inventory",
                 binaries + "/CatalogPeer", archive, pin, values.At(8)], 150000, token);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -80,9 +86,11 @@ public Class McpQualification {
         var result = Command.Run(binaries + "/McpFixture", arguments, scratch, milliseconds, token);
         if (result.IsFailure)
             return Result<void,string>.Failure(scenario + ": " + result.Error);
+
         string output = try result;
         if (output != "0\n")
             return Result<void,string>.Failure(scenario + ": unexpected replay result: " + output);
+
         return Result<void,string>.Success();
     }
 
@@ -93,6 +101,7 @@ public Class McpQualification {
         if (inventory.IndexOf(separator, 0) != 64 ||
             inventory.Slice(66, inventory.Length - 66).DecodeUtf8() != basename)
             return Result<string,string>.Failure("workflow archive checksum file does not name the selected archive");
+
         string pin = inventory.Slice(0, 64).DecodeUtf8();
         try Command.VerifyDigest(archive, pin, token);
         return Result<string,string>.Success(pin);

@@ -13,21 +13,26 @@ public Class EchoApplication : IHttpApplication {
         if (request.method == "GET" && request.path == "/maximum-response") {
             var body = ByteBuffer.Empty();
             body.Add(255u);
+
             while (body.Length < HttpLimits.MaximumResponseBytes) {
                 var previous = body;
                 body.Append(previous);
             }
+
             requests = requests + 1;
             return Result<HttpResponse,string>.Success(new HttpResponse { body = body });
         }
+
         if (request.method == "GET" && request.path == "/hybrid") {
             requests = requests + 1;
             return Result<HttpResponse,string>.Success(new HttpResponse { body = ByteBuffer.FromUtf8("hybrid fixture") });
         }
+
         if (request.method == "POST" && request.path == "/cancel-application")
             return Result<HttpResponse,string>.Cancelled("application cancelled");
         if (request.method != "POST" || request.path != "/echo")
             return Result<HttpResponse,string>.Failure("unexpected request");
+
         requests = requests + 1;
         return Result<HttpResponse,string>.Success(new HttpResponse { body = request.body });
     }

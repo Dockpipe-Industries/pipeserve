@@ -7,6 +7,7 @@ public Class WireResponse {
         int headerEnd = response.IndexOf(ByteBuffer.FromUtf8("\r\n\r\n"), 0);
         if (headerEnd < 0 || response.IndexOf(ByteBuffer.FromUtf8("HTTP/1.1 " + string.FromInt(status) + " "), 0) != 0)
             return Result<void,string>.Failure("expected HTTP " + string.FromInt(status));
+
         int bodyStart = headerEnd + 4;
         if (response.Length - bodyStart != expected.Length)
             return Result<void,string>.Failure("response byte count changed");
@@ -17,6 +18,7 @@ public Class WireResponse {
         var lengthValue = ByteBuffer.FromUtf8(string.FromInt(expected.Length));
         int matches = 0;
         int lineStart = response.IndexOf(lineBreak, 0) + 2;
+
         while (lineStart < headerEnd) {
             int lineEnd = response.IndexOf(lineBreak, lineStart);
             int separator = response.IndexOf(ByteBuffer.FromUtf8(":"), lineStart);
@@ -27,16 +29,20 @@ public Class WireResponse {
                 if (!MatchesValue(response, separator + 1, lineEnd, lengthValue))
                     return Result<void,string>.Failure("Content-Length changed");
             }
+
             lineStart = lineEnd + 2;
         }
+
         if (matches != 1)
             return Result<void,string>.Failure("expected exactly one Content-Length header");
+
         return Result<void,string>.Success();
     }
 
     private static bool MatchesName(ByteBuffer response, int start, int end, ByteBuffer name) {
         if (end - start != name.Length)
             return false;
+
         for (int index = 0; index < name.Length; index = index + 1) {
             uint32 value = response.At(start + index);
             if (value >= 65u && value <= 90u)
@@ -44,6 +50,7 @@ public Class WireResponse {
             if (value != name.At(index))
                 return false;
         }
+
         return true;
     }
 
@@ -54,10 +61,12 @@ public Class WireResponse {
             end = end - 1;
         if (end - start != value.Length)
             return false;
+
         for (int index = 0; index < value.Length; index = index + 1) {
             if (response.At(start + index) != value.At(index))
                 return false;
         }
+
         return true;
     }
 }

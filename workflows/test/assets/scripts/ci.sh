@@ -17,6 +17,7 @@ case "$provider" in
         if [ -n "${PIPE_SERVE_RUSTLS_INPUTS:-}" ]; then
             inputs=$PIPE_SERVE_RUSTLS_INPUTS
             (cd "$inputs" && sha256sum --check --strict checksums.sha256)
+
             export PIPE_SERVE_RUSTLS_HEADER="$inputs/rustls/include/rustls.h"
             export PIPE_SERVE_RUSTLS_LIBRARY="$inputs/rustls/lib/librustls_ffi.a"
             export PIPE_SERVE_CRYPTO_HEADER="$inputs/crypto/include/pipelang_crypto.h"

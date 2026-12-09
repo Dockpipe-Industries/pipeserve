@@ -15,6 +15,7 @@ public Class ReplayPng {
         var png = try DecodeEncoded(encoded, directory, executable, last, token);
         if (index == "0" && !HasSignature(png))
             return Result<int,string>.Failure("browser image lacks the PNG signature");
+
         try File.WriteBytesAtomic(directory + "/png-" + index, png, PartBytes, token);
         return Result<int,string>.Success(png.Length);
     }
@@ -25,6 +26,7 @@ public Class ReplayPng {
         var equals = ByteBuffer.FromUtf8("=");
         string input = directory + "/decode-input";
         string output = directory + "/decode-output";
+
         for (int offset = 0; offset < encoded.Length; offset = offset + ReplayBase64.BatchLimit) {
             int length = encoded.Length - offset;
             if (length > ReplayBase64.BatchLimit)
@@ -40,6 +42,7 @@ public Class ReplayPng {
                 return Result<ByteBuffer,string>.Cancelled("browser base64 worker was cancelled");
             if (decoded.outcome != ProcessOutcome.Exited || decoded.cleanupError != 0 || decoded.exitCode != 0)
                 return Result<ByteBuffer,string>.Failure("browser base64 worker failed: " + decoded.stderr.DecodeUtf8());
+
             var bytes = try File.ReadBytes(output, (ReplayBase64.BatchLimit / 4) * 3, token);
             png.Append(bytes);
         }
@@ -52,12 +55,14 @@ public Class ReplayPng {
             return Result<int,string>.Failure("invalid number of browser image parts");
 
         int size = 0;
+
         for (int index = 0; index < parts; index = index + 1) {
             string part = string.FromInt(index);
             try RunPart(directory, executable, part, index == parts - 1, token);
             var bytes = try File.ReadBytes(directory + "/png-" + part, PartBytes, token);
             size = size + bytes.Length;
         }
+
         return Result<int,string>.Success(size);
     }
 
@@ -72,6 +77,7 @@ public Class ReplayPng {
             return Result<void,string>.Cancelled("browser image part worker was cancelled");
         if (decoded.outcome != ProcessOutcome.Exited || decoded.cleanupError != 0 || decoded.exitCode != 0)
             return Result<void,string>.Failure("browser image part worker failed: " + decoded.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 
@@ -88,6 +94,7 @@ public Class ReplayPng {
         var decoded = try DecodeEncoded(encoded, directory, executable, true, token);
         if (!HasSignature(decoded))
             return Result<int,string>.Failure("projected browser frame lacked a PNG signature");
+
         return Result<int,string>.Success(0);
     }
 

@@ -16,8 +16,10 @@ public Class SourcePackage {
     private static Result<void,string> StageLibrary(string source, string destination, string name,
                                                     string hostRepository, CancellationToken token) {
         var reader = Json.CreateReader();
+
         try {
             int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
             try {
                 var manifest = new Manifest(reader);
                 var root = try manifest.Read(document, source + "/library.json", token);
@@ -52,6 +54,7 @@ public Class SourcePackage {
             string digest = try manifest.Text(entry, "sha256");
             if (!IsSourceName(path, hostRepository != ""))
                 return Result<void,string>.Failure("invalid PipeServe source file: " + path);
+
             string staged = destination + "/src/" + path;
             if (hostRepository == "") {
                 try Command.Execute("/usr/bin/install", ["-m", "0644", "--", source + "/" + path, staged],
@@ -59,8 +62,10 @@ public Class SourcePackage {
             } else {
                 try HostSource.Copy(hostRepository, path, staged, token);
             }
+
             try Command.VerifyDigest(staged, digest, token);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -68,7 +73,9 @@ public Class SourcePackage {
         var bytes = ByteBuffer.FromUtf8(path);
         if (bytes.Length <= 5 || bytes.IndexOf(ByteBuffer.FromUtf8(".pipe"), bytes.Length - 5) < 0)
             return false;
+
         int segmentLength = 0;
+
         for (int index = 0; index < bytes.Length - 5; index = index + 1) {
             uint32 code = bytes.At(index);
             if (nested && code == 47u && segmentLength > 0) {
@@ -80,6 +87,7 @@ public Class SourcePackage {
                 return false;
             }
         }
+
         return segmentLength > 0;
     }
 }

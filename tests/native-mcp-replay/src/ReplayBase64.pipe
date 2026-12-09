@@ -17,6 +17,7 @@ public Class ReplayBase64 {
             return Result<ByteBuffer,string>.Failure("invalid base64 length");
 
         var output = ByteBuffer.Empty();
+
         for (int offset = 0; offset < input.Length; offset = offset + 4) {
             if (token.IsCancellationRequested)
                 return Result<ByteBuffer,string>.Cancelled("base64 decoding cancelled");
@@ -32,6 +33,7 @@ public Class ReplayBase64 {
             if (third == -2) {
                 if (fourth != -2 || second % 16 != 0 || offset + 4 != input.Length)
                     return Result<ByteBuffer,string>.Failure("invalid base64 padding");
+
                 break;
             }
 
@@ -39,10 +41,13 @@ public Class ReplayBase64 {
             if (fourth == -2) {
                 if (third % 4 != 0 || offset + 4 != input.Length)
                     return Result<ByteBuffer,string>.Failure("invalid base64 padding");
+
                 break;
             }
+
             output.Add(uint32.FromInt((third % 4) * 64 + fourth));
         }
+
         return Result<ByteBuffer,string>.Success(output);
     }
 
@@ -60,6 +65,7 @@ public Class ReplayBase64 {
             return 63;
         if (value == 61)
             return -2;
+
         return -1;
     }
 }

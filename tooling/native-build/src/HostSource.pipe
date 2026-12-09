@@ -11,6 +11,7 @@ public Class HostSource {
                 + "                return Result<int,string>.Cancelled(\"application cancelled\");";
             return WriteNativePort(source, output, compatibility, awaited, token);
         }
+
         if (path == "Tls/ITlsTransport.pipe")
             return WriteNativePort(source, output, "public Interface ITlsTransport",
                 "public source Interface ITlsTransport", token);

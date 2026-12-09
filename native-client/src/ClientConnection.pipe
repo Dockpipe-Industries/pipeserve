@@ -23,6 +23,7 @@ public Class ClientConnection {
                 tcp = 0;
             if (result.IsCancelled)
                 return Result<void,string>.Cancelled("http.cancelled");
+
             return Result<void,string>.Failure(TlsFailure(result.Error.code));
         }
 
@@ -39,6 +40,7 @@ public Class ClientConnection {
                 return Result<ByteBuffer,string>.Cancelled("http.cancelled");
             if (result.IsFailure)
                 return Result<ByteBuffer,string>.Failure(TlsFailure(result.Error.code));
+
             return Result<ByteBuffer,string>.Success(result.Value);
         }
 
@@ -49,11 +51,13 @@ public Class ClientConnection {
             return Result<ByteBuffer,string>.Cancelled("http.cancelled");
         if (result.outcome == TcpOutcome.TimedOut)
             return Result<ByteBuffer,string>.Failure("http.timeout");
+
         return Result<ByteBuffer,string>.Failure("http.transport_failure");
     }
 
     public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
         int offset = 0;
+
         while (offset < bytes.Length) {
             int count = bytes.Length - offset;
             if (count > 65536)
@@ -65,8 +69,10 @@ public Class ClientConnection {
                 return Result<void,string>.Failure(chunk.Error);
             if (chunk.Value < 1 || chunk.Value > count)
                 return Result<void,string>.Failure("http.transport_failure");
+
             offset = offset + chunk.Value;
         }
+
         return Result<void,string>.Success();
     }
 
@@ -77,6 +83,7 @@ public Class ClientConnection {
                 return Result<int,string>.Cancelled("http.cancelled");
             if (result.IsFailure)
                 return Result<int,string>.Failure(TlsFailure(result.Error.code));
+
             return Result<int,string>.Success(result.Value);
         }
 
@@ -87,6 +94,7 @@ public Class ClientConnection {
             return Result<int,string>.Cancelled("http.cancelled");
         if (result.outcome == TcpOutcome.TimedOut)
             return Result<int,string>.Failure("http.timeout");
+
         return Result<int,string>.Failure("http.transport_failure");
     }
 
@@ -109,6 +117,7 @@ public Class ClientConnection {
             return "http.invalid_tls_configuration";
         if (code == "tls.no_shared_group" || code == "tls.protocol_mismatch" || code == "tls.handshake_failed")
             return "http.tls_handshake";
+
         return "http.transport_failure";
     }
 }

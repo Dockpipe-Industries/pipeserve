@@ -10,6 +10,7 @@ public Class CancellationDriver {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 1 || !string.StartsWith(arguments.At(0), "/"))
             return Result<int,string>.Failure("expected an absolute cancellation fixture directory");
+
         string directory = arguments.At(0);
         try Execute("/usr/bin/mkfifo", ["-m", "0600", "--", "cancel"], directory, 1000, token);
         try File.WriteBytesAtomic(directory + "/cancel-byte", ByteBuffer.FromUtf8("x"), 1, token);
@@ -31,6 +32,7 @@ public Class CancellationDriver {
             if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
                 throw Error("cancellation client cleanup failed: " + stopped.stderr.DecodeUtf8());
         }
+
         return Result<int,string>.Success(0);
     }
 
@@ -42,10 +44,13 @@ public Class CancellationDriver {
             if (marker.IsSuccess) {
                 if (marker.Value.Length == 1 && marker.Value.At(0) == 49u)
                     return Result<void,string>.Success();
+
                 return Result<void,string>.Failure("invalid arrival marker");
             }
+
             try Execute("/usr/bin/sleep", ["0.02"], directory, 500, token);
         }
+
         return Result<void,string>.Failure("client did not reach the in-flight body read");
     }
 
@@ -53,16 +58,19 @@ public Class CancellationDriver {
         var deadline = Tcp.DeadlineAfter(CompletionMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
             return Result<void,string>.Failure("could not start the cancellation deadline");
+
         try Execute("/usr/bin/dd", ["if=cancel-byte", "of=cancel", "bs=1", "count=1", "status=none"],
             directory, CompletionMilliseconds, token);
         var now = Tcp.DeadlineAfter(1);
         if (now.outcome != TcpOutcome.Success || now.deadline >= deadline.deadline)
             return Result<void,string>.Failure("cancellation exceeded its completion bound");
+
         var completed = Process.ReadReady(client, 128, deadline.deadline - now.deadline, token);
         if (completed.outcome == ManagedProcessOutcome.Cancelled)
             return Result<void,string>.Cancelled("cancellation contract observation cancelled");
         if (completed.outcome != ManagedProcessOutcome.Ready || completed.line.DecodeUtf8() != "0")
             return Result<void,string>.Failure("cancellation client did not complete: " + completed.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 
@@ -73,6 +81,7 @@ public Class CancellationDriver {
             return Result<void,string>.Cancelled(executable + " cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<void,string>.Failure(executable + " failed: " + result.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 }

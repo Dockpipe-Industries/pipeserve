@@ -15,6 +15,7 @@ public Class HttpClient {
             return Result<ClientResponse,string>.Cancelled(response.Error);
         if (response.IsFailure)
             return Result<ClientResponse,string>.Failure(response.Error);
+
         return Result<ClientResponse,string>.Success(ClientResponse(response.Value.status, response.Value.headers, sink.Bytes()));
     }
 
@@ -24,6 +25,7 @@ public Class HttpClient {
             return Result<StreamedResponse,string>.Failure("http.invalid_request");
         if (token.IsCancellationRequested)
             return Result<StreamedResponse,string>.Cancelled("http.cancelled");
+
         var origins = new ClientOriginPolicy();
         var scheme = origins.Classify(request.origin);
         if (scheme == ClientOrigin.Invalid)
@@ -44,6 +46,7 @@ public Class HttpClient {
         var deadline = Tcp.DeadlineAfter(request.timeoutMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
             return Result<StreamedResponse,string>.Failure("http.invalid_request");
+
         var opened = Tcp.Connect(endpoint.address, endpoint.port, deadline.deadline, token);
         if (opened.outcome == TcpOutcome.Cancelled)
             return Result<StreamedResponse,string>.Cancelled("http.cancelled");
@@ -53,6 +56,7 @@ public Class HttpClient {
             return Result<StreamedResponse,string>.Failure("http.transport_failure");
 
         var stream = new ClientConnection(opened.handle, deadline.deadline);
+
         try {
             if (encrypted) {
                 var exchange = TlsKeyExchange.Compatible;
@@ -73,6 +77,7 @@ public Class HttpClient {
                 return Result<StreamedResponse,string>.Cancelled(sent.Error);
             if (sent.IsFailure)
                 return Result<StreamedResponse,string>.Failure(sent.Error);
+
             var receiver = new ClientResponseReader(stream);
             return receiver.Receive(request.method, limit, sink, token);
         } finally {

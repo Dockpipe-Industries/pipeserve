@@ -22,6 +22,7 @@ public Class Manifest {
         var member = try reader.FindMember(parent, name);
         if (!member.HasValue)
             return Result<JsonNode,string>.Failure("missing manifest member: " + name);
+
         return Result<JsonNode,string>.Success(member.Value);
     }
 
@@ -29,6 +30,7 @@ public Class Manifest {
         var node = try Member(parent, name);
         if (try reader.Kind(node) != JsonKind.String)
             return Result<string,string>.Failure("expected a manifest string: " + name);
+
         int length = try reader.ScalarLength(node);
         var bytes = try reader.ScalarSlice(node, 0, length);
         return Result<string,string>.Success(bytes.DecodeUtf8());
@@ -44,6 +46,7 @@ public Class Manifest {
     public static Result<string,string> Quote(string value) {
         var input = ByteBuffer.FromUtf8(value);
         var quoted = ByteBuffer.FromUtf8("\"");
+
         for (int index = 0; index < input.Length; index = index + 1) {
             uint32 code = input.At(index);
             if (code < 32u)
@@ -52,6 +55,7 @@ public Class Manifest {
                 quoted.Add(92u);
             quoted.Add(code);
         }
+
         quoted.Add(34u);
         return Result<string,string>.Success(quoted.DecodeUtf8());
     }

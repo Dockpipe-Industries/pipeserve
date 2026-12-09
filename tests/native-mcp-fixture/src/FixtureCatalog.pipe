@@ -31,6 +31,7 @@ public Class FixtureCatalog {
         var result = Result<void,string>.Failure("TLS catalog did not serve the archive");
         var stopped = startup;
         bool exited = false;
+
         try {
             string port = try Ready(directory + "/port", directory, 5, token);
             result = InstallFromPeer(runtime, port, credentials, consumer, globalRoot, digest, token);
@@ -51,14 +52,17 @@ public Class FixtureCatalog {
                 grace = 0;
             stopped = Process.Stop(startup.handle, grace, 5000);
         }
+
         if (result.IsSuccess && (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0 ||
             stopped.exitCode != 0 || stopped.signal != 0))
             return Result<void,string>.Failure("TLS catalog did not reap cleanly: " + stopped.stderr.DecodeUtf8());
+
         return result;
     }
 
     public static Result<string,string> Ready(string path, string directory, int maximum, CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(5000);
+
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
             var ready = File.ReadBytes(path, maximum, token);
             if (ready.IsSuccess && ready.Value.Length != 0)
@@ -72,6 +76,7 @@ public Class FixtureCatalog {
             if (paused.outcome != ProcessOutcome.Exited || paused.exitCode != 0 || paused.cleanupError != 0)
                 return Result<string,string>.Failure("readiness wait failed");
         }
+
         return Result<string,string>.Failure("managed peer did not publish readiness");
     }
 
@@ -85,6 +90,7 @@ public Class FixtureCatalog {
             return Result<void,string>.Cancelled("workflow package install cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<void,string>.Failure("workflow package install failed: " + result.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 }

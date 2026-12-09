@@ -50,11 +50,11 @@
     },
     {
       "path": "Native/TlsHost.pipe",
-      "sha256": "c8eace8fc5ddb951f28fe7657c9e14bf659728b616d0dd883ab6736fc48ccdd3"
+      "sha256": "ce7b1b58937e39c07ab59ba0c0dc8294de7c5583173fcbb78dce74ff2c104e52"
     },
     {
       "path": "Native/TlsTransport.pipe",
-      "sha256": "38f87fbf8d32cb34a56009ce5aef7c74b2b776bb305224c91e2e8d37be951d1d"
+      "sha256": "2b72f02385caaf30a79c23af834be1ee4d4d50a1ad236d4c0a1b6ef9427f275d"
     },
     {
       "path": "Tls/AcceptedConnection.pipe",

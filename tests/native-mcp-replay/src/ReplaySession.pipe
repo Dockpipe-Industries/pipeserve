@@ -25,6 +25,7 @@ public Class ReplaySession {
         var response = try Call("1", "initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
             + "\"clientInfo\":{\"name\":\"dockpipe-wire-contract\",\"version\":\"1\"}}", token);
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
         try {
             var result = try ReadResult(document, response.body, "1", token);
             protocol = try json.Text(try json.Member(result, "protocolVersion"));
@@ -37,6 +38,7 @@ public Class ReplaySession {
         var notified = try HttpClient.Send(Request("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), token);
         if (notified.status != 202)
             return Result<void,string>.Failure("MCP rejected the initialized notification");
+
         return Result<void,string>.Success();
     }
 
@@ -44,10 +46,12 @@ public Class ReplaySession {
         var response = try HttpClient.Send(Request(Envelope(requestId, method, parameters)), token);
         if (response.status != 200)
             return Result<ClientResponse,string>.Failure(method + " returned HTTP " + string.FromInt(response.status));
+
         foreach (ClientHeader header in response.headers) {
             if (header.name == "content-type" && header.value.DecodeUtf8() == "application/json")
                 return Result<ClientResponse,string>.Success(response);
         }
+
         return Result<ClientResponse,string>.Failure(method + " returned a non-JSON response");
     }
 
@@ -57,12 +61,15 @@ public Class ReplaySession {
         var id = try json.Member(root, "id");
         if (version != "2.0" || try reader.Kind(id) != JsonKind.Number)
             return Result<JsonNode,string>.Failure("invalid JSON-RPC response envelope");
+
         var received = try reader.ScalarSlice(id, 0, try reader.ScalarLength(id));
         if (received.DecodeUtf8() != requestId)
             return Result<JsonNode,string>.Failure("MCP changed the JSON-RPC request ID");
+
         var result = try json.Member(root, "result");
         if (try reader.Kind(result) != JsonKind.Object)
             return Result<JsonNode,string>.Failure("invalid JSON-RPC result");
+
         return Result<JsonNode,string>.Success(result);
     }
 
@@ -94,14 +101,17 @@ public Class ReplaySession {
             return Result<int,string>.Failure(method + " returned HTTP " + string.FromInt(response.status));
 
         bool jsonContent = false;
+
         foreach (ClientHeader header in response.headers) {
             if (header.name == "mcp-session-id")
                 return Result<int,string>.Failure("per-request MCP set a session cookie");
             if (header.name == "content-type")
                 jsonContent = header.value.DecodeUtf8() == "application/json";
         }
+
         if (!jsonContent)
             return Result<int,string>.Failure(method + " returned non-JSON content");
+
         try File.WriteBytesAtomic(output, response.body, 65536, token);
         return Result<int,string>.Success(0);
     }

@@ -8,6 +8,7 @@ public Class WireRequest {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 8)
             return Result<int,string>.Failure("invalid fixture request");
+
         var request = new ClientRequest {
             method = arguments.At(0),
             origin = arguments.At(1),
@@ -20,6 +21,7 @@ public Class WireRequest {
         } else if (bounds != "preview") {
             return Result<int,string>.Failure("invalid fixture bounds");
         }
+
         if (arguments.At(5) != "") {
             var trust = try File.ReadBytes(arguments.At(5), ClientRequestPolicy.MaximumPemBytes, token);
             var certificate = try ReadOptionalPem(arguments.At(6), token);
@@ -39,6 +41,7 @@ public Class WireRequest {
             try WriteHeaders(directory, streamed.headers, token);
             return Result<int,string>.Success(streamed.status);
         }
+
         var response = try HttpClient.Send(request, token);
         try WriteHeaders(directory, response.headers, token);
         try File.WriteBytesAtomic(directory + "/response.body", response.body, request.maxResponseBytes, token);
@@ -47,17 +50,20 @@ public Class WireRequest {
 
     private static Result<void,string> WriteHeaders(string directory, List<ClientHeader> fields, CancellationToken token) {
         var headers = ByteBuffer.Empty();
+
         foreach (ClientHeader field in fields) {
             headers.Append(ByteBuffer.FromUtf8(field.name + ":"));
             headers.Append(field.value);
             headers.Append(ByteBuffer.FromUtf8("\r\n"));
         }
+
         return File.WriteBytesAtomic(directory + "/response.headers", headers, ClientRequestPolicy.MaximumHeaderBytes, token);
     }
 
     private static Result<ByteBuffer,string> ReadOptionalPem(string path, CancellationToken token) {
         if (path == "")
             return Result<ByteBuffer,string>.Success(ByteBuffer.Empty());
+
         return File.ReadBytes(path, ClientRequestPolicy.MaximumPemBytes, token);
     }
 
@@ -66,16 +72,19 @@ public Class WireRequest {
         var newline = ByteBuffer.FromUtf8("\n");
         var colon = ByteBuffer.FromUtf8(":");
         int start = 0;
+
         while (start < input.Length) {
             int end = input.IndexOf(newline, start);
             int separator = input.IndexOf(colon, start);
             if (end < 0 || separator <= start || separator >= end ||
                 headers.Count == ClientRequestPolicy.MaximumHeaderCount)
                 return Result<List<ClientHeader>,string>.Failure("invalid fixture headers");
+
             string name = input.Slice(start, separator - start).DecodeUtf8();
             headers.Add(ClientHeader(name, input.Slice(separator + 1, end - separator - 1)));
             start = end + 1;
         }
+
         return Result<List<ClientHeader>,string>.Success(headers);
     }
 }

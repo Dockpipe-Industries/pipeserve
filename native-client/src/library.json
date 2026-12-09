@@ -6,7 +6,7 @@
   "sources": [
     {
       "path": "ClientConnection.pipe",
-      "sha256": "e609719433230503ea7882a458e3667da6e96e8215579cf51694239360a677b3"
+      "sha256": "04ada5db41576b5301932f8e469bed8528d1d09a9c6253eed7dfca7f597d698b"
     },
     {
       "path": "ClientEndpoint.pipe",
@@ -14,7 +14,7 @@
     },
     {
       "path": "ClientRequestHead.pipe",
-      "sha256": "c5b1da625a11fad0b16d5af642d7115daa9901c0879d4e4d21c153ba97f39184"
+      "sha256": "920793b4eebe0a54970d1dbdae322450f66377bd92ba89c28701eb30b4e13614"
     },
     {
       "path": "ClientResponseHead.pipe",
@@ -22,11 +22,11 @@
     },
     {
       "path": "ClientResponseReader.pipe",
-      "sha256": "da3b8b156144ab708e13cd91529bf5690f16d6415ce4985b1ef72a941f8ddbda"
+      "sha256": "47c79bd394d1711db244f14ad7fe024f47f7a77396b2b8edad97f5408f73e2ef"
     },
     {
       "path": "HttpClient.pipe",
-      "sha256": "119ef3451acc7bc068a3204dc5f6c6582c8f8ffc5b51dad4879491938c0a9904"
+      "sha256": "77699595bdea075e3d9d7c157f5c703743a73c3c0feed4a39f704f04475232d9"
     },
     {
       "path": "IHttpBodySink.pipe",
@@ -34,7 +34,7 @@
     },
     {
       "path": "MemoryBodySink.pipe",
-      "sha256": "e6c8b7379c94b4b156c586c97bd7fed2142bf18d5401b084aca13172de9a321c"
+      "sha256": "97277fa5b3659cfef74c5534aefa6ab90ed15e673ac79d255d029ae7b54651f8"
     },
     {
       "path": "StreamedResponse.pipe",

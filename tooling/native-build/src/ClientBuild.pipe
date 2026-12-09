@@ -8,10 +8,12 @@ public Class ClientBuild {
         try CompileClientFixture(inputs, references, work, "ClientContract", token);
         if (operation != "install") {
             Array<string> fixtures = ["ClientPeer", "CancelledClient", "CancellationDriver", "StreamingPeer", "WireRequest"];
+
             foreach (string name in fixtures)
                 try CompileClientFixture(inputs, references, work, name, token);
             try Qualify(inputs, work, operation, token);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -31,6 +33,7 @@ public Class ClientBuild {
         try Command.Execute(executable, ["plain", work], work, 60000, token);
         try Command.Execute(executable, [tls, work, inputs.openssl], work, 60000, token);
         Array<string> modes = ["length", "chunked", "close", "over"];
+
         foreach (string mode in modes)
             try Command.Execute(executable, ["stream", work, mode], work, 20000, token);
         return Result<void,string>.Success();
