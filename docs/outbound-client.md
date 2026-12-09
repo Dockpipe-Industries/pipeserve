@@ -248,20 +248,21 @@ jq -n --arg pin "$SDK_SHA" '{
   --entry PipeServe.Build.Entry.Run --output "$REPO/native-build"
 ```
 
-Set `OUTPUT` to an absolute path outside `REPO`. Its parent must already
-exist, and the output path must be absent. To qualify the OpenSSL client:
+For the OpenSSL client, set `OPENSSL` to the absolute path of the fixture
+OpenSSL executable and `PROVIDER_DIRECTORY` to the absolute path of the
+installed OpenSSL native provider directory. Set `PROVIDER_SHA` to the
+trusted SHA-256 digest of `PROVIDER_DIRECTORY/native.json`. Set `OUTPUT` to
+a fresh absolute path outside `REPO`, under an existing directory.
 
 ```bash
 ./native-build test "$REPO" "$SDK" "$SDK_SHA" "$LINK_SDK" "$LINK_SHA" \
   "$LLC" "$LINKER" "$OPENSSL" OpenSSL "$PROVIDER_DIRECTORY" "$PROVIDER_SHA" "$OUTPUT"
 ```
 
-Use absolute paths and supply the trusted SHA-256 digests of the installed SDK
-manifest, the link SDK manifest, and `PROVIDER_DIRECTORY/native.json`.
-The provider argument selects `OpenSSL` or `Rustls` and must match the
-explicitly pinned native archives. The linker argument retains its invocation
+For Rustls, use `Rustls` as the provider argument and supply its installed
+native provider directory and manifest digest. Keep the linker's invocation
 name for multi-call binaries such as LLD. The fixture OpenSSL binary generates
-temporary credentials and acts as the peer for either client provider.
+credentials and acts as the TLS peer for either client provider.
 
 `install` verifies the pins and compiles an installed client from a relocated
 staging directory before publishing the package prefix. `test` also runs the
