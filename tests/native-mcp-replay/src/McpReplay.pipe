@@ -18,6 +18,12 @@ public Class McpReplay {
             return ReplayPng.Decode(arguments.At(1), arguments.At(2), parts, token);
         }
 
+        if (arguments.Length == 3 && arguments.At(0) == "png-verify") {
+            int size = try ReplayDigest.Decimal(arguments.At(2));
+            try ReplayPng.VerifyStructure(arguments.At(1), size, token);
+            return Result<int,string>.Success(0);
+        }
+
         if (arguments.Length == 5 && arguments.At(0) == "png-part")
             return ReplayPng.DecodePart(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4) == "last", token);
 
@@ -92,7 +98,8 @@ public Class McpReplay {
             }
 
             if (arguments.Length == 9 && (arguments.At(0) == "approve-run" || arguments.At(0) == "verify-run" ||
-                arguments.At(0) == "verify-artifacts" || arguments.At(0) == "verify-artifact-page"))
+                arguments.At(0) == "verify-artifacts" || arguments.At(0) == "verify-artifact-page" ||
+                arguments.At(0) == "verify-workflow-tools"))
                 return proof.VerifyLegacyPhase(arguments, token);
             if (arguments.Length == 8 && (arguments.At(0) == "modern" || arguments.At(0) == "cancellation" ||
                 arguments.At(0) == "approval" || arguments.At(0) == "approval-preview"))
@@ -161,6 +168,7 @@ public Class McpReplay {
 
     private Result<int,string> VerifyLegacy(ReplayRpc rpc, string mode, CancellationToken token) {
         try rpc.Negotiate(token);
+        try rpc.WorkflowPhase("verify-workflow-tools", mode, token);
         if (mode == "cancellation") {
             var cancellation = new ReplayCancellation(reader, rpc);
             return cancellation.Run(token);
@@ -180,6 +188,13 @@ public Class McpReplay {
         string directory = arguments.At(6);
         var rpc = new ReplayRpc(reader, session, arguments, directory);
         bool artifact = arguments.At(8) == "approval-preview";
+        if (arguments.At(0) == "verify-workflow-tools") {
+            try rpc.Negotiate(token);
+            var discovery = new WorkflowDiscovery(reader, rpc);
+            try discovery.Verify(token);
+            return Result<int,string>.Success(0);
+        }
+
         if (arguments.At(0) == "approve-run") {
             var approval = new ReplayApproval(reader, rpc);
             return approval.StoreRun(directory, artifact, token);

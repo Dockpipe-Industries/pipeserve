@@ -129,6 +129,8 @@ public Class RegistryGit {
         var workingTree = try File.ReadBytes(scope + "/" + FileName, 4096, token);
         if (workingTree != ByteBuffer.FromUtf8("destination\n"))
             return Result<void,string>.Failure("Git abort did not restore the working-tree bytes");
+        if ((try Git(["status", "--porcelain", "--untracked-files=no"], 0, token)) != "")
+            return Result<void,string>.Failure("Git abort left staged or unmerged changes");
 
         return Result<void,string>.Success();
     }

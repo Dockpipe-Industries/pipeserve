@@ -18,6 +18,7 @@ public Class WireResponse {
             return Result<void,string>.Failure("response body changed");
 
         var lengthName = ByteBuffer.FromUtf8("content-length");
+        var transferName = ByteBuffer.FromUtf8("transfer-encoding");
         var lengthValue = ByteBuffer.FromUtf8(string.FromInt(expected.Length));
         int matches = 0;
         int lineStart = response.IndexOf(lineBreak, 0) + 2;
@@ -27,6 +28,8 @@ public Class WireResponse {
             int separator = response.IndexOf(ByteBuffer.FromUtf8(":"), lineStart);
             if (lineEnd < 0 || lineEnd > headerEnd || separator < lineStart || separator >= lineEnd)
                 return Result<void,string>.Failure("response contained a malformed header");
+            if (MatchesName(response, lineStart, separator, transferName))
+                return Result<void,string>.Failure("fixed-length response declared Transfer-Encoding");
             if (MatchesName(response, lineStart, separator, lengthName)) {
                 matches = matches + 1;
                 if (!MatchesValue(response, separator + 1, lineEnd, lengthValue))

@@ -34,6 +34,7 @@ public Class Qualification {
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start plain peer: " + mode);
 
+        bool completed = false;
         try {
             string port = try AwaitFile(directory + "/port", token);
             int milliseconds = 8000;
@@ -43,8 +44,9 @@ public Class Qualification {
             if (mode == "timeout")
                 try ObserveClosure(directory, token);
             try AwaitPeer(peer.handle, token);
+            completed = true;
         } finally {
-            var stopped = Stop(peer.handle);
+            var stopped = Stop(peer.handle, completed);
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
@@ -61,6 +63,7 @@ public Class Qualification {
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start cancellation peer");
 
+        bool completed = false;
         try {
             string port = try AwaitFile(directory + "/port", token);
             var origin = ByteBuffer.FromUtf8("http://127.0.0.1:" + port);
@@ -71,8 +74,9 @@ public Class Qualification {
 
             try ObserveClosure(directory, token);
             try AwaitPeer(peer.handle, token);
+            completed = true;
         } finally {
-            var stopped = Stop(peer.handle);
+            var stopped = Stop(peer.handle, completed);
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
@@ -114,10 +118,12 @@ public Class Qualification {
     }
 
     /// <summary>Stops and releases the owned peer process after a scenario.</summary>
-    public static Result<void,string> Stop(int handle) {
+    public static Result<void,string> Stop(int handle, bool requireCleanExit) {
         var stopped = Process.Stop(handle, 100, 1000);
         if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
             return Result<void,string>.Failure("fixture peer cleanup failed: " + stopped.stderr.DecodeUtf8());
+        if (requireCleanExit && (stopped.exitCode != 0 || stopped.signal != 0))
+            return Result<void,string>.Failure("fixture peer returned an unsuccessful exit status: " + stopped.stderr.DecodeUtf8());
 
         return Result<void,string>.Success();
     }

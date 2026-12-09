@@ -8,7 +8,8 @@ import PipeServe.McpFixtureSupport;
 /// digests.</summary>
 public Class FixturePackages {
     public const string WorkflowEntry = "workflows/fixture/config.yml";
-    public const string Message = "PipeServe installed package fixture\n";
+    public const string MessageMarker = "PipeServe installed package fixture";
+    public const string Message = MessageMarker + "\n";
     public const string DependencyMarker = "reviewed-pipeserve-dependency\n";
 
     private string staging;

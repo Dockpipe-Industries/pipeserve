@@ -41,11 +41,10 @@ public Class HostWireVerify {
         string temporary = try WireTools.Output("/usr/bin/mktemp", ["-d", "--", scratch + "/pipeserve-wire.XXXXXXXX"],
             "/", 3000, token);
         var prefix = ByteBuffer.FromUtf8(temporary);
-        int newline = prefix.IndexOf(ByteBuffer.FromUtf8("\n"), 0);
-        if (newline < 1 || newline != prefix.Length - 1)
+        if (prefix.Length < 2 || prefix.At(prefix.Length - 1) != 10u)
             return Result<void,string>.Failure("invalid fixture scratch path");
 
-        string directory = prefix.Slice(0, newline).DecodeUtf8();
+        string directory = prefix.Slice(0, prefix.Length - 1).DecodeUtf8();
 
         var result = Result<void,string>.Failure("wire verifier did not run");
         var cleanup = Result<string,string>.Failure("wire verifier did not clean up");

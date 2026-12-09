@@ -197,7 +197,7 @@ public Class FixtureWire {
                 string.FromInt(offset), extent], string.FromInt(length), 15000, token);
         }
 
-        return Result<ScreenshotCapture,string>.Success(ScreenshotCapture(exchange, parts, size));
+        return Result<ScreenshotCapture,string>.Success(ScreenshotCapture(navigation, navigated, exchange, parts, size));
     }
 
     /// <summary>Decodes and compares the saved image responses offline, including rejection of a
@@ -206,6 +206,11 @@ public Class FixtureWire {
         string exchange = capture.directory;
         string extent = string.FromInt(capture.size);
         string parts = string.FromInt(capture.referenceParts);
+
+        int navigationSize = try Number(["decode-image", capture.navigation, executable,
+            string.FromInt(capture.navigationParts)], 85000, token);
+        if (navigationSize <= 0)
+            return Result<void,string>.Failure("dense navigation image did not decode");
 
         try Run(["decode-image", exchange, executable, parts], extent, 85000, token);
         try Run(["screenshot-verify-export", exchange, parts], extent, 10000, token);
@@ -218,6 +223,8 @@ public Class FixtureWire {
                 string.FromInt(length), 15000, token);
         }
 
+        // Exclude the final IEND chunk and require the structural check to reject the truncated reference.
+        try ExpectFailure(["png-verify", exchange, string.FromInt(capture.size - 12)], "terminal IEND", token);
         try VerifyRejections(exchange, extent, token);
         return Result<void,string>.Success();
     }
