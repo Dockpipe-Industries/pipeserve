@@ -219,7 +219,9 @@ native-build rustls-inputs PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT
 
 For local qualification, copy the compile command and source-library reference
 definition from the workflow, using the installed SDK and link SDK from the
-same revision. Run the resulting executable from a clean output directory:
+same revision. Set `OUTPUT` to an absolute path outside `REPO`. Its parent
+directory must already exist, and the output path must be absent. Run the
+resulting executable with that path:
 
 ```text
 native-build test REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT
