@@ -12,15 +12,18 @@ public Class McpSmoke {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 4 && arguments.Length != 6)
             return Result<int,string>.Failure("expected runtime, adapter, scratch root, credentials and optional installed workdir and package root");
+
         string installed = "";
         string packageRoot = "";
         if (arguments.Length == 6) {
             installed = arguments.At(4);
             packageRoot = arguments.At(5);
         }
+
         string workspace = try Workspace.Create(arguments.At(2), token);
         var primary = Result<int,string>.Failure("fixture did not run");
         var cleanup = Result<void,string>.Success();
+
         try {
             string runtimeRoot = try Workspace.CreateDirectory(workspace, "runtime", token);
             string adapterRoot = try Workspace.CreateDirectory(workspace, "adapter", token);
@@ -30,8 +33,10 @@ public Class McpSmoke {
         } finally {
             cleanup = Workspace.Dispose(workspace);
         }
+
         if (primary.IsSuccess && cleanup.IsFailure)
             return Result<int,string>.Failure("fixture workspace cleanup failed");
+
         return primary;
     }
 
@@ -51,6 +56,7 @@ public Class McpSmoke {
 
         var primary = Result<int,string>.Failure("runtime did not reach readiness");
         bool clean = false;
+
         try {
             string origin = try ReadOrigin(started.handle, ClientOrigin.Http, 12000, token);
             var initial = new ClientRequest { origin = origin, target = "/mcp" };
@@ -58,14 +64,17 @@ public Class McpSmoke {
             var response = try HttpClient.Send(initial, token);
             if (response.status != 404)
                 return Result<int,string>.Failure("REST runtime accepted the MCP route");
+
             var endpoint = ClientRequestHead.Endpoint(origin, false);
             primary = RunAdapter(runtime, adapter, adapterRoot, credentials, string.FromInt(endpoint.port),
                                  installed, packageRoot, token);
         } finally {
             clean = Stop(started.handle);
         }
+
         if (primary.IsSuccess && !clean)
             return Result<int,string>.Failure("REST runtime cleanup failed");
+
         return primary;
     }
 
@@ -85,6 +94,7 @@ public Class McpSmoke {
             childArguments = ["--workdir", installed, "--workflow", "dockpipe-mcp", "--",
                               credentials + "/server.crt", credentials + "/server.key", authority, digest, port];
         }
+
         var started = Process.Start(executable, childArguments, root,
             ["PATH=/usr/bin:/bin", "HOME=" + root, "XDG_STATE_HOME=" + root,
              "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_MCP_TOKEN=" + CallerToken], 4096, token);
@@ -93,6 +103,7 @@ public Class McpSmoke {
 
         var primary = Result<int,string>.Failure("adapter did not reach readiness");
         bool clean = false;
+
         try {
             string origin = try ReadOrigin(started.handle, ClientOrigin.Https, readinessTimeout, token);
             var trust = try ReadCredential(credentials, "ca.crt", token);
@@ -102,8 +113,10 @@ public Class McpSmoke {
         } finally {
             clean = Stop(started.handle);
         }
+
         if (primary.IsSuccess && !clean)
             return Result<int,string>.Failure("MCP adapter cleanup failed");
+
         return primary;
     }
 
@@ -135,6 +148,7 @@ public Class McpSmoke {
             if (field.name == "mcp-session-id")
                 request.headers.Add(field);
         }
+
         request.headers.Add(ClientHeader("MCP-Protocol-Version", protocol));
         request.body = ByteBuffer.FromUtf8("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
         var notified = try HttpClient.Send(request, token);
@@ -158,10 +172,12 @@ public Class McpSmoke {
             return Result<string,string>.Cancelled("listener readiness cancelled");
         if (ready.outcome != ManagedProcessOutcome.Ready)
             return Result<string,string>.Failure("listener did not publish an origin, child exit code " + string.FromInt(ready.exitCode));
+
         string origin = ready.line.DecodeUtf8();
         var policy = new ClientOriginPolicy();
         if (policy.Classify(origin) != scheme)
             return Result<string,string>.Failure("listener published an unexpected origin");
+
         return Result<string,string>.Success(origin);
     }
 

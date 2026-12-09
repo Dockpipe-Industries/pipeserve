@@ -20,16 +20,20 @@ public Class McpDescriptors {
             var text = ByteBuffer.FromUtf8(arguments.At(2));
             if (text.Length == 0 || text.Length > 3)
                 return Result<int,string>.Failure("invalid descriptor index");
+
             index = 0;
+
             for (int digitOffset = 0; digitOffset < text.Length; digitOffset = digitOffset + 1) {
                 int digit = int.FromUInt32(text.At(digitOffset)) - 48;
                 if (digit < 0 || digit > 9)
                     return Result<int,string>.Failure("invalid descriptor index");
+
                 index = 10 * index + digit;
             }
         }
 
         var service = Json.CreateReader();
+
         try {
             var proof = new McpDescriptors(service);
             var page = try File.ReadBytes(arguments.At(0), 1048576, token);
@@ -42,6 +46,7 @@ public Class McpDescriptors {
     private Result<int,string> VerifyPage(ByteBuffer page, string directory, int index, CancellationToken token) {
         var limits = new JsonReadLimits { inputBytes = 1048576 };
         int pageDocument = try reader.BeginDocument(limits);
+
         try {
             try reader.AppendDocument(pageDocument, page);
             var pageRoot = try reader.CompleteDocument(pageDocument, token);
@@ -80,11 +85,13 @@ public Class McpDescriptors {
         var canonical = try Json.RenderValue(reader, descriptor, options, token);
         int roundtrip = try reader.BeginDocument(new JsonReadLimits { inputBytes = 1048576 });
         var rerendered = ByteBuffer.Empty();
+
         try {
             try reader.AppendDocument(roundtrip, canonical);
             var value = try reader.CompleteDocument(roundtrip, token);
             if (!(try Equal(descriptor, value, token)))
                 return Result<void,string>.Failure("roundtrip changed descriptor " + name.DecodeUtf8());
+
             rerendered = try Json.RenderValue(reader, value, options, token);
         } finally {
             Close(roundtrip);
@@ -102,11 +109,13 @@ public Class McpDescriptors {
 
         var hexadecimal = ByteBuffer.FromUtf8("0123456789abcdef");
         var digest = ByteBuffer.Empty();
+
         for (int offset = 0; offset < hashed.Value.Length; offset = offset + 1) {
             int value = int.FromUInt32(hashed.Value.At(offset));
             digest.Append(hexadecimal.Slice(value / 16, 1));
             digest.Append(hexadecimal.Slice(value % 16, 1));
         }
+
         try File.WriteBytesAtomic(prefix + ".sha256", digest, 64, token);
         try File.WriteBytesAtomic(prefix + ".name", name, 4096, token);
         return Result<void,string>.Success();
@@ -132,6 +141,7 @@ public Class McpDescriptors {
         int count = try reader.Count(left);
         if (count != try reader.Count(right))
             return Result<bool,string>.Success(false);
+
         for (int index = 0; index < count; index = index + 1) {
             var leftChild = try reader.At(left, index);
             if (kind == JsonKind.Array) {
@@ -145,6 +155,7 @@ public Class McpDescriptors {
                     return Result<bool,string>.Success(false);
             }
         }
+
         return Result<bool,string>.Success(true);
     }
 
@@ -152,12 +163,14 @@ public Class McpDescriptors {
         var member = try reader.FindMember(object, name);
         if (!member.HasValue)
             return Result<JsonNode,string>.Failure("missing discovery member " + name);
+
         return Result<JsonNode,string>.Success(member.Value);
     }
 
     private Result<ByteBuffer,string> Text(JsonNode node) {
         if (try reader.Kind(node) != JsonKind.String)
             return Result<ByteBuffer,string>.Failure("expected discovery string");
+
         return reader.ScalarSlice(node, 0, try reader.ScalarLength(node));
     }
 

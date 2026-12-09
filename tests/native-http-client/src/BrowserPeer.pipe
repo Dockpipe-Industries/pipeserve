@@ -14,15 +14,18 @@ public Class BrowserPeer {
         var listener = Tcp.Listen(Loopback, 0, deadline.deadline, token);
         if (listener.outcome != TcpOutcome.Success)
             return Result<int,string>.Failure("browser fixture could not listen");
+
         try {
             var address = ByteBuffer.FromUtf8("127.0.0.1:" + string.FromInt(listener.port));
             try File.WriteBytesAtomic(arguments.At(0), address, 32, token);
+
             while (true) {
                 var peer = Tcp.Accept(listener.handle, deadline.deadline, token);
                 if (peer.outcome == TcpOutcome.Cancelled)
                     return Result<int,string>.Cancelled("browser fixture cancelled");
                 if (peer.outcome != TcpOutcome.Success)
                     return Result<int,string>.Failure("browser fixture could not accept a connection");
+
                 try {
                     var elapsed = Tcp.DeadlineAfter(3000);
                     Respond(peer.handle, elapsed.deadline, token);
@@ -38,10 +41,12 @@ public Class BrowserPeer {
     private static void Respond(int handle, int deadline, CancellationToken token) {
         var request = ByteBuffer.Empty();
         var ending = ByteBuffer.FromUtf8("\r\n\r\n");
+
         while (request.IndexOf(ending, 0) < 0) {
             var read = Tcp.Read(handle, 4096, deadline, token);
             if (read.outcome != TcpOutcome.Success || request.Length > 16384 - read.count)
                 return;
+
             request.Append(read.bytes);
         }
 
@@ -54,10 +59,12 @@ public Class BrowserPeer {
         var reply = ByteBuffer.FromUtf8(header + string.FromInt(body.Length) + "\r\n\r\n");
         reply.Append(body);
         int offset = 0;
+
         while (offset < reply.Length) {
             var sent = Tcp.Write(handle, reply, offset, reply.Length - offset, deadline, token);
             if (sent.outcome != TcpOutcome.Success || sent.count == 0)
                 return;
+
             offset = offset + sent.count;
         }
     }

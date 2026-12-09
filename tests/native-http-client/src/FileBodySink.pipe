@@ -31,6 +31,7 @@ public Class FileBodySink : IHttpBodySink {
     private Result<void,string> Flush(CancellationToken token) {
         if (buffered.Length == 0)
             return Result<void,string>.Success();
+
         string path = directory + "/response.body." + string.FromInt(files);
         try File.WriteBytesAtomic(path, buffered, ChunkBytes, token);
         files = files + 1;

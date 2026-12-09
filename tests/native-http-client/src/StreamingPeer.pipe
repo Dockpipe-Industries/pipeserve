@@ -11,16 +11,19 @@ public Class StreamingPeer {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 2)
             return Result<int,string>.Failure("expected framing mode and readiness path");
+
         var deadline = Tcp.DeadlineAfter(10000);
         var listener = Tcp.Listen(Loopback, 0, deadline.deadline, token);
         if (listener.outcome != TcpOutcome.Success)
             return Result<int,string>.Failure("stream fixture could not listen");
+
         try {
             var origin = ByteBuffer.FromUtf8("http://127.0.0.1:" + string.FromInt(listener.port));
             try File.WriteBytesAtomic(arguments.At(1), origin, 32, token);
             var peer = Tcp.Accept(listener.handle, deadline.deadline, token);
             if (peer.outcome != TcpOutcome.Success)
                 return Result<int,string>.Failure("stream fixture did not accept a peer");
+
             try {
                 try Respond(peer.handle, deadline.deadline, arguments.At(0), token);
             } finally {
@@ -29,16 +32,19 @@ public Class StreamingPeer {
         } finally {
             var retired = Tcp.Close(listener.handle);
         }
+
         return Result<int,string>.Success(0);
     }
 
     private static Result<void,string> Respond(int handle, int deadline, string mode, CancellationToken token) {
         var input = ByteBuffer.Empty();
         var delimiter = ByteBuffer.FromUtf8("\r\n\r\n");
+
         while (input.IndexOf(delimiter, 0) < 0) {
             var read = Tcp.Read(handle, 256, deadline, token);
             if (read.outcome != TcpOutcome.Success || input.Length > 1024 - read.count)
                 return Result<void,string>.Failure("stream fixture did not receive a complete request");
+
             input.Append(read.bytes);
         }
 
@@ -52,11 +58,14 @@ public Class StreamingPeer {
 
         var payload = ByteBuffer.Empty();
         payload.Add(0u);
+
         while (payload.Length < ChunkBytes) {
             var previous = payload;
             payload.Append(previous);
         }
+
         int remaining = HttpClient.MaximumStreamBytes;
+
         while (remaining > 0) {
             if (chunked)
                 try Write(handle, deadline, ByteBuffer.FromUtf8("40000\r\n"), token);
@@ -66,22 +75,27 @@ public Class StreamingPeer {
                 try Write(handle, deadline, ByteBuffer.FromUtf8("\r\n"), token);
             remaining = remaining - 4 * ChunkBytes;
         }
+
         if (mode == "over") {
             try Write(handle, deadline, ByteBuffer.FromUtf8("1\r\nx\r\n0\r\n\r\n"), token);
         } else if (chunked) {
             try Write(handle, deadline, ByteBuffer.FromUtf8("0\r\n\r\n"), token);
         }
+
         return Result<void,string>.Success();
     }
 
     private static Result<void,string> Write(int handle, int deadline, ByteBuffer bytes, CancellationToken token) {
         int offset = 0;
+
         while (offset < bytes.Length) {
             var sent = Tcp.Write(handle, bytes, offset, bytes.Length - offset, deadline, token);
             if (sent.outcome != TcpOutcome.Success || sent.count == 0)
                 return Result<void,string>.Failure("stream fixture write failed");
+
             offset = offset + sent.count;
         }
+
         return Result<void,string>.Success();
     }
 }
