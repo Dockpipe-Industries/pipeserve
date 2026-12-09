@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+/// <summary>Requests the next policy revision without committing it.</summary>
+public json(identity) Record AccessPreview {
+    public AccessReference reference;
+    public string sha256;
+    public List<AccessEdit> edits;
+}

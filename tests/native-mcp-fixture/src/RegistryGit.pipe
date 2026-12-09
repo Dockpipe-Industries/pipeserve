@@ -2,6 +2,7 @@
 module PipeServe.McpRegistry;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Processes;
 import PipeServe.McpFixtureSupport;
 
@@ -42,15 +43,23 @@ public Class RegistryGit {
         int document = try json.Open();
 
         try {
-            var review = try wire.Rest(document, ReadTool, "{\"action\":\"status\"}", token);
+            var review = try wire.Rest(document, ReadTool, (try WireJson.Object([
+                WireJson.Text("action", "status")
+            ], token)), token);
             var operation = try json.Member(review, "operation");
-            var conflicts = try json.Render(try json.Member(operation, "conflicts"), token);
-            if ((try Text(operation, "current")) != incoming || conflicts.DecodeUtf8() != "[\"" + FileName + "\"]")
+            var conflicts = try json.Member(operation, "conflicts");
+            if ((try Text(operation, "current")) != incoming || try reader.Count(conflicts) != 1 || (try json.Text(try reader.At(conflicts, 0))) != FileName)
                 return Result<string,string>.Failure("REST Git review lost the active conflict");
 
             var selected = try json.Render(try json.Member(review, "snapshot"), token);
-            string input = "{\"action\":\"compare\",\"comparison\":\"combined\",\"paths\":[\"" + FileName
-                + "\"],\"snapshot\":" + selected.DecodeUtf8() + "}";
+            string input = try WireJson.Object([
+                WireJson.Text("action", "compare"),
+                WireJson.Text("comparison", "combined"),
+                WireJson.Value("paths", try WireJson.ArrayValue([
+                    WireJson.Text("", FileName)
+                ], token)),
+                WireJson.Value("snapshot", selected.DecodeUtf8())
+            ], token);
             int mcpDocument = try json.Open();
 
             try {
@@ -72,8 +81,14 @@ public Class RegistryGit {
 
     /// <summary>Aborts the fixture conflict and verifies that the initial repository state is
     /// restored.</summary>
-    private Result<void,string> AbortConflict(string initial, string snapshotId, CancellationToken token) {
-        string stale = "{\"action\":\"operation-abort\",\"confirm\":true,\"snapshot\":\"stale-review\"}";
+    private Result<void,string> AbortConflict(string initial,
+        string snapshotId,
+        CancellationToken token) {
+        string stale = try WireJson.Object([
+            WireJson.Text("action", "operation-abort"),
+            WireJson.Flag("confirm", true),
+            WireJson.Text("snapshot", "stale-review")
+        ], token);
         int document = try json.Open();
 
         try {
@@ -96,7 +111,11 @@ public Class RegistryGit {
         int abortDocument = try json.Open();
 
         try {
-            string input = "{\"action\":\"operation-abort\",\"confirm\":true,\"snapshot\":" + snapshotId + "}";
+            string input = try WireJson.Object([
+                WireJson.Text("action", "operation-abort"),
+                WireJson.Flag("confirm", true),
+                WireJson.Value("snapshot", snapshotId)
+            ], token);
             var aborted = try wire.Tool(abortDocument, WriteTool, input, token);
             if ((try Text(aborted, "head")) != initial || (try reader.FindMember(aborted, "operation")).HasValue)
                 return Result<void,string>.Failure("MCP did not restore the reviewed Git head");
@@ -145,5 +164,6 @@ public Class RegistryGit {
         return Result<string,string>.Success(output.DecodeUtf8());
     }
 
-    private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
+    private Result<string,string> Text(JsonNode node,
+        string name) => json.Text(try json.Member(node, name));
 }

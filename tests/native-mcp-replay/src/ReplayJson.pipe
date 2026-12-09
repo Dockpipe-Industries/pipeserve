@@ -47,7 +47,10 @@ public Class ReplayJson {
 
     /// <summary>Checks equality by rendering both parsed values using the same JSON
     /// settings.</summary>
-    public Result<void,string> Match(JsonNode left, JsonNode right, string label, CancellationToken token) {
+    public Result<void,string> Match(JsonNode left,
+        JsonNode right,
+        string label,
+        CancellationToken token) {
         var expected = try Render(left, token);
         var actual = try Render(right, token);
         if (expected != actual)
@@ -56,23 +59,4 @@ public Class ReplayJson {
         return Result<void,string>.Success();
     }
 
-    public static Result<string,string> Quote(string value) {
-        var encoded = ByteBuffer.FromUtf8(value);
-        if (encoded.Length > 4096)
-            return Result<string,string>.Failure("JSON fixture argument exceeded its limit");
-
-        var output = ByteBuffer.FromUtf8("\"");
-
-        for (int index = 0; index < encoded.Length; index = index + 1) {
-            int byte = int.FromUInt32(encoded.At(index));
-            if (byte < 32)
-                return Result<string,string>.Failure("JSON fixture argument contained a control byte");
-            if (byte == 34 || byte == 92)
-                output.Append(ByteBuffer.FromUtf8("\\"));
-            output.Append(encoded.Slice(index, 1));
-        }
-
-        output.Append(ByteBuffer.FromUtf8("\""));
-        return Result<string,string>.Success(output.DecodeUtf8());
-    }
 }

@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+/// <summary>Describes a feature and its permitted roots.</summary>
+public Record AccessGrant {
+    public string feature;
+    public List<string> roots;
+}

@@ -31,11 +31,11 @@ public Class ClientBuild {
         string operation,
         CancellationToken token) {
         string references = work + "/qualification-references.json";
-        string libraries = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":["
-            + SdkReference("PipeLang.Native", inputs.sdkDigest)
-            + "," + SdkReference("PipeLang.Processes", inputs.sdkDigest)
-            + "," + SdkReference("PipeLang.Json", inputs.sdkDigest) + "]}";
-        try File.WriteBytesAtomic(references, ByteBuffer.FromUtf8(libraries), 65536, token);
+        try SourceReferenceFile.Write(references, [
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Json", inputs.sdkDigest)
+        ], token);
         try CompileFixture(inputs, references, work, inputs.repository + "/tooling/native-build",
             "PipeServe.Build", "ClientQualification", inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
 
@@ -58,15 +58,8 @@ public Class ClientBuild {
         CancellationToken token) {
         try CheckDescriptor(inputs.repository + "/src/Client", packageRoot + "/share/pipeserve/client", token);
         try CheckDescriptor(inputs.repository + "/native-client/src", packageRoot + "/share/pipeserve/client-native", token);
-        string common = try LibraryReference(packageRoot + "/share/pipeserve/client", token);
-        string nativeClient = try LibraryReference(packageRoot + "/share/pipeserve/client-native", token);
-        string libraries = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":["
-            + SdkReference("PipeLang.Native", inputs.sdkDigest)
-            + "," + SdkReference("PipeLang.Networking", inputs.sdkDigest)
-            + "," + SdkReference("PipeLang.Tls", inputs.sdkDigest)
-            + "," + SdkReference("PipeLang.Processes", inputs.sdkDigest)
-            + "," + common + "," + nativeClient + "]}";
-        try File.WriteBytesAtomic(references, ByteBuffer.FromUtf8(libraries), 65536, token);
+        var libraries = try References(inputs, packageRoot, token);
+        try SourceReferenceFile.Write(references, libraries, token);
         return Result<string,string>.Success(references);
     }
 
@@ -115,14 +108,24 @@ public Class ClientBuild {
         return Command.VerifyDigest(installed + "/library.json", pin, token);
     }
 
-    private static Result<string,string> LibraryReference(string root, CancellationToken token) {
-        string quoted = try Manifest.Quote(root);
+    private static Result<SourceReference,string> LibraryReference(string root, CancellationToken token) {
         string digest = try Command.Digest(root + "/library.json", token);
-        return Result<string,string>.Success("{\"root\":" + quoted
-            + ",\"descriptor\":\"library.json\",\"sha256\":\"" + digest + "\"}");
+        return Result<SourceReference,string>.Success(SourceReferenceFile.Installed(root, digest));
     }
 
-    private static string SdkReference(string name, string digest) {
-        return "{\"sdk_library\":\"" + name + "\",\"sdk_manifest_sha256\":\"" + digest + "\"}";
+    /// <summary>Builds the source references shared by client qualification and MCP replay.</summary>
+    public static Result<List<SourceReference>,string> References(BuildInputs inputs,
+        string packageRoot,
+        CancellationToken token) {
+        SourceReference common = try LibraryReference(packageRoot + "/share/pipeserve/client", token);
+        SourceReference nativeClient = try LibraryReference(packageRoot + "/share/pipeserve/client-native", token);
+        return Result<List<SourceReference>,string>.Success([
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            common,
+            nativeClient
+        ]);
     }
 }

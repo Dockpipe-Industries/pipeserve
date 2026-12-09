@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Describes the source-library closure supplied to the compiler.</summary>
+public json(identity) Record SourceReferences {
+    public string protocol = "pipelang.source-library-references.v1";
+    public List<SourceReference> libraries;
+}
