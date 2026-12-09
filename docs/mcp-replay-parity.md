@@ -22,7 +22,9 @@ the same map and fixture capabilities.
 The browser transfer accepts at most 2 MiB of HTTP body bytes, keeps at most
 16 KiB of stripped JSON metadata, and spools base64 in 16 KiB parts in a
 private disposable directory. It validates 16 KiB binary screenshot pages
-against ranges loaded from the reference parts. CI also checks malformed and
+against ranges loaded from the reference parts. The fixture stores the MCP
+and REST pages during the live session, before starting the base64 decoding
+workers. CI also checks malformed and
 truncated base64 and deliberately changes a reference byte to verify that a
 mismatching screenshot chunk is rejected. The local pinned fixture produced
 825,648 PNG bytes in a 1,100,956-byte REST body.
