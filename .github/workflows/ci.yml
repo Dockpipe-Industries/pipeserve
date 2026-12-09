@@ -70,7 +70,10 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Provision pinned OpenSSL native binding
         run: |
-          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          digest() {
+              sha256sum "$1" | cut -d ' ' -f 1;
+          }
+
           export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
           curl --fail --show-error --silent --location --retry 3 \
             https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
@@ -161,7 +164,10 @@ jobs:
           ${{ runner.temp }}/pipeserve-provider-inputs
       - name: Provision pinned Rustls native binding
         run: |
-          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          digest() {
+              sha256sum "$1" | cut -d ' ' -f 1;
+          }
+
           inputs="$RUNNER_TEMP/pipeserve-provider-inputs"
           (cd "$inputs" && /usr/bin/sha256sum --check --strict checksums.sha256)
           rustls="$inputs/rustls"
