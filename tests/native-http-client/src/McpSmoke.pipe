@@ -40,10 +40,15 @@ public Class McpSmoke {
         return primary;
     }
 
-    private static Result<int,string> RunServices(string runtime, string adapter, string runtimeRoot,
-                                                  string adapterRoot, string served, string credentials, string installed,
-                                                  string packageRoot,
-                                                  CancellationToken token) {
+    private static Result<int,string> RunServices(string runtime,
+        string adapter,
+        string runtimeRoot,
+        string adapterRoot,
+        string served,
+        string credentials,
+        string installed,
+        string packageRoot,
+        CancellationToken token) {
         var started = Process.Start(runtime,
             ["workflow", "serve", "--workdir", served, "--run-store", runtimeRoot + "/run-store",
              "--allow-submitted-workflows", "--allow-cli-invocations"], runtimeRoot,
@@ -78,8 +83,14 @@ public Class McpSmoke {
         return primary;
     }
 
-    private static Result<int,string> RunAdapter(string runtime, string adapter, string root, string credentials,
-                                                 string port, string installed, string packageRoot, CancellationToken token) {
+    private static Result<int,string> RunAdapter(string runtime,
+        string adapter,
+        string root,
+        string credentials,
+        string port,
+        string installed,
+        string packageRoot,
+        CancellationToken token) {
         var fingerprint = try ReadCredential(credentials, "client.sha256", token);
         var digest = fingerprint.Slice(0, 64).DecodeUtf8();
         string authority = credentials + "/ca.crt";
@@ -120,8 +131,11 @@ public Class McpSmoke {
         return primary;
     }
 
-    private static Result<int,string> VerifyMcp(string origin, ByteBuffer trust, ByteBuffer certificate,
-                                                ByteBuffer key, CancellationToken token) {
+    private static Result<int,string> VerifyMcp(string origin,
+        ByteBuffer trust,
+        ByteBuffer certificate,
+        ByteBuffer key,
+        CancellationToken token) {
         var request = new ClientRequest { origin = origin, target = "/mcp" };
         request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
         var unauthenticated = HttpClient.Send(request, token);

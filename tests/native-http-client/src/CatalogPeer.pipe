@@ -41,8 +41,13 @@ public Class CatalogPeer {
         return Result<int,string>.Success(0);
     }
 
-    private static void Serve(int listener, int deadline, ByteBuffer certificate, ByteBuffer privateKey,
-            string filename, ByteBuffer body, CancellationToken token) {
+    private static void Serve(int listener,
+        int deadline,
+        ByteBuffer certificate,
+        ByteBuffer privateKey,
+        string filename,
+        ByteBuffer body,
+        CancellationToken token) {
         var accepted = Tcp.Accept(listener, deadline, token);
         if (accepted.outcome != TcpOutcome.Success)
             throw Error("catalog could not accept a TCP connection");
