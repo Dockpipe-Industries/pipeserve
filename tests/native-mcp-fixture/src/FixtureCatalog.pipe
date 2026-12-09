@@ -9,9 +9,15 @@ public Class FixtureCatalog {
     private const string Filename = "dockpipe-workflow-dockpipe-mcp-0.1.0.tar.gz";
     private const int MaximumArchiveBytes = 1048576;
 
-    public static Result<void,string> Install(string runtime, string peer, string archive, string expected,
-                                               string directory, string credentials, string consumer, string globalRoot,
-                                               CancellationToken token) {
+    public static Result<void,string> Install(string runtime,
+        string peer,
+        string archive,
+        string expected,
+        string directory,
+        string credentials,
+        string consumer,
+        string globalRoot,
+        CancellationToken token) {
         var content = try File.ReadBytes(archive, MaximumArchiveBytes, token);
         string digest = try FixtureDigest.Hash(content, token);
         if (digest != expected)
@@ -80,8 +86,13 @@ public Class FixtureCatalog {
         return Result<string,string>.Failure("managed peer did not publish readiness");
     }
 
-    private static Result<void,string> InstallFromPeer(string runtime, string port, string credentials, string consumer,
-                                                       string globalRoot, string digest, CancellationToken token) {
+    private static Result<void,string> InstallFromPeer(string runtime,
+        string port,
+        string credentials,
+        string consumer,
+        string globalRoot,
+        string digest,
+        CancellationToken token) {
         var result = Process.Run("/usr/bin/env", ["-i", "PATH=/usr/bin:/bin", "HOME=" + consumer,
             "XDG_STATE_HOME=" + consumer, "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "SSL_CERT_FILE=" + credentials + "/ca.crt",
             runtime, "package", "install", "--remote", "https://127.0.0.1:" + port + "/catalog.json",

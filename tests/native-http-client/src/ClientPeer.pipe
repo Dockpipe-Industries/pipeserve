@@ -28,8 +28,11 @@ public Class ClientPeer {
         return Result<int,string>.Success(0);
     }
 
-    private static Result<void,string> Serve(string mode, string directory, int listener, int deadline,
-                                             CancellationToken token) {
+    private static Result<void,string> Serve(string mode,
+        string directory,
+        int listener,
+        int deadline,
+        CancellationToken token) {
         var peer = Tcp.Accept(listener, deadline, token);
         if (peer.outcome != TcpOutcome.Success)
             return Result<void,string>.Failure("client fixture could not accept a connection");
@@ -41,8 +44,11 @@ public Class ClientPeer {
         }
     }
 
-    private static Result<void,string> Respond(string mode, string directory, int peer, int deadline,
-                                               CancellationToken token) {
+    private static Result<void,string> Respond(string mode,
+        string directory,
+        int peer,
+        int deadline,
+        CancellationToken token) {
         if (mode == "handshake")
             return ObserveClosure(peer, deadline, directory, token);
 
@@ -87,8 +93,11 @@ public Class ClientPeer {
         return Write(peer, deadline, response, token);
     }
 
-    private static Result<void,string> Echo(int peer, int deadline, ByteBuffer request, int headerEnd,
-                                            CancellationToken token) {
+    private static Result<void,string> Echo(int peer,
+        int deadline,
+        ByteBuffer request,
+        int headerEnd,
+        CancellationToken token) {
         if (request.IndexOf(ByteBuffer.FromUtf8("POST /echo HTTP/1.1\r\n"), 0) != 0)
             return Result<void,string>.Failure("unexpected echo route");
 
@@ -110,8 +119,13 @@ public Class ClientPeer {
         return Write(peer, deadline, reply, token);
     }
 
-    private static Result<void,string> ObserveClosure(int peer, int deadline, string directory,
-                                                       CancellationToken token) {
+    /// <summary>Waits for the client to close the socket, then writes the closed marker.</summary>
+    /// <param name="deadline">The absolute deadline shared by all socket reads.</param>
+    /// <param name="directory">The fixture directory that receives the marker.</param>
+    private static Result<void,string> ObserveClosure(int peer,
+        int deadline,
+        string directory,
+        CancellationToken token) {
         while (true) {
             var read = Tcp.Read(peer, 4096, deadline, token);
             if (read.outcome == TcpOutcome.EndOfStream) {

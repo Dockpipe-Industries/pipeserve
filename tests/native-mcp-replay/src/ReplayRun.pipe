@@ -260,8 +260,11 @@ public Class ReplayRun {
         }
     }
 
-    private Result<void,string> CompareMembers(JsonNode summary, JsonNode full, string projected, string removed,
-                                               CancellationToken token) {
+    private Result<void,string> CompareMembers(JsonNode summary,
+        JsonNode full,
+        string projected,
+        string removed,
+        CancellationToken token) {
         int count = try reader.Count(summary);
         int expected = try reader.Count(full);
         if (removed != "" && (try reader.FindMember(full, removed)).HasValue)

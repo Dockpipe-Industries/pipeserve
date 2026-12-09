@@ -103,8 +103,13 @@ public Class ReplayRpc {
         return Result<JsonNode,string>.Success(content);
     }
 
-    public Result<JsonNode,string> Rest(int document, bool approver, string method, string route,
-                                       string payload, int status, CancellationToken token) {
+    public Result<JsonNode,string> Rest(int document,
+        bool approver,
+        string method,
+        string route,
+        string payload,
+        int status,
+        CancellationToken token) {
         string keyFile = caller;
         if (approver)
             keyFile = operatorFile;

@@ -26,11 +26,11 @@
     },
     {
       "path": "HttpClient.pipe",
-      "sha256": "77699595bdea075e3d9d7c157f5c703743a73c3c0feed4a39f704f04475232d9"
+      "sha256": "c980ebacc2d176b96adfc127f5573ba20f875e893256490ed9f7f606a0e8ce5b"
     },
     {
       "path": "IHttpBodySink.pipe",
-      "sha256": "a0c9545bc8cf65471d216df4f6cef6283f0d7d0c9ccecd821377fe0042a4da08"
+      "sha256": "e5e6cd119ff562a992d3e1b137140f5529de4584705c91f490816b4f4fe4ab30"
     },
     {
       "path": "MemoryBodySink.pipe",

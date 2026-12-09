@@ -18,8 +18,12 @@ public Class ReplayInventory {
     private HashSet<string> names = HashSet<string>.Empty();
     private HashSet<string> cursors = HashSet<string>.Empty();
 
-    public ReplayInventory(JsonReader reader, string executable, string workspace,
-                           string origin, string credentials, string bearerFile) {
+    public ReplayInventory(JsonReader reader,
+        string executable,
+        string workspace,
+        string origin,
+        string credentials,
+        string bearerFile) {
         this.reader = reader;
         this.json = new ReplayJson(reader);
         this.executable = executable;
