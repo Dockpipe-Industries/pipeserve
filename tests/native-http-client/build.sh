@@ -39,10 +39,12 @@ compile() {
     dependency_digest=$4
     project=$5
     entry_module=${6:-NativeHttpClientProof}
+
     set --
     if [ "$name" = McpReplay ]; then
         set -- --resource-budget "$project/compiler-budget.json"
     fi
+
     "$PIPELANG_PREFIX/bin/pipelang" build \
         --project-root "$project" --project-entry "$name.pipe" --source-libraries "$libraries" \
         --sdk-prefix "$PIPELANG_PREFIX" --sdk-manifest "$PIPELANG_PREFIX/share/pipelang-model/sdk-manifest.json" \

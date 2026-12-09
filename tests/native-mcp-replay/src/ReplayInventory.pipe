@@ -32,10 +32,12 @@ public Class ReplayInventory {
     public Result<int,string> Run(ReplaySession session, string expectedPath, CancellationToken token) {
         var expectedBytes = try File.ReadBytes(expectedPath, 32768, token);
         int expectedDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = 32768 });
+
         try {
             var expected = try json.Read(expectedDocument, expectedBytes, token);
             if (try reader.Kind(expected) != JsonKind.Object || try reader.Count(expected) != ToolCount)
                 return Result<int,string>.Failure("expected all 129 pinned descriptors");
+
             try session.Connect(token);
             return VerifyPages(session, expectedPath, token);
         } finally {
@@ -45,20 +47,24 @@ public Class ReplayInventory {
 
     private Result<int,string> VerifyPages(ReplaySession session, string expectedPath, CancellationToken token) {
         string parameters = "{}";
+
         for (int page = 0; page < MaximumPages; page = page + 1) {
             string requestId = string.FromInt(page + 2);
             string pagePath = workspace + "/discovery-page.json";
             try FetchPage(requestId, parameters, pagePath, token);
             var body = try File.ReadBytes(pagePath, 65536, token);
             int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
             try {
                 var result = try session.ReadResult(document, body, requestId, token);
                 var tools = try json.Member(result, "tools");
                 if (try reader.Kind(tools) != JsonKind.Array)
                     return Result<int,string>.Failure("discovery tools is not an array");
+
                 int count = try reader.Count(tools);
                 if (count > ToolCount - names.Count)
                     return Result<int,string>.Failure("discovery returned too many descriptors");
+
                 for (int index = 0; index < count; index = index + 1)
                     try CheckName(try reader.At(tools, index));
                 try VerifyDigests(pagePath, expectedPath, count, token);
@@ -67,18 +73,22 @@ public Class ReplayInventory {
                 if (!next.HasValue || try reader.Kind(next.Value) == JsonKind.Null) {
                     if (names.Count != ToolCount || page == 0)
                         return Result<int,string>.Failure("discovery did not return 129 descriptors across multiple pages");
+
                     return Result<int,string>.Success(names.Count);
                 }
+
                 string cursor = try json.Text(next.Value);
                 if (cursor == "")
                     return Result<int,string>.Failure("discovery returned an empty cursor");
                 if (!cursors.Add(cursor))
                     return Result<int,string>.Failure("discovery repeated a cursor");
+
                 parameters = "{\"cursor\":" + (try ReplayJson.Quote(cursor)) + "}";
             } finally {
                 json.Close(document);
             }
         }
+
         return Result<int,string>.Failure("discovery exceeded the sixteen-page limit");
     }
 
@@ -86,6 +96,7 @@ public Class ReplayInventory {
         string name = try json.Text(try json.Member(descriptor, "name"));
         if (name == "" || !names.Add(name))
             return Result<void,string>.Failure("empty or duplicate discovery name " + name);
+
         return Result<void,string>.Success();
     }
 
@@ -102,6 +113,7 @@ public Class ReplayInventory {
             Array<string> arguments = ["digests", pagePath, expectedPath, string.FromInt(offset), string.FromInt(length)];
             try RunWorker(arguments, string.FromInt(length), token);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -115,6 +127,7 @@ public Class ReplayInventory {
             return Result<void,string>.Failure("discovery worker failed: " + checked.stderr.DecodeUtf8());
         if (checked.stdout.DecodeUtf8() != expected + "\n")
             return Result<void,string>.Failure("discovery worker returned an invalid result");
+
         return Result<void,string>.Success();
     }
 }

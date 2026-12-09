@@ -36,6 +36,7 @@ public Class ReplayCertificates {
             return Result<void,string>.Cancelled("fixture certificate generation cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<void,string>.Failure("fixture certificate command failed: " + result.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 }

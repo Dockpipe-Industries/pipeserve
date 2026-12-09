@@ -35,9 +35,11 @@ public Class ImageJsonSink : IHttpBodySink {
     public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
         if (bytes.Length > MaximumBodyBytes - bodyBytes)
             return Result<void,string>.Failure("browser response exceeded its body limit");
+
         bodyBytes = bodyBytes + bytes.Length;
 
         int offset = 0;
+
         while (offset < bytes.Length) {
             if (token.IsCancellationRequested)
                 return Result<void,string>.Cancelled("browser response cancelled");
@@ -50,6 +52,7 @@ public Class ImageJsonSink : IHttpBodySink {
                 if (offset < bytes.Length) {
                     if (metadata.Length == MaximumMetadataBytes)
                         return Result<void,string>.Failure("browser response exceeded its metadata limit");
+
                     inImage = false;
                     imageClosed = true;
                     metadata.Add(34u);
@@ -60,6 +63,7 @@ public Class ImageJsonSink : IHttpBodySink {
                 offset = offset + 1;
             }
         }
+
         return Result<void,string>.Success();
     }
 
@@ -78,6 +82,7 @@ public Class ImageJsonSink : IHttpBodySink {
     private Result<void,string> KeepMetadata(uint32 value) {
         if (metadata.Length == MaximumMetadataBytes)
             return Result<void,string>.Failure("browser response exceeded its metadata limit");
+
         metadata.Add(value);
 
         if (inString) {
@@ -95,6 +100,7 @@ public Class ImageJsonSink : IHttpBodySink {
                 else
                     memberName.Add(value);
             }
+
             return Result<void,string>.Success();
         }
 
@@ -103,6 +109,7 @@ public Class ImageJsonSink : IHttpBodySink {
         if (expectImage) {
             if (value != 34u || imageClosed)
                 return Result<void,string>.Failure("expected exactly one browser image string");
+
             expectImage = false;
             inImage = true;
             return Result<void,string>.Success();
@@ -117,11 +124,13 @@ public Class ImageJsonSink : IHttpBodySink {
             possibleField = true;
             memberName = ByteBuffer.Empty();
         }
+
         return Result<void,string>.Success();
     }
 
     private Result<void,string> AppendImage(ByteBuffer bytes, int offset, int end, CancellationToken token) {
         encodedBytes = encodedBytes + end - offset;
+
         while (offset < end) {
             int length = EncodedPartBytes - encodedPart.Length;
             if (length > end - offset)
@@ -131,6 +140,7 @@ public Class ImageJsonSink : IHttpBodySink {
             if (encodedPart.Length == EncodedPartBytes)
                 try Flush(token);
         }
+
         return Result<void,string>.Success();
     }
 

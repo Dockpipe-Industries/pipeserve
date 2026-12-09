@@ -8,6 +8,7 @@ PIPESERVE_NATIVE_PROOF=$(CDPATH= cd -- "$PIPESERVE_NATIVE_PROOF" && pwd -P)
 scratch=$(mktemp -d)
 peer=
 client=
+
 cleanup() {
     for child in "$client" "$peer"; do
         if [ -n "$child" ]; then
@@ -18,6 +19,7 @@ cleanup() {
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
+
 umask 077
 root="$scratch/credentials"
 mkdir "$root"
@@ -29,6 +31,7 @@ create_identity() {
     "$PIPE_SERVE_TEST_OPENSSL" x509 -req -in "$identity.csr" -CA ca.crt -CAkey ca.key -CAcreateserial \
         -days 1 -extfile "$identity.ext" -out "$identity.crt"
 }
+
 (
     cd "$root"
     for authority in ca untrusted; do
@@ -46,10 +49,12 @@ create_identity() {
 
 export http_proxy=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 NO_PROXY= no_proxy=
 binary="$PIPESERVE_NATIVE_PROOF/ClientContract"
+
 run_contract() {
     result=$(timeout --kill-after=1s 8s "$binary" "$@")
     test "$result" = "$expected"
 }
+
 finish_peer() {
     if ! wait "$peer"; then
         cat "$case_directory/peer.err" >&2
@@ -57,6 +62,7 @@ finish_peer() {
     fi
     peer=
 }
+
 start_plain() {
     case_directory="$scratch/${2:-$1}"
     mkdir "$case_directory"

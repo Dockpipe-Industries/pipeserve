@@ -27,6 +27,7 @@ public Class ReplayArtifact {
     public Result<int,string> Verify(CancellationToken token) {
         string runId = try RunId(token);
         try VerifyManifest(runId, token);
+
         for (int offset = 0; offset < ArtifactBytes; offset = offset + PageBytes)
             try rpc.WorkflowPhase("verify-artifact-page", string.FromInt(offset), token);
         return Result<int,string>.Success(0);
@@ -35,17 +36,20 @@ public Class ReplayArtifact {
     private Result<void,string> VerifyManifest(string runId, CancellationToken token) {
         string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + "}";
         int mcpDocument = try json.Open();
+
         try {
             var tool = try rpc.LegacyTool(mcpDocument, "dockpipe.run.artifacts.list", input, token);
             var manifest = try json.Member(tool, "result");
             if (try reader.Count(manifest) != 1)
                 return Result<void,string>.Failure("fixture did not retain exactly one artifact");
+
             var file = try reader.At(manifest, 0);
             try ExpectNumber(file, "size", ArtifactBytes);
             if ((try json.Text(try json.Member(file, "sha256"))) != ExpectedDigest)
                 return Result<void,string>.Failure("artifact manifest changed the zero-filled fixture digest");
 
             int restDocument = try json.Open();
+
             try {
                 var rest = try rpc.Rest(restDocument, false, "POST", ListRoute, input, 200, token);
                 return json.Match(manifest, rest, "artifact manifest", token);
@@ -65,9 +69,11 @@ public Class ReplayArtifact {
         string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + ",\"path\":\"wire.bin\",\"offset\":"
             + string.FromInt(offset) + ",\"limit\":" + string.FromInt(PageBytes) + "}";
         int restDocument = try json.Open();
+
         try {
             var rest = try rpc.Rest(restDocument, false, "POST", ReadRoute, input, 200, token);
             int mcpDocument = try json.Open();
+
             try {
                 var content = try rpc.LegacyTool(mcpDocument, "dockpipe.run.artifacts.read", input, token);
                 var page = try json.Member(content, "result");
@@ -93,16 +99,20 @@ public Class ReplayArtifact {
         int encoded = try reader.ScalarLength(data);
         if (try reader.Kind(data) != JsonKind.String || encoded != ((PageBytes + 2) / 3) * 4)
             return Result<void,string>.Failure("artifact page encoded the wrong amount of data");
+
         var bytes = try reader.ScalarSlice(data, 0, encoded);
         var decoded = try ReplayPng.DecodeEncoded(bytes, directory, executable, true, token);
         var zero = ByteBuffer.Empty();
         zero.Add(0u);
+
         while (zero.Length < PageBytes) {
             var copy = zero;
             zero.Append(copy);
         }
+
         if (decoded != zero)
             return Result<void,string>.Failure("artifact page changed the fixture bytes at " + string.FromInt(offset));
+
         return Result<void,string>.Success();
     }
 
@@ -116,6 +126,7 @@ public Class ReplayArtifact {
         if (try reader.Kind(field) != JsonKind.Number ||
             (try reader.ScalarSlice(field, 0, try reader.ScalarLength(field))).DecodeUtf8() != string.FromInt(expected))
             return Result<void,string>.Failure("artifact page changed " + name);
+
         return Result<void,string>.Success();
     }
 }

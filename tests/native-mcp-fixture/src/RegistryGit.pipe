@@ -39,6 +39,7 @@ public Class RegistryGit {
 
     private Result<string,string> VerifyConflict(string incoming, CancellationToken token) {
         int document = try json.Open();
+
         try {
             var review = try wire.Rest(document, ReadTool, "{\"action\":\"status\"}", token);
             var operation = try json.Member(review, "operation");
@@ -50,6 +51,7 @@ public Class RegistryGit {
             string input = "{\"action\":\"compare\",\"comparison\":\"combined\",\"paths\":[\"" + FileName
                 + "\"],\"snapshot\":" + selected.DecodeUtf8() + "}";
             int mcpDocument = try json.Open();
+
             try {
                 var compared = try wire.Tool(mcpDocument, ReadTool, input, token);
                 var retained = try json.Member(compared, "review");
@@ -57,6 +59,7 @@ public Class RegistryGit {
                 if (revision != selected || !(try reader.BoolValue(try json.Member(retained, "conflict"))) ||
                     (try Text(retained, "path")) != FileName)
                     return Result<string,string>.Failure("MCP lost the conflict from the REST Git review");
+
                 return Result<string,string>.Success(revision.DecodeUtf8());
             } finally {
                 json.Close(mcpDocument);
@@ -69,6 +72,7 @@ public Class RegistryGit {
     private Result<void,string> AbortConflict(string initial, string snapshotId, CancellationToken token) {
         string stale = "{\"action\":\"operation-abort\",\"confirm\":true,\"snapshot\":\"stale-review\"}";
         int document = try json.Open();
+
         try {
             var rejected = try wire.RejectedTool(document, WriteTool, stale, token);
             var reason = try json.Render(rejected, token);
@@ -79,6 +83,7 @@ public Class RegistryGit {
         }
 
         int restDocument = try json.Open();
+
         try {
             var refused = try wire.Request(restDocument, "POST", "/api/v1/capabilities/" + WriteTool, stale, 422, token);
         } finally {
@@ -86,6 +91,7 @@ public Class RegistryGit {
         }
 
         int abortDocument = try json.Open();
+
         try {
             string input = "{\"action\":\"operation-abort\",\"confirm\":true,\"snapshot\":" + snapshotId + "}";
             var aborted = try wire.Tool(abortDocument, WriteTool, input, token);
@@ -94,11 +100,14 @@ public Class RegistryGit {
         } finally {
             json.Close(abortDocument);
         }
+
         if ((try Git(["show", "HEAD:" + FileName], 0, token)) != "destination")
             return Result<void,string>.Failure("Git abort did not restore the original tracked bytes");
+
         var workingTree = try File.ReadBytes(scope + "/" + FileName, 4096, token);
         if (workingTree != ByteBuffer.FromUtf8("destination\n"))
             return Result<void,string>.Failure("Git abort did not restore the working-tree bytes");
+
         return Result<void,string>.Success();
     }
 
@@ -117,6 +126,7 @@ public Class RegistryGit {
         command.Set(3, "GIT_CONFIG_GLOBAL=/dev/null");
         command.Set(4, "HOME=" + scope);
         command.Set(5, "/usr/bin/git");
+
         for (int index = 0; index < args.Length; index = index + 1)
             command.Set(index + 6, args.At(index));
 
@@ -125,6 +135,7 @@ public Class RegistryGit {
             return Result<string,string>.Cancelled("Git fixture command cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != expectedStatus || result.cleanupError != 0)
             return Result<string,string>.Failure("Git fixture step " + args.At(0) + " failed: " + result.stderr.DecodeUtf8());
+
         var output = result.stdout;
         if (output.Length != 0 && output.At(output.Length - 1) == 10u)
             output = output.Slice(0, output.Length - 1);

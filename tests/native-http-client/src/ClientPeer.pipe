@@ -24,6 +24,7 @@ public Class ClientPeer {
         } finally {
             var closed = Tcp.Close(listener.handle);
         }
+
         return Result<int,string>.Success(0);
     }
 
@@ -48,10 +49,12 @@ public Class ClientPeer {
         var separator = ByteBuffer.FromUtf8("\r\n\r\n");
         var request = ByteBuffer.Empty();
         int headerEnd = -1;
+
         while (headerEnd < 0 || (mode == "echo" && request.Length < headerEnd + 7)) {
             var read = Tcp.Read(peer, 4096, deadline, token);
             if (read.outcome != TcpOutcome.Success || request.Length > 16384 - read.count)
                 return Result<void,string>.Failure("client fixture request incomplete or too large");
+
             request.Append(read.bytes);
             headerEnd = request.IndexOf(separator, 0);
         }
@@ -61,6 +64,7 @@ public Class ClientPeer {
             try File.WriteBytesAtomic(directory + "/arrived", ByteBuffer.FromUtf8("1"), 1, token);
             return ObserveClosure(peer, deadline, directory, token);
         }
+
         if (mode == "echo")
             return Echo(peer, deadline, request, headerEnd, token);
 
@@ -70,13 +74,16 @@ public Class ClientPeer {
         if (mode == "large-header") {
             response = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nLarge: ");
             var field = ByteBuffer.FromUtf8("x");
+
             while (field.Length < 32768) {
                 var previous = field;
                 field.Append(previous);
             }
+
             response.Append(field);
             response.Append(ByteBuffer.FromUtf8("\r\nContent-Length: 0\r\n\r\n"));
         }
+
         return Write(peer, deadline, response, token);
     }
 
@@ -84,12 +91,14 @@ public Class ClientPeer {
                                             CancellationToken token) {
         if (request.IndexOf(ByteBuffer.FromUtf8("POST /echo HTTP/1.1\r\n"), 0) != 0)
             return Result<void,string>.Failure("unexpected echo route");
+
         var head = request.Slice(0, headerEnd + 4);
         if (head.IndexOf(ByteBuffer.FromUtf8("\r\nAuthorization: Bearer synthetic-fixture\r\n"), 0) < 0 ||
             head.IndexOf(ByteBuffer.FromUtf8("\r\nContent-Type: application/octet-stream\r\n"), 0) < 0 ||
             head.IndexOf(ByteBuffer.FromUtf8("\r\nMcp-Session-Id: session-value\r\n"), 0) < 0 ||
             head.IndexOf(ByteBuffer.FromUtf8("\r\nMCP-Protocol-Version: 2025-11-25\r\n"), 0) < 0)
             return Result<void,string>.Failure("echo lost a request header");
+
         var body = request.Slice(headerEnd + 4, request.Length - headerEnd - 4);
         if (body.Length != 3 || body.At(0) != 0u || body.At(1) != 255u || body.At(2) != 195u)
             return Result<void,string>.Failure("echo received incorrect request bytes");
@@ -109,6 +118,7 @@ public Class ClientPeer {
                 try File.WriteBytesAtomic(directory + "/closed", ByteBuffer.FromUtf8("1"), 1, token);
                 return Result<void,string>.Success();
             }
+
             if (read.outcome != TcpOutcome.Success)
                 return Result<void,string>.Failure("fixture did not observe client socket closure");
         }
@@ -116,12 +126,15 @@ public Class ClientPeer {
 
     private static Result<void,string> Write(int peer, int deadline, ByteBuffer bytes, CancellationToken token) {
         int offset = 0;
+
         while (offset < bytes.Length) {
             var sent = Tcp.Write(peer, bytes, offset, bytes.Length - offset, deadline, token);
             if (sent.outcome != TcpOutcome.Success || sent.count == 0)
                 return Result<void,string>.Failure("client fixture response write failed");
+
             offset = offset + sent.count;
         }
+
         return Result<void,string>.Success();
     }
 }
