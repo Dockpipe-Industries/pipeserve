@@ -226,7 +226,9 @@ native-build rustls-inputs PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT
 From a Linux x86-64 PipeServe checkout, set `SDK` and `LINK_SDK` to the
 absolute paths of installed SDKs built from the same PipeLang revision. Set
 `SDK_SHA` and `LINK_SHA` to their verified manifest digests, and set `LLC`
-and `LINKER` to absolute executable paths.
+and `LINKER` to absolute executable paths. Install `socat` at
+`/usr/bin/socat` before running `native-build test`. The cancellation fixture
+uses it to pass a private FIFO to the client.
 
 ```bash
 REPO=$(pwd -P)
