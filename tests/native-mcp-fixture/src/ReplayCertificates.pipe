@@ -4,6 +4,8 @@ module PipeServe.McpFixture;
 import PipeServe.McpFixtureSupport;
 import PipeLang.Processes;
 
+/// <summary>Issues a temporary authority and distinct fixture identities for runtime and adapter
+/// connections.</summary>
 public Class ReplayCertificates {
     private const string KeyCurve = "ec_paramgen_curve:prime256v1";
 

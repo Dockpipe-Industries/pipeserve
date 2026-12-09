@@ -3,6 +3,8 @@ module PipeServe.McpReplay;
 
 import PipeLang.Json;
 
+/// <summary>Checks the contract from source preparation and review through start of the approved
+/// workflow.</summary>
 public Class ReplayApproval {
     private const string Source = "name: transport-contract\nsteps:\n  - kind: host\n    cmd: |\n"
         + "      sleep 4\n      printf 'dockpipe-transport-contract\\n'\n";
@@ -21,6 +23,8 @@ public Class ReplayApproval {
         this.rpc = rpc;
     }
 
+    /// <summary>Persists the exact approved run details so later fixture phases can verify the
+    /// same execution.</summary>
     public Result<int,string> StoreRun(string directory, bool artifact, CancellationToken token) {
         var run = try Start(artifact, token);
         try File.WriteBytesAtomic(directory + "/revision-id", ByteBuffer.FromUtf8(run.revision), 256, token);
@@ -106,6 +110,8 @@ public Class ReplayApproval {
         }
     }
 
+    /// <summary>Checks that the source retained for review matches the original workflow
+    /// input.</summary>
     private Result<void,string> CheckRetainedSource(string revision, string reference, string yaml, CancellationToken token) {
         int restDocument = try json.Open();
 
@@ -204,6 +210,8 @@ public Class ReplayApproval {
         }
     }
 
+    /// <summary>Starts the approved revision and verifies the retained start input and worker
+    /// data.</summary>
     private Result<ReviewedRun,string> StartApproved(string revision,
         string approval,
         bool artifact,

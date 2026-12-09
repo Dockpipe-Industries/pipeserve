@@ -3,6 +3,8 @@ module PipeServe.McpReplay;
 
 import PipeLang.Json;
 
+/// <summary>Owns the bounded JSON parsing and comparison conventions shared by replay
+/// scenarios.</summary>
 public Class ReplayJson {
     private JsonReader reader;
 
@@ -10,6 +12,7 @@ public Class ReplayJson {
         this.reader = reader;
     }
 
+    /// <summary>Parses response bytes into the supplied open reader document.</summary>
     public Result<JsonNode,string> Read(int document, ByteBuffer body, CancellationToken token) {
         try reader.AppendDocument(document, body);
         return reader.CompleteDocument(document, token);
@@ -42,6 +45,8 @@ public Class ReplayJson {
     public Result<ByteBuffer,string> Render(JsonNode value, CancellationToken token)
         => Json.RenderValue(reader, value, new JsonRenderOptions { maximumBytes = 65536, ascii = true }, token);
 
+    /// <summary>Checks equality by rendering both parsed values using the same JSON
+    /// settings.</summary>
     public Result<void,string> Match(JsonNode left, JsonNode right, string label, CancellationToken token) {
         var expected = try Render(left, token);
         var actual = try Render(right, token);

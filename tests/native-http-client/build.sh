@@ -32,6 +32,7 @@ jq -n --arg sdk "$PIPELANG_SDK_SHA256" \
         )
     }' > "$references"
 
+# Compile against source descriptors from the install prefix for every proof binary.
 compile() {
     name=$1
     libraries=$2

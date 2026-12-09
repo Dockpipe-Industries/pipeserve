@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Client;
 
+/// <summary>Supplies trust roots and optional client identity material for one HTTPS
+/// exchange.</summary>
 public Record ClientTlsIdentity {
+    /// <summary>Requires the hybrid key exchange during TLS negotiation when enabled.</summary>
     public bool requireHybridKeyExchange = false;
+    /// <summary>The PEM trust roots used to verify the server identity.</summary>
     public ByteBuffer authorityPem = ByteBuffer.Empty();
+    /// <summary>The optional PEM client certificate chain, supplied together with its private
+    /// key.</summary>
     public ByteBuffer certificatePem = ByteBuffer.Empty();
     public ByteBuffer privateKeyPem = ByteBuffer.Empty();
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Client.Native;
 
+/// <summary>Carries the validated origin in the forms needed for the Host header, TLS identity
+/// check, and TCP connect.</summary>
 public Record ClientEndpoint {
     public string authority;
     public string ip;

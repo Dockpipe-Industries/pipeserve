@@ -5,6 +5,7 @@ import PipeLang.Json;
 import PipeLang.Processes;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Exercises conflict reporting and abort against a disposable Git repository.</summary>
 public Class RegistryGit {
     private const string FileName = "git-conflict-fixture.txt";
     private const string ReadTool = "dockpipe.git.read";
@@ -69,6 +70,8 @@ public Class RegistryGit {
         }
     }
 
+    /// <summary>Aborts the fixture conflict and verifies that the initial repository state is
+    /// restored.</summary>
     private Result<void,string> AbortConflict(string initial, string snapshotId, CancellationToken token) {
         string stale = "{\"action\":\"operation-abort\",\"confirm\":true,\"snapshot\":\"stale-review\"}";
         int document = try json.Open();

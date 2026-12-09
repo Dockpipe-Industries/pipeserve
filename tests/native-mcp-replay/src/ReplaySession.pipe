@@ -5,6 +5,8 @@ import PipeLang.Json;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Builds authenticated MCP requests and tracks the negotiated protocol
+/// version.</summary>
 public Class ReplaySession {
     private JsonReader reader;
     private ReplayJson json;
@@ -21,6 +23,8 @@ public Class ReplaySession {
         this.identity = identity;
     }
 
+    /// <summary>Checks the negotiated protocol version before sending the initialized
+    /// notification.</summary>
     public Result<void,string> Connect(CancellationToken token) {
         var response = try Call("1", "initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
             + "\"clientInfo\":{\"name\":\"dockpipe-wire-contract\",\"version\":\"1\"}}", token);
@@ -55,6 +59,8 @@ public Class ReplaySession {
         return Result<ClientResponse,string>.Failure(method + " returned a non-JSON response");
     }
 
+    /// <summary>Parses the result envelope and verifies that the response identifier matches the
+    /// request.</summary>
     public Result<JsonNode,string> ReadResult(int document, ByteBuffer body, string requestId, CancellationToken token) {
         var root = try json.Read(document, body, token);
         string version = try json.Text(try json.Member(root, "jsonrpc"));
@@ -73,6 +79,7 @@ public Class ReplaySession {
         return Result<JsonNode,string>.Success(result);
     }
 
+    /// <summary>Writes a discovery response to disk for bounded descriptor verification.</summary>
     public Result<int,string> FetchDiscoveryPage(string requestId, string parameters, string output, CancellationToken token) {
         protocol = "2025-11-25";
         var response = try Call(requestId, "tools/list", parameters, token);
@@ -116,6 +123,8 @@ public Class ReplaySession {
         return Result<int,string>.Success(0);
     }
 
+    /// <summary>Constructs the authenticated request so callers can provide their own streamed
+    /// response sink.</summary>
     public ClientRequest ToolRequest(string parameters) {
         protocol = "2025-11-25";
         return Request(Envelope("1", "tools/call", parameters));

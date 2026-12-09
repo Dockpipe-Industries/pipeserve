@@ -4,6 +4,8 @@ module PipeServe.McpCli;
 import PipeLang.Processes;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Builds disposable package archives so replay can test selected and changed dependency
+/// digests.</summary>
 public Class FixturePackages {
     public const string WorkflowEntry = "workflows/fixture/config.yml";
     public const string Message = "PipeServe installed package fixture\n";
@@ -17,6 +19,8 @@ public Class FixturePackages {
         this.globalRoot = globalRoot;
     }
 
+    /// <summary>Builds the test workflow archive, optionally adding the dependency under
+    /// review.</summary>
     public Result<string,string> Workflow(bool dependency, CancellationToken token) {
         string prefix = staging + "/workflows/fixture";
         try Mkdir(prefix + "/assets", token);
@@ -34,6 +38,8 @@ public Class FixturePackages {
         return Archive("workflow", "fixture", token);
     }
 
+    /// <summary>Builds the original or changed dependency archive for pinning
+    /// assertions.</summary>
     public Result<string,string> Dependency(bool changed, CancellationToken token) {
         string prefix = staging + "/resolvers/dependency";
         try Mkdir(prefix + "/assets/scripts", token);
@@ -47,6 +53,7 @@ public Class FixturePackages {
         return Archive("resolver", "dependency", token);
     }
 
+    /// <summary>Returns the checksum used to identify the selected archive.</summary>
     public static Result<string,string> Pin(string path, CancellationToken token) {
         var bytes = try File.ReadBytes(path, 32768, token);
         return FixtureDigest.Hash(bytes, token);

@@ -5,10 +5,14 @@ import PipeServe.McpFixtureSupport;
 import PipeLang.Networking;
 import PipeLang.Processes;
 
+/// <summary>Stages and installs the pinned local catalog archive through the replay
+/// runtime.</summary>
 public Class FixtureCatalog {
     private const string Filename = "dockpipe-workflow-dockpipe-mcp-0.1.0.tar.gz";
     private const int MaximumArchiveBytes = 1048576;
 
+    /// <summary>Starts the local catalog peer and verifies the installed package against the
+    /// expected pin.</summary>
     public static Result<void,string> Install(string runtime,
         string peer,
         string archive,
@@ -66,6 +70,8 @@ public Class FixtureCatalog {
         return result;
     }
 
+    /// <summary>Waits for the peer's readiness file before the runtime attempts the catalog
+    /// install.</summary>
     public static Result<string,string> Ready(string path, string directory, int maximum, CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(5000);
 

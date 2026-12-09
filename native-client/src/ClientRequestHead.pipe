@@ -3,7 +3,11 @@ module PipeServe.Client.Native;
 
 import PipeServe.Client;
 
+/// <summary>Serializes the HTTP/1.1 request head after validating fields that affect wire
+/// framing.</summary>
 public Class ClientRequestHead {
+    /// <summary>Parses an origin already admitted by ClientOriginPolicy. The TLS flag selects the
+    /// scheme prefix length.</summary>
     public static pure ClientEndpoint Endpoint(string origin, bool tls) {
         int start = 7;
         if (tls)
@@ -34,6 +38,8 @@ public Class ClientRequestHead {
         return ClientEndpoint(authority, ip, address * 256 + octet, port);
     }
 
+    /// <summary>Returns the validated start line and headers, including transport-owned framing
+    /// fields.</summary>
     public static Result<ByteBuffer,string> Build(ClientRequest request, ClientEndpoint endpoint) {
         if (string.Utf8Length(request.method) > ClientRequestPolicy.MaximumMethodBytes || !IsToken(request.method) ||
             !ValidTarget(request.target))
@@ -81,6 +87,8 @@ public Class ClientRequestHead {
         return true;
     }
 
+    /// <summary>Checks whether a nonempty string is an HTTP token suitable for a method or header
+    /// name.</summary>
     public static pure bool IsToken(string text) {
         var bytes = ByteBuffer.FromUtf8(text);
         if (bytes.Length == 0)
@@ -108,6 +116,8 @@ public Class ClientRequestHead {
         return true;
     }
 
+    /// <summary>Folds ASCII letters for case-insensitive header comparisons while preserving other
+    /// bytes.</summary>
     public static pure string LowerAscii(string text) {
         var lower = ByteBuffer.Empty();
 
@@ -121,6 +131,8 @@ public Class ClientRequestHead {
         return lower.DecodeUtf8();
     }
 
+    /// <summary>Accepts horizontal tabs and visible bytes. ASCII-only callers also reject bytes
+    /// outside ASCII.</summary>
     public static pure bool ValidHeaderValue(ByteBuffer bytes, bool asciiOnly) {
         foreach (uint32 byte in bytes) {
             if (byte != 9u && (byte < 32u || byte == 127u || (asciiOnly && byte > 127u)))

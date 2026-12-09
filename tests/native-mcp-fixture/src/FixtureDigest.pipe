@@ -3,6 +3,7 @@ module PipeServe.McpFixtureSupport;
 
 import PipeLang.Crypto;
 
+/// <summary>Computes hexadecimal SHA-256 values for replay assertions.</summary>
 public Class FixtureDigest {
     public static Result<string,string> Hash(ByteBuffer bytes, CancellationToken token) {
         var digest = Sha256.Hash(bytes, token);

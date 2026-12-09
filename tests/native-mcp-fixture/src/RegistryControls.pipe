@@ -5,6 +5,7 @@ import PipeLang.Json;
 import PipeLang.Processes;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Checks the registry tool contracts and their equivalent REST views.</summary>
 public Class RegistryControls {
     private const string Route = "/api/v1/capabilities/";
     private const string Policy = "# operator review\nschema: dockpipe.environment/v1\nkind: access-policy\nname: fixture\naccess:\n"

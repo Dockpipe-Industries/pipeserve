@@ -3,6 +3,8 @@ module NativeHttpClientProof;
 
 import PipeLang.Networking;
 
+/// <summary>Serves deterministic browser fixtures on loopback so replay can check navigation and
+/// capture without external sites.</summary>
 public Class BrowserPeer {
     private const int Loopback = 2130706433;
 
