@@ -127,8 +127,11 @@ public Class ReplayApproval {
         }
     }
 
-    private Result<void,string> CheckPending(string revision, string reference, string digest, ByteBuffer worker,
-                                              CancellationToken token) {
+    private Result<void,string> CheckPending(string revision,
+        string reference,
+        string digest,
+        ByteBuffer worker,
+        CancellationToken token) {
         string route = "/api/v1/approval-requests/" + revision;
         try rpc.Unauthorized("GET", route, "", token);
 
@@ -201,8 +204,11 @@ public Class ReplayApproval {
         }
     }
 
-    private Result<ReviewedRun,string> StartApproved(string revision, string approval, bool artifact, ByteBuffer worker,
-                                                      CancellationToken token) {
+    private Result<ReviewedRun,string> StartApproved(string revision,
+        string approval,
+        bool artifact,
+        ByteBuffer worker,
+        CancellationToken token) {
         int document = try json.Open();
 
         try {

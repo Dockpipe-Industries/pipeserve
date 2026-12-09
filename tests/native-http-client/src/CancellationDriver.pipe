@@ -74,8 +74,11 @@ public Class CancellationDriver {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> Execute(string executable, Array<string> arguments, string directory,
-                                               int milliseconds, CancellationToken token) {
+    private static Result<void,string> Execute(string executable,
+        Array<string> arguments,
+        string directory,
+        int milliseconds,
+        CancellationToken token) {
         var result = Process.Run(executable, arguments, directory, milliseconds, 0, 2048, token);
         if (result.outcome == ProcessOutcome.Cancelled && result.cleanupError == 0)
             return Result<void,string>.Cancelled(executable + " cancelled");

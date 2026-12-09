@@ -20,8 +20,12 @@ public Class ReplayImage {
         return Send(origin, bearer, input, output, false, token);
     }
 
-    public Result<int,string> NavigateRest(string origin, string bearer, string sessionId, string address, string output,
-                                           CancellationToken token) {
+    public Result<int,string> NavigateRest(string origin,
+        string bearer,
+        string sessionId,
+        string address,
+        string output,
+        CancellationToken token) {
         string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"navigate\",\"address\":"
             + (try ReplayJson.Quote(address)) + "}}";
         return Send(origin, bearer, input, output, true, token);

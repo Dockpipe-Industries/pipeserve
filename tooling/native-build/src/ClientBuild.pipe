@@ -2,8 +2,11 @@
 module PipeServe.Build;
 
 public Class ClientBuild {
-    public static Result<void,string> Compile(BuildInputs inputs, string packageRoot, string work,
-                                               string operation, CancellationToken token) {
+    public static Result<void,string> Compile(BuildInputs inputs,
+        string packageRoot,
+        string work,
+        string operation,
+        CancellationToken token) {
         string references = try WriteReferences(inputs, packageRoot, work + "/references.json", token);
         try CompileClientFixture(inputs, references, work, "ClientContract", token);
         if (operation != "install") {
@@ -17,8 +20,10 @@ public Class ClientBuild {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> Qualify(BuildInputs inputs, string work, string operation,
-                                                CancellationToken token) {
+    private static Result<void,string> Qualify(BuildInputs inputs,
+        string work,
+        string operation,
+        CancellationToken token) {
         string references = work + "/qualification-references.json";
         string libraries = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":["
             + SdkReference("PipeLang.Native", inputs.sdkDigest)
@@ -39,8 +44,10 @@ public Class ClientBuild {
         return Result<void,string>.Success();
     }
 
-    public static Result<string,string> WriteReferences(BuildInputs inputs, string packageRoot,
-                                                          string references, CancellationToken token) {
+    public static Result<string,string> WriteReferences(BuildInputs inputs,
+        string packageRoot,
+        string references,
+        CancellationToken token) {
         try CheckDescriptor(inputs.repository + "/src/Client", packageRoot + "/share/pipeserve/client", token);
         try CheckDescriptor(inputs.repository + "/native-client/src", packageRoot + "/share/pipeserve/client-native", token);
         string common = try LibraryReference(packageRoot + "/share/pipeserve/client", token);
@@ -55,15 +62,24 @@ public Class ClientBuild {
         return Result<string,string>.Success(references);
     }
 
-    public static Result<void,string> CompileClientFixture(BuildInputs inputs, string references, string work,
-                                                            string name, CancellationToken token) {
+    public static Result<void,string> CompileClientFixture(BuildInputs inputs,
+        string references,
+        string work,
+        string name,
+        CancellationToken token) {
         return CompileFixture(inputs, references, work, inputs.repository + "/tests/native-http-client",
             "NativeHttpClientProof", name, inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
     }
 
-    public static Result<void,string> CompileFixture(BuildInputs inputs, string references, string work, string project,
-                                                      string moduleName, string name, string dependencies,
-                                                      string dependencyPin, CancellationToken token) {
+    public static Result<void,string> CompileFixture(BuildInputs inputs,
+        string references,
+        string work,
+        string project,
+        string moduleName,
+        string name,
+        string dependencies,
+        string dependencyPin,
+        CancellationToken token) {
         Array<string> compile = [
             "build", "--project-root", project,
             "--project-entry", name + ".pipe", "--source-libraries", references,

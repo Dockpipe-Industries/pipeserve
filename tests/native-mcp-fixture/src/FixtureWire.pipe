@@ -35,8 +35,11 @@ public Class FixtureWire {
         return CallTool(document, name, arguments, true, token);
     }
 
-    private Result<JsonNode,string> CallTool(int document, string name, string arguments, bool rejected,
-                                            CancellationToken token) {
+    private Result<JsonNode,string> CallTool(int document,
+        string name,
+        string arguments,
+        bool rejected,
+        CancellationToken token) {
         string input = directory + "/browser-request.json";
         string output = directory + "/browser-response.json";
         string parameters = "{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}";
@@ -68,13 +71,22 @@ public Class FixtureWire {
         return Request(document, "POST", Prefix + tool, arguments, 200, token);
     }
 
-    public Result<JsonNode,string> Request(int document, string method, string route, string arguments,
-                                          int status, CancellationToken token) {
+    public Result<JsonNode,string> Request(int document,
+        string method,
+        string route,
+        string arguments,
+        int status,
+        CancellationToken token) {
         return RequestAs(document, bearer, method, route, arguments, status, token);
     }
 
-    public Result<JsonNode,string> RequestAs(int document, string credentialsFile, string method, string route,
-                                            string arguments, int status, CancellationToken token) {
+    public Result<JsonNode,string> RequestAs(int document,
+        string credentialsFile,
+        string method,
+        string route,
+        string arguments,
+        int status,
+        CancellationToken token) {
         string input = directory + "/browser-rest-request.json";
         string output = directory + "/browser-rest-response.json";
         try File.WriteBytesAtomic(input, ByteBuffer.FromUtf8(arguments), 16384, token);

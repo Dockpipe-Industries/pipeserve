@@ -4,8 +4,11 @@ module PipeServe.Build;
 import PipeLang.Processes;
 
 public Class Command {
-    public static Result<string,string> Run(string executable, Array<string> arguments, string directory,
-                                             int milliseconds, CancellationToken token) {
+    public static Result<string,string> Run(string executable,
+        Array<string> arguments,
+        string directory,
+        int milliseconds,
+        CancellationToken token) {
         var result = Process.Run(executable, arguments, directory, milliseconds, 262144, 262144, token);
         if (result.outcome == ProcessOutcome.Cancelled && result.cleanupError == 0)
             return Result<string,string>.Cancelled(executable + " cancelled");
@@ -15,8 +18,11 @@ public Class Command {
         return Result<string,string>.Success(result.stdout.DecodeUtf8());
     }
 
-    public static Result<void,string> Execute(string executable, Array<string> arguments, string directory,
-                                               int milliseconds, CancellationToken token) {
+    public static Result<void,string> Execute(string executable,
+        Array<string> arguments,
+        string directory,
+        int milliseconds,
+        CancellationToken token) {
         string output = try Run(executable, arguments, directory, milliseconds, token);
         return Result<void,string>.Success();
     }

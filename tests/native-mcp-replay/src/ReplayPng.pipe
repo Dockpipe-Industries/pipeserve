@@ -6,8 +6,11 @@ import PipeLang.Processes;
 public Class ReplayPng {
     public const int PartBytes = (ImageJsonSink.EncodedPartBytes / 4) * 3;
 
-    public static Result<int,string> DecodePart(string executable, string directory, string index, bool last,
-                                               CancellationToken token) {
+    public static Result<int,string> DecodePart(string executable,
+        string directory,
+        string index,
+        bool last,
+        CancellationToken token) {
         var encoded = try File.ReadBytes(directory + "/encoded-" + index, ImageJsonSink.EncodedPartBytes, token);
         if (encoded.Length == 0 || (!last && encoded.Length != ImageJsonSink.EncodedPartBytes))
             return Result<int,string>.Failure("browser image part had the wrong length");
@@ -20,8 +23,11 @@ public Class ReplayPng {
         return Result<int,string>.Success(png.Length);
     }
 
-    public static Result<ByteBuffer,string> DecodeEncoded(ByteBuffer encoded, string directory, string executable,
-                                                          bool last, CancellationToken token) {
+    public static Result<ByteBuffer,string> DecodeEncoded(ByteBuffer encoded,
+        string directory,
+        string executable,
+        bool last,
+        CancellationToken token) {
         var png = ByteBuffer.Empty();
         var equals = ByteBuffer.FromUtf8("=");
         string input = directory + "/decode-input";
@@ -66,8 +72,11 @@ public Class ReplayPng {
         return Result<int,string>.Success(size);
     }
 
-    private static Result<void,string> RunPart(string directory, string executable, string index, bool last,
-                                               CancellationToken token) {
+    private static Result<void,string> RunPart(string directory,
+        string executable,
+        string index,
+        bool last,
+        CancellationToken token) {
         string finalPart = "more";
         if (last)
             finalPart = "last";
@@ -81,8 +90,11 @@ public Class ReplayPng {
         return Result<void,string>.Success();
     }
 
-    public static Result<int,string> DecodeFile(string path, string output, string directory, string executable,
-                                               CancellationToken token) {
+    public static Result<int,string> DecodeFile(string path,
+        string output,
+        string directory,
+        string executable,
+        CancellationToken token) {
         var encoded = try File.ReadBytes(path, 32768, token);
         var decoded = try DecodeEncoded(encoded, directory, executable, true, token);
         try File.WriteBytesAtomic(output, decoded, 32768, token);

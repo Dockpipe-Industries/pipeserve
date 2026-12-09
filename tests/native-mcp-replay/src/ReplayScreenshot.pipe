@@ -22,8 +22,12 @@ public Class ReplayScreenshot {
         this.json = new ReplayJson(reader);
     }
 
-    public Result<int,string> Export(ReplaySession session, string sessionId, string directory,
-                                     CancellationToken token) {
+    /// <summary>Requests a screenshot manifest and saves it for offline verification.</summary>
+    /// <returns>The PNG size in bytes on success.</returns>
+    public Result<int,string> Export(ReplaySession session,
+        string sessionId,
+        string directory,
+        CancellationToken token) {
         string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-export\"}}";
         var body = try Send(session.ToolRequest(ToolArguments(input)), "screenshot export", token);
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ReplyLimit });
@@ -50,6 +54,9 @@ public Class ReplayScreenshot {
         }
     }
 
+    /// <summary>Checks the exported manifest against the saved reference PNG.</summary>
+    /// <param name="parts">The number of decoded reference PNG parts on disk.</param>
+    /// <returns>The verified PNG size in bytes on success.</returns>
     public Result<int,string> VerifyExport(string directory, int parts, CancellationToken token) {
         if (parts <= 0 || parts > ImageJsonSink.MaximumBodyBytes / ImageJsonSink.EncodedPartBytes)
             return Result<int,string>.Failure("invalid number of screenshot parts");
@@ -71,6 +78,7 @@ public Class ReplayScreenshot {
         }
     }
 
+    /// <summary>Hashes the saved PNG parts in order while counting their total bytes.</summary>
     private static Result<ReferencePng,string> HashReference(string directory, int parts, CancellationToken token) {
         var hashed = Sha256.Begin(ImageJsonSink.MaximumBodyBytes, token);
         if (hashed.IsCancelled)
@@ -114,8 +122,14 @@ public Class ReplayScreenshot {
         return Result<int,string>.Success(size);
     }
 
-    public Result<int,string> FetchChunk(ReplaySession session, string origin, string bearer, string sessionId,
-                                         string directory, int offset, int size, CancellationToken token) {
+    public Result<int,string> FetchChunk(ReplaySession session,
+        string origin,
+        string bearer,
+        string sessionId,
+        string directory,
+        int offset,
+        int size,
+        CancellationToken token) {
         int length = try ChunkLength(offset, size);
         int manifestDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = ManifestLimit });
 
@@ -130,9 +144,15 @@ public Class ReplayScreenshot {
         }
     }
 
-    private Result<int,string> StoreChunk(ReplaySession session, string origin, string bearer, string input,
-                                          string directory, JsonNode manifest, int offset, int length,
-                                          CancellationToken token) {
+    private Result<int,string> StoreChunk(ReplaySession session,
+        string origin,
+        string bearer,
+        string input,
+        string directory,
+        JsonNode manifest,
+        int offset,
+        int length,
+        CancellationToken token) {
         var request = new ClientRequest { method = "POST", origin = origin, target = Route };
         if (offset == 0) {
             request = session.ToolRequest(ToolArguments(input));
@@ -166,8 +186,11 @@ public Class ReplayScreenshot {
         }
     }
 
-    public static Result<int,string> CompareChunk(string directory, string executable, int offset, int size,
-                                                   CancellationToken token) {
+    public static Result<int,string> CompareChunk(string directory,
+        string executable,
+        int offset,
+        int size,
+        CancellationToken token) {
         int length = try ChunkLength(offset, size);
         var data = try File.ReadBytes(ChunkPath(directory, offset), MaximumEncodedChunkBytes, token);
         var decoded = try ReplayPng.DecodeEncoded(data, directory, executable, true, token);
@@ -199,8 +222,11 @@ public Class ReplayScreenshot {
         return json.Read(document, bytes, token);
     }
 
-    private Result<JsonNode,string> ChunkResult(ReplaySession session, int document, ByteBuffer body,
-                                                bool mcp, CancellationToken token) {
+    private Result<JsonNode,string> ChunkResult(ReplaySession session,
+        int document,
+        ByteBuffer body,
+        bool mcp,
+        CancellationToken token) {
         if (mcp)
             return ToolResult(session, document, body, token);
 

@@ -2,8 +2,11 @@
 module PipeServe.Build;
 
 public Class ReplayDependencies {
-    public static Result<string,string> Stage(string tls, string crypto, string cryptoPin, string directory,
-                                              CancellationToken token) {
+    public static Result<string,string> Stage(string tls,
+        string crypto,
+        string cryptoPin,
+        string directory,
+        CancellationToken token) {
         try Command.VerifyDigest(crypto, cryptoPin, token);
         string merge = "if all(.[]; .abi == \"pipelang.native-dependency.v1\" and .target == \"linux-x64\") "
             + "then .[0] + {archives: (.[0].archives + .[1].archives), "

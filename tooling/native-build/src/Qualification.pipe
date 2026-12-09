@@ -19,8 +19,11 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> Plain(string work, string mode, string action, string expected,
-                                             CancellationToken token) {
+    private static Result<void,string> Plain(string work,
+        string mode,
+        string action,
+        string expected,
+        CancellationToken token) {
         string directory = work + "/plain-" + action;
         try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);
         var peer = Process.Start(work + "/ClientPeer", [mode, directory], directory, [], 8192, token);
@@ -107,8 +110,11 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
-    public static Result<void,string> Expect(string work, Array<string> arguments, string expected,
-                                              int milliseconds, CancellationToken token) {
+    public static Result<void,string> Expect(string work,
+        Array<string> arguments,
+        string expected,
+        int milliseconds,
+        CancellationToken token) {
         var result = Command.Run(work + "/ClientContract", arguments, work, milliseconds, token);
         if (result.IsFailure)
             return Result<void,string>.Failure(arguments.At(0) + ": " + result.Error);
