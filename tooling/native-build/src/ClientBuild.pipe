@@ -31,11 +31,11 @@ public Class ClientBuild {
         string operation,
         CancellationToken token) {
         string references = work + "/qualification-references.json";
-        string libraries = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":["
-            + FixtureBuild.SdkReference("PipeLang.Native", inputs.sdkDigest)
-            + "," + FixtureBuild.SdkReference("PipeLang.Processes", inputs.sdkDigest)
-            + "," + FixtureBuild.SdkReference("PipeLang.Json", inputs.sdkDigest) + "]}";
-        try File.WriteBytesAtomic(references, ByteBuffer.FromUtf8(libraries), 65536, token);
+        try SourceReferenceFile.Write(references, [
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Json", inputs.sdkDigest)
+        ], token);
         try FixtureBuild.CompileFixture(inputs, references, work, inputs.repository + "/tooling/native-build",
             "PipeServe.Build", "ClientQualification", inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
 
@@ -56,17 +56,18 @@ public Class ClientBuild {
         string packageRoot,
         string references,
         CancellationToken token) {
-        string common = try FixtureBuild.LibraryReference(inputs.repository + "/src/Client",
+        SourceReference common = try FixtureBuild.LibraryReference(inputs.repository + "/src/Client",
             packageRoot + "/share/pipeserve/client", token);
-        string nativeClient = try FixtureBuild.LibraryReference(inputs.repository + "/native-client/src",
+        SourceReference nativeClient = try FixtureBuild.LibraryReference(inputs.repository + "/native-client/src",
             packageRoot + "/share/pipeserve/client-native", token);
-        string libraries = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":["
-            + FixtureBuild.SdkReference("PipeLang.Native", inputs.sdkDigest)
-            + "," + FixtureBuild.SdkReference("PipeLang.Networking", inputs.sdkDigest)
-            + "," + FixtureBuild.SdkReference("PipeLang.Tls", inputs.sdkDigest)
-            + "," + FixtureBuild.SdkReference("PipeLang.Processes", inputs.sdkDigest)
-            + "," + common + "," + nativeClient + "]}";
-        try File.WriteBytesAtomic(references, ByteBuffer.FromUtf8(libraries), 65536, token);
+        try SourceReferenceFile.Write(references, [
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            common,
+            nativeClient
+        ], token);
         return Result<string,string>.Success(references);
     }
 

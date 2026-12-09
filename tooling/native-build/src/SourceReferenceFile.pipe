@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Builds and writes bounded source references for the installed compiler.</summary>
+public Class SourceReferenceFile {
+    private const int MaximumBytes = 65536;
+
+    public static SourceReference Sdk(string name, string digest) {
+        return new SourceReference { sdk_library = name, sdk_manifest_sha256 = digest };
+    }
+
+    public static SourceReference Installed(string root, string digest) {
+        return new SourceReference { root = root, descriptor = "library.json", sha256 = digest };
+    }
+
+    public static Result<void,string> Write(string path, List<SourceReference> libraries, CancellationToken token) {
+        var reader = Json.CreateReader();
+
+        try {
+            var output = Json.CreateValueOutput(reader, MaximumBytes);
+
+            try {
+                var codec = new SourceReferencesJsonCodec(reader, output);
+                var contents = try codec.Encode(new SourceReferences { libraries = libraries }, false, token);
+                return File.WriteBytesAtomic(path, contents, MaximumBytes, token);
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+}

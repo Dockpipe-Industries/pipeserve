@@ -41,16 +41,9 @@ public Class FixtureBuild {
 
     /// <summary>Checks the installed descriptor against the repository digest before constructing
     /// a source reference.</summary>
-    public static Result<string,string> LibraryReference(string source, string installed, CancellationToken token) {
+    public static Result<SourceReference,string> LibraryReference(string source, string installed, CancellationToken token) {
         string digest = try Command.Digest(source + "/library.json", token);
         try Command.VerifyDigest(installed + "/library.json", digest, token);
-        string quoted = try Manifest.Quote(installed);
-        return Result<string,string>.Success("{\"root\":" + quoted
-            + ",\"descriptor\":\"library.json\",\"sha256\":\"" + digest + "\"}");
-    }
-
-    /// <summary>Constructs a source reference for a library supplied by the pinned SDK.</summary>
-    public static string SdkReference(string name, string digest) {
-        return "{\"sdk_library\":\"" + name + "\",\"sdk_manifest_sha256\":\"" + digest + "\"}";
+        return Result<SourceReference,string>.Success(SourceReferenceFile.Installed(installed, digest));
     }
 }
