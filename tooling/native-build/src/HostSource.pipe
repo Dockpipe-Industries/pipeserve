@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Stages ordinary PipeLang host sources from the compatibility tree and the native
+/// implementation.</summary>
 public Class HostSource {
+    /// <summary>Copies a host library source, applying the source-interface or async-dispatch
+    /// adaptation where required.</summary>
     public static Result<void,string> Copy(string repository, string path, string output, CancellationToken token) {
         string source = repository + "/src/" + path;
         if (path == "Hosting/Server.pipe") {
@@ -21,6 +25,8 @@ public Class HostSource {
         return Command.Execute("/usr/bin/install", ["-Dm0644", "--", source, output], "/", 3000, token);
     }
 
+    /// <summary>Requires exactly one compatibility marker before writing the corresponding native
+    /// source.</summary>
     private static Result<void,string> WriteNativePort(string source,
         string output,
         string compatibility,

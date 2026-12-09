@@ -4,7 +4,10 @@ module NativeHostVerification;
 import PipeLang.Networking;
 import PipeLang.Processes;
 
+/// <summary>Provides bounded subprocess and readiness helpers for inbound wire
+/// qualification.</summary>
 public Class WireTools {
+    /// <summary>Captures fixture output while checking the expected process outcome.</summary>
     public static Result<string,string> Output(string executable,
         Array<string> arguments,
         string directory,
@@ -25,6 +28,8 @@ public Class WireTools {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Reads the listener readiness file and validates its port before
+    /// connecting.</summary>
     public static Result<int,string> ReadPort(string directory, CancellationToken token) {
         int deadline = Tcp.DeadlineAfter(5000).deadline;
 
@@ -57,6 +62,8 @@ public Class WireTools {
         return Result<int,string>.Success(port);
     }
 
+    /// <summary>Checks whether the host owns the accepted socket for the stalled
+    /// handshake.</summary>
     public static Result<void,string> ObserveOwner(string directory, int port, bool expected, CancellationToken token) {
         int deadline = Tcp.DeadlineAfter(2000).deadline;
 

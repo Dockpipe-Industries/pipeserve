@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Prepares the Rustls compiler and archive inputs required for the provider-backed
+/// build.</summary>
 public Class RustlsInputs {
     private const string ArchiveSha256 = "855ce5017c7f37ea505e343dd4bfc84c6591e635eb35bbfd931f14bbb61b426e";
     private const string RustVersion = "1.99.1";
     private const string RustCommit = "58cf8f9c35b355199727627d07ae34a4e2846d67";
     private const string Target = "x86_64-unknown-linux-gnu";
 
+    /// <summary>Checks source and toolchain inputs before staging the Rustls provider artifacts
+    /// and checksums.</summary>
     public static Result<void,string> Stage(string source,
         string revision,
         string rustup,
@@ -47,6 +51,8 @@ public Class RustlsInputs {
         return WriteChecksums(staged, token);
     }
 
+    /// <summary>Requires the selected PipeLang crypto revision and rejects edits or untracked
+    /// files under the crypto module.</summary>
     private static Result<void,string> VerifySource(string source,
         string revision,
         string work,

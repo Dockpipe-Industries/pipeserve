@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Shares compiler invocation and checksum-reference construction between the installed
+/// fixture suites.</summary>
 public Class FixtureBuild {
+    /// <summary>Compiles a fixture entry against pinned source libraries and adds native
+    /// dependencies when supplied.</summary>
     public static Result<void,string> CompileFixture(BuildInputs inputs,
         string references,
         string work,
@@ -35,6 +39,8 @@ public Class FixtureBuild {
         return Command.Execute(inputs.sdk + "/bin/pipelang", arguments, work, 90000, token);
     }
 
+    /// <summary>Checks the installed descriptor against the repository digest before constructing
+    /// a source reference.</summary>
     public static Result<string,string> LibraryReference(string source, string installed, CancellationToken token) {
         string digest = try Command.Digest(source + "/library.json", token);
         try Command.VerifyDigest(installed + "/library.json", digest, token);
@@ -43,6 +49,7 @@ public Class FixtureBuild {
             + ",\"descriptor\":\"library.json\",\"sha256\":\"" + digest + "\"}");
     }
 
+    /// <summary>Constructs a source reference for a library supplied by the pinned SDK.</summary>
     public static string SdkReference(string name, string digest) {
         return "{\"sdk_library\":\"" + name + "\",\"sdk_manifest_sha256\":\"" + digest + "\"}";
     }

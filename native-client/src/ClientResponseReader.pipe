@@ -3,6 +3,8 @@ module PipeServe.Client.Native;
 
 import PipeServe.Client;
 
+/// <summary>Parses one HTTP response and retains bytes read ahead across status lines, headers,
+/// and the body.</summary>
 public Class ClientResponseReader {
     private const int BodyChunkBytes = 65536;
     private ClientConnection connection;
@@ -15,6 +17,8 @@ public Class ClientResponseReader {
         connection = stream;
     }
 
+    /// <summary>Skips informational responses and streams the final body. HEAD and bodyless
+    /// statuses finish without calling the sink.</summary>
     public Result<StreamedResponse,string> Receive(string method, int limit, IHttpBodySink sink, CancellationToken token) {
         var head = ReadHead(token);
 
@@ -43,6 +47,8 @@ public Class ClientResponseReader {
         return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, body.Value));
     }
 
+    /// <summary>Parses a response head and rejects ambiguous framing before any body bytes reach
+    /// the sink.</summary>
     private Result<ClientResponseHead,string> ReadHead(CancellationToken token) {
         var start = ReadHeaderLine(token);
         if (start.IsCancelled)
@@ -97,6 +103,8 @@ public Class ClientResponseReader {
         return Result<ClientResponseHead,string>.Success(ClientResponseHead(status, headers, length, chunked));
     }
 
+    /// <summary>Selects the framing mode. A close-delimited body reaches completion when the
+    /// transport reports end of stream.</summary>
     private Result<int,string> TransferBody(ClientResponseHead head, int limit, IHttpBodySink sink, CancellationToken token) {
         if (head.chunked)
             return TransferChunks(limit, sink, token);
@@ -125,6 +133,8 @@ public Class ClientResponseReader {
         }
     }
 
+    /// <summary>Delivers chunk payloads within the byte limit and validates trailers against the
+    /// shared header budget.</summary>
     private Result<int,string> TransferChunks(int limit, IHttpBodySink sink, CancellationToken token) {
         int written = 0;
         var semicolon = ByteBuffer.FromUtf8(";");
@@ -216,6 +226,8 @@ public Class ClientResponseReader {
         return Result<ByteBuffer,string>.Success(body);
     }
 
+    /// <summary>Charges the complete line, including its CRLF, to the response-wide header
+    /// budget.</summary>
     private Result<ByteBuffer,string> ReadHeaderLine(CancellationToken token) {
         var line = ReadLine(ClientRequestPolicy.MaximumHeaderBytes - headerBytes, token);
         if (line.IsSuccess)
@@ -223,6 +235,8 @@ public Class ClientResponseReader {
         return line;
     }
 
+    /// <summary>Consumes one CRLF-terminated line and leaves subsequent bytes available to the
+    /// next parser step.</summary>
     private Result<ByteBuffer,string> ReadLine(int budget, CancellationToken token) {
         while (true) {
             int end = buffered.IndexOf(delimiter, 0);

@@ -3,7 +3,10 @@ module ClientPolicyTests;
 
 import PipeServe.Client;
 
+/// <summary>Tests the source client policy without starting a network peer.</summary>
 public Class PolicyContract {
+    /// <summary>Returns a distinct failure code for origin, header, credential, and request-limit
+    /// policy regressions.</summary>
     public static int Run() {
         ClientOriginPolicy origins = new ClientOriginPolicy();
         if (origins.Classify("https://127.255.255.255:65535") != ClientOrigin.Https ||

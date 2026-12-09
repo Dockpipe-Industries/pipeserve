@@ -6,39 +6,39 @@
   "sources": [
     {
       "path": "ClientConnection.pipe",
-      "sha256": "04ada5db41576b5301932f8e469bed8528d1d09a9c6253eed7dfca7f597d698b"
+      "sha256": "7c4ee04e629b5643a8dd128f858fc46ec8323460ec7087765306be224ff9d403"
     },
     {
       "path": "ClientEndpoint.pipe",
-      "sha256": "1cf95cc9ca585614b47cb6b23910b3562b9700a8fa083079e02ee68bf250b8bf"
+      "sha256": "48904171eeefa98559f3e2b34681ed2ba4a5c138a4d6fb3f25b3b9e6508a69a1"
     },
     {
       "path": "ClientRequestHead.pipe",
-      "sha256": "920793b4eebe0a54970d1dbdae322450f66377bd92ba89c28701eb30b4e13614"
+      "sha256": "e865f3e8269cc76e3383f1ba044ed5e1b50b2376b39c9810213688f3b267214a"
     },
     {
       "path": "ClientResponseHead.pipe",
-      "sha256": "0ffd4fc08b4dcebe9835f02b04b424e2d5b086d3aa4925cec50b54c003e5ba4a"
+      "sha256": "1bb8a3dc4325aa4989fdf0440e0bf49792ec051d88af0505853d286c3f131b02"
     },
     {
       "path": "ClientResponseReader.pipe",
-      "sha256": "47c79bd394d1711db244f14ad7fe024f47f7a77396b2b8edad97f5408f73e2ef"
+      "sha256": "e3a887cbc55b6b00ea1c8181fcc48b4c15b41f8cc517e0d4ca5f0011dc7ee78c"
     },
     {
       "path": "HttpClient.pipe",
-      "sha256": "c980ebacc2d176b96adfc127f5573ba20f875e893256490ed9f7f606a0e8ce5b"
+      "sha256": "ec3e743ded53ca04cc75b1b8db669ea781709ffef280482120e4d14db8f51c0c"
     },
     {
       "path": "IHttpBodySink.pipe",
-      "sha256": "e5e6cd119ff562a992d3e1b137140f5529de4584705c91f490816b4f4fe4ab30"
+      "sha256": "cf23d1127d25cd2cafaf27ee4b4dba4e3f384762bc8164dc597296353a9fd809"
     },
     {
       "path": "MemoryBodySink.pipe",
-      "sha256": "97277fa5b3659cfef74c5534aefa6ab90ed15e673ac79d255d029ae7b54651f8"
+      "sha256": "7cbe1082af7498a6fb58eea837f4b1169f0626f9e15af7f3765dd5b5d77d03f1"
     },
     {
       "path": "StreamedResponse.pipe",
-      "sha256": "9e61034e506735e1eed61b6b0766d2402d9843c25b875789f3c8e12007c911ac"
+      "sha256": "7058a65222d4819ff654516a6463bf1ace8912d4b8e868e3c17bc34c670148d7"
     }
   ]
 }

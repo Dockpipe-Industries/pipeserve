@@ -3,6 +3,8 @@ module NativeHostProof;
 
 import PipeServe.Http;
 
+/// <summary>Checks that the verified peer identity reached dispatch and returns deterministic
+/// bodies for wire assertions.</summary>
 public Class EchoApplication : IHttpApplication {
     public int requests = 0;
     public string expectedFingerprint = "";

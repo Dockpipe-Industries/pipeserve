@@ -38,7 +38,7 @@
     },
     {
       "path": "Http/IHttpApplication.pipe",
-      "sha256": "76d9beab05fbf2c4a77c932d0fbe9b42c468030fd0b0441b722da1a593142c87"
+      "sha256": "c1b93ffd32ed0c57b38f0ef977b291ade8686137d3a47d8f9d931a482232e21d"
     },
     {
       "path": "Http/OriginTargetValidator.pipe",
@@ -50,11 +50,11 @@
     },
     {
       "path": "Native/TlsHost.pipe",
-      "sha256": "566653c03621f4ef1759de140b247ed05e82389b76b069a01556a8eb4a2dcf84"
+      "sha256": "d40efd211b380c3e344661babd72f1fa12d2df1ce89de7fb676a6e7cf75ec8da"
     },
     {
       "path": "Native/TlsTransport.pipe",
-      "sha256": "2b72f02385caaf30a79c23af834be1ee4d4d50a1ad236d4c0a1b6ef9427f275d"
+      "sha256": "36ab9706f29ff626166ba80c9f1df826260749756e110367f1bc067d11ca3548"
     },
     {
       "path": "Tls/AcceptedConnection.pipe",

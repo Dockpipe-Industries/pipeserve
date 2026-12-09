@@ -6,6 +6,8 @@ import PipeLang.Tls;
 import PipeServe.Http;
 import PipeServe.Tls;
 
+/// <summary>Adapts one TLS session at a time to the HTTP server transport. The session ticket
+/// identifies the accepted connection.</summary>
 public Class TlsTransport : ITlsTransport {
     private const int MaximumWriteChunkBytes = 65536;
     private const int MaximumResponseWriteBytes = 131072;
@@ -24,6 +26,8 @@ public Class TlsTransport : ITlsTransport {
         this.keyExchange = keyExchange;
     }
 
+    /// <summary>Validates the PEM bounds and binds the TCP listener. Passing port zero lets the
+    /// operating system select a port.</summary>
     public Result<void,string> Listen(int address, int port, CancellationToken cancellation) {
         if (listener != 0)
             return Result<void,string>.Failure("tcp.listener_already_open");
@@ -47,8 +51,11 @@ public Class TlsTransport : ITlsTransport {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Returns the assigned listener port, or zero when no listener is bound.</summary>
     public pure int Port() => boundPort;
 
+    /// <summary>Accepts a TCP connection, upgrades it to TLS, and returns the ticket and verified
+    /// peer certificate fingerprint.</summary>
     public async Task<Result<AcceptedConnection,string>> Accept(CancellationToken cancellation) {
         if (listener == 0 || session.ticket != 0)
             return Result<AcceptedConnection,string>.Failure("tls.listener_unavailable");
@@ -87,6 +94,8 @@ public Class TlsTransport : ITlsTransport {
         }
     }
 
+    /// <summary>Reads up to the caller's byte limit from the current session. A stale or retired
+    /// ticket fails.</summary>
     public async Task<Result<ByteBuffer,string>> Read(int connection, int maxReadBytes, CancellationToken cancellation) {
         if (connection == 0 || session.ticket != connection || finished)
             return Result<ByteBuffer,string>.Failure("tls.invalid_handle");
@@ -102,6 +111,8 @@ public Class TlsTransport : ITlsTransport {
         return Result<ByteBuffer,string>.Success(received.Value);
     }
 
+    /// <summary>Writes one complete HTTP response in bounded chunks, then attempts TLS shutdown.
+    /// The returned count measures response bytes.</summary>
     public async Task<Result<int,string>> Write(int connection, ByteBuffer bytes, CancellationToken cancellation) {
         if (connection == 0 || session.ticket != connection || finished)
             return Result<int,string>.Failure("tls.invalid_handle");
@@ -133,6 +144,8 @@ public Class TlsTransport : ITlsTransport {
         return Result<int,string>.Success(offset);
     }
 
+    /// <summary>Releases the current ticket and aborts the session if graceful shutdown left it
+    /// live.</summary>
     public Result<void,string> Close(int connection) {
         if (connection == 0 || session.ticket != connection)
             return Result<void,string>.Failure("tls.invalid_handle");
@@ -148,6 +161,7 @@ public Class TlsTransport : ITlsTransport {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Closes the listener once the active session has been released.</summary>
     public Result<void,string> Stop() {
         if (listener == 0)
             return Result<void,string>.Success();

@@ -3,6 +3,8 @@ module NativeHostProof;
 
 import PipeServe.Tls;
 
+/// <summary>Provides a deterministic transport for testing server dispatch without a live
+/// listener.</summary>
 public Class FixtureTransport : ITlsTransport {
     private string fingerprint;
     private ByteBuffer request;

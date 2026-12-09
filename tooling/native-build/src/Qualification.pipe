@@ -3,7 +3,11 @@ module PipeServe.Build;
 
 import PipeLang.Processes;
 
+/// <summary>Exercises the installed outbound client with controlled peers and mandatory subprocess
+/// cleanup.</summary>
 public Class Qualification {
+    /// <summary>Runs the outbound framing, error, timing, and cancellation cases against the
+    /// installed fixture executables.</summary>
     public static Result<void,string> Run(string work, CancellationToken token) {
         try Plain(work, "missing", "plain", "404\n", token);
         try Plain(work, "redirect", "empty", "302\n", token);
@@ -48,6 +52,8 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Waits for the peer to observe the in-flight request before cancelling the
+    /// client.</summary>
     private static Result<void,string> Cancellation(string work, CancellationToken token) {
         string directory = work + "/cancel";
         try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);
@@ -74,6 +80,8 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Checks the readiness-directory marker that the peer writes only after observing
+    /// socket closure.</summary>
     public static Result<void,string> ObserveClosure(string directory, CancellationToken token) {
         string marker = try AwaitFile(directory + "/closed", token);
         if (marker != "1")
@@ -82,6 +90,8 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Waits for a peer to publish its readiness file before allowing the client to
+    /// connect.</summary>
     public static Result<string,string> AwaitFile(string path, CancellationToken token) {
         for (int attempt = 0; attempt < 100; attempt = attempt + 1) {
             var bytes = File.ReadBytes(path, 128, token);
@@ -94,6 +104,7 @@ public Class Qualification {
         return Result<string,string>.Failure("fixture did not publish: " + path);
     }
 
+    /// <summary>Waits for the owned peer subprocess to exit and checks its result.</summary>
     public static Result<void,string> AwaitPeer(int handle, CancellationToken token) {
         var exited = Process.ReadReady(handle, 128, 3000, token);
         if (exited.outcome != ManagedProcessOutcome.Ready || exited.line.DecodeUtf8() != "0")
@@ -102,6 +113,7 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Stops and releases the owned peer process after a scenario.</summary>
     public static Result<void,string> Stop(int handle) {
         var stopped = Process.Stop(handle, 100, 1000);
         if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
@@ -110,6 +122,8 @@ public Class Qualification {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Runs the client contract fixture and compares its output with the expected
+    /// result.</summary>
     public static Result<void,string> Expect(string work,
         Array<string> arguments,
         string expected,

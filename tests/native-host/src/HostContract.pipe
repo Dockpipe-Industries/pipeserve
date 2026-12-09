@@ -3,6 +3,8 @@ module NativeHostProof;
 
 import PipeServe.Hosting;
 
+/// <summary>Exercises host dispatch and peer identity admission through the source transport
+/// interface.</summary>
 public Class HostContract {
     public static async Task<Result<int,string>> Run(Array<string> arguments, CancellationToken cancellation) {
         string fingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

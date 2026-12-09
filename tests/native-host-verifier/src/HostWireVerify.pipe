@@ -3,10 +3,14 @@ module NativeHostVerification;
 
 import PipeLang.Processes;
 
+/// <summary>Runs the installed inbound host against native wire peers and standalone TLS
+/// clients.</summary>
 public Class HostWireVerify {
     private const int SameListenerRequests = 1024;
     private const int RequestBatch = 32;
 
+    /// <summary>Selects the full suite, same-listener suite, or one of the verifier subprocess
+    /// modes.</summary>
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length == 4 && arguments.At(0) == "batch") {
             try EchoBatch(arguments.At(1), arguments.At(2), arguments.At(3), token);
@@ -155,6 +159,8 @@ public Class HostWireVerify {
         return Result<void,string>.Failure("unknown peer mode");
     }
 
+    /// <summary>Repeats requests against one listener to check that one completed connection
+    /// releases the slot for the next.</summary>
     private static Result<void,string> EchoBatch(string directory,
         string portText,
         string startText,

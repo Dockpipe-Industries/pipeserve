@@ -4,6 +4,8 @@ module NativeHttpClientProof;
 import PipeLang.Networking;
 import PipeLang.Processes;
 
+/// <summary>Synchronizes request cancellation with a live peer and checks that the peer observes
+/// socket closure.</summary>
 public Class CancellationDriver {
     private const int CompletionMilliseconds = 750;
 
@@ -36,6 +38,8 @@ public Class CancellationDriver {
         return Result<int,string>.Success(0);
     }
 
+    /// <summary>Waits for the peer's request marker before cancellation so the test covers an
+    /// in-flight exchange.</summary>
     private static Result<void,string> AwaitArrival(string directory, CancellationToken token) {
         for (int attempt = 0; attempt < 100; attempt = attempt + 1) {
             var marker = File.ReadBytes(directory + "/arrived", 1, token);

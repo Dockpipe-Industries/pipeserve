@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Uses process traces to verify that qualification actually exercised the expected
+/// native binaries and tooling.</summary>
 public Class ExecutionAudit {
+    /// <summary>Checks the observed executables against the admitted tool set and requires
+    /// mode-specific witnesses.</summary>
     public static Result<int,string> Run(string configPath, bool host, CancellationToken token) {
         var arguments = try BuildArguments.Read(["config", configPath], token);
         if (arguments.Count != 1)

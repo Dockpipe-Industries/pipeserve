@@ -7,11 +7,14 @@ import PipeLang.Networking;
 import PipeLang.Tls;
 import PipeServe.Hosting.Native;
 
+/// <summary>Runs the installed TLS listener as a subprocess for the inbound wire suite.</summary>
 public Class WireHost {
     private const int Loopback = 2130706433;
     private const int MaximumPemBytes = 262144;
     private const int SameListenerRequests = 1024;
 
+    /// <summary>Publishes the selected port for the verifier before processing the requested
+    /// connections.</summary>
     public static async Task<Result<int,string>> Run(CancellationToken cancellation) {
         var trust = try File.ReadBytes("ca.crt", MaximumPemBytes, cancellation);
         var certificate = try File.ReadBytes("server.crt", MaximumPemBytes, cancellation);
