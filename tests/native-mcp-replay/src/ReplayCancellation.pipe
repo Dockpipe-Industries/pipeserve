@@ -29,7 +29,7 @@ public Class ReplayCancellation {
         string route = "/api/v1/runs/" + id;
         try WaitForLiveLog(reference, id, token);
         try RequestCancellation(reference, route, id, token);
-        try WaitForTerminal(reference, route, token);
+        try WaitForTerminal(id, reference, route, token);
         try VerifyEvents(route, id, token);
         try VerifyBroker(id, token);
         return Result<int,string>.Success(0);
@@ -153,7 +153,10 @@ public Class ReplayCancellation {
         return Result<void,string>.Success();
     }
 
-    private Result<void,string> WaitForTerminal(string reference, string route, CancellationToken token) {
+    private Result<void,string> WaitForTerminal(string id,
+        string reference,
+        string route,
+        CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(10000);
         int attempt = 0;
 
@@ -165,6 +168,8 @@ public Class ReplayCancellation {
                 var result = try rpc.LegacyTool(document, "dockpipe.run.get", reference, token);
                 string status = try Text(result, "status");
                 if (status != "running") {
+                    if ((try Text(result, "id")) != id)
+                        return Result<void,string>.Failure("terminal cancellation response changed the run ID");
                     if (status != "cancelled" || !(try Flag(result, "cancel_requested")) ||
                         (try Text(result, "finished_at")) == "")
                         return Result<void,string>.Failure("run did not retain the cancelled outcome");

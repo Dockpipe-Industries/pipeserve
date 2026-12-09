@@ -175,9 +175,12 @@ public Class ReplayRun {
                 return Result<void,string>.Failure("resumed run events did not advance to the terminal cursor");
 
             var events = try json.Member(result, "events");
-            if (try reader.Kind(events) != JsonKind.Array || try reader.Count(events) != 1 ||
-                (try Text(try reader.At(events, 0), "status")) != "succeeded")
-                return Result<void,string>.Failure("terminal event lost the successful outcome");
+            if (try reader.Kind(events) != JsonKind.Array || try reader.Count(events) != 1)
+                return Result<void,string>.Failure("resumed run events did not contain exactly one event");
+
+            var event = try reader.At(events, 0);
+            if (!(try NumberIs(event, "sequence", "2")) || (try Text(event, "status")) != "succeeded")
+                return Result<void,string>.Failure("terminal event did not match the resume cursor or the successful outcome");
 
             return Result<void,string>.Success();
         } finally {
