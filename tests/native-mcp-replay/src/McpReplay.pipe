@@ -28,6 +28,12 @@ public Class McpReplay {
         if (arguments.Length == 5 && arguments.At(0) == "decode-buffer")
             return ReplayPng.DecodeFile(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4), token);
 
+        if (arguments.Length == 5 && arguments.At(0) == "screenshot-compare") {
+            int offset = try ReplayDigest.Decimal(arguments.At(3));
+            int size = try ReplayDigest.Decimal(arguments.At(4));
+            return ReplayScreenshot.CompareChunk(arguments.At(1), arguments.At(2), offset, size, token);
+        }
+
         var service = Json.CreateReader();
         try {
             var proof = new McpReplay(service);
@@ -47,20 +53,24 @@ public Class McpReplay {
                 var browser = new ReplayImage(service);
                 return browser.CaptureRest(arguments.At(1), bearer.DecodeUtf8(), arguments.At(4), arguments.At(5), token);
             }
-            if (arguments.Length == 7 && arguments.At(0) == "screenshot-export") {
+            if (arguments.Length == 6 && arguments.At(0) == "screenshot-export") {
                 var session = try proof.OpenSession(arguments, token);
                 var screenshot = new ReplayScreenshot(service);
-                int parts = try ReplayDigest.Decimal(arguments.At(6));
-                return screenshot.Export(session, arguments.At(4), arguments.At(5), parts, token);
+                return screenshot.Export(session, arguments.At(4), arguments.At(5), token);
             }
-            if (arguments.Length == 10 && arguments.At(0) == "screenshot-chunk") {
+            if (arguments.Length == 3 && arguments.At(0) == "screenshot-verify-export") {
+                var screenshot = new ReplayScreenshot(service);
+                int parts = try ReplayDigest.Decimal(arguments.At(2));
+                return screenshot.VerifyExport(arguments.At(1), parts, token);
+            }
+            if (arguments.Length == 9 && arguments.At(0) == "screenshot-fetch") {
                 var session = try proof.OpenSession(arguments, token);
                 var screenshot = new ReplayScreenshot(service);
                 var bearer = try File.ReadBytes(arguments.At(2), 256, token);
-                int offset = try ReplayDigest.Decimal(arguments.At(8));
-                int size = try ReplayDigest.Decimal(arguments.At(9));
-                return screenshot.CompareChunk(session, arguments.At(7), bearer.DecodeUtf8(), arguments.At(4),
-                                                arguments.At(5), arguments.At(6), offset, size, token);
+                int offset = try ReplayDigest.Decimal(arguments.At(7));
+                int size = try ReplayDigest.Decimal(arguments.At(8));
+                return screenshot.FetchChunk(session, arguments.At(6), bearer.DecodeUtf8(), arguments.At(4),
+                                             arguments.At(5), offset, size, token);
             }
             if (arguments.Length == 8 && arguments.At(0) == "modern-rpc") {
                 var session = try proof.OpenSession(arguments, token);
