@@ -18,8 +18,11 @@ public Class HostBuild {
         return Result<int,string>.Success(0);
     }
 
-    public static Result<void,string> Qualify(string mode, string fixtures, string openssl, string scratch,
-                                              CancellationToken token) {
+    public static Result<void,string> Qualify(string mode,
+        string fixtures,
+        string openssl,
+        string scratch,
+        CancellationToken token) {
         string verifier = fixtures + "/HostWireVerify";
         string output = try Command.Run(verifier, [mode, verifier, fixtures + "/WireHost", fixtures + "/HybridPeer",
             openssl, scratch], scratch, 65000, token);
@@ -29,8 +32,11 @@ public Class HostBuild {
         return Result<void,string>.Success();
     }
 
-    public static Result<void,string> Compile(BuildInputs inputs, string packageRoot, string work, string staged,
-                                               CancellationToken token) {
+    public static Result<void,string> Compile(BuildInputs inputs,
+        string packageRoot,
+        string work,
+        string staged,
+        CancellationToken token) {
         if (!string.StartsWith(packageRoot, "/"))
             return Result<void,string>.Failure("the installed host prefix must be absolute");
 

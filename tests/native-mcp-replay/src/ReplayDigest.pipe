@@ -17,8 +17,11 @@ public Class ReplayDigest {
         this.json = new ReplayJson(reader);
     }
 
-    public Result<int,string> CheckBatch(string pagePath, string expectedPath, string first, string length,
-                                         CancellationToken token) {
+    public Result<int,string> CheckBatch(string pagePath,
+        string expectedPath,
+        string first,
+        string length,
+        CancellationToken token) {
         int offset = try Decimal(first);
         int count = try Decimal(length);
         if (count == 0 || count > BatchSize)

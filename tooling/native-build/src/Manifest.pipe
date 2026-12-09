@@ -36,8 +36,9 @@ public Class Manifest {
         return Result<string,string>.Success(bytes.DecodeUtf8());
     }
 
-    public Result<JsonNode,string> Read(int document, string path,
-                                              CancellationToken token) {
+    public Result<JsonNode,string> Read(int document,
+        string path,
+        CancellationToken token) {
         var bytes = try File.ReadBytes(path, 65536, token);
         try reader.AppendDocument(document, bytes);
         return reader.CompleteDocument(document, token);

@@ -2,8 +2,11 @@
 module PipeServe.Build;
 
 public Class ReplayBuild {
-    public static Result<void,string> Compile(BuildInputs inputs, List<string> values, string work, string staged,
-                                               CancellationToken token) {
+    public static Result<void,string> Compile(BuildInputs inputs,
+        List<string> values,
+        string work,
+        string staged,
+        CancellationToken token) {
         string packageRoot = values.At(13);
         string cryptoLibrary = values.At(14);
         string cryptoPin = values.At(15);

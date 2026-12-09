@@ -194,8 +194,12 @@ public Class McpFixture {
         return result;
     }
 
-    private Result<int,string> WithAdapter(string origin, string directory, string fingerprint, string installed,
-                                           string browserAddress, CancellationToken token) {
+    private Result<int,string> WithAdapter(string origin,
+        string directory,
+        string fingerprint,
+        string installed,
+        string browserAddress,
+        CancellationToken token) {
         var plain = new ClientRequest { origin = origin, target = "/mcp" };
         plain.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + Caller)));
         var response = try HttpClient.Send(plain, token);

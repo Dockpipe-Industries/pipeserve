@@ -81,8 +81,10 @@ public Class McpQualification {
         return Result<void,string>.Success();
     }
 
-    private Result<void,string> Verify(string scenario, Array<string> arguments, int milliseconds,
-                                       CancellationToken token) {
+    private Result<void,string> Verify(string scenario,
+        Array<string> arguments,
+        int milliseconds,
+        CancellationToken token) {
         var result = Command.Run(binaries + "/McpFixture", arguments, scratch, milliseconds, token);
         if (result.IsFailure)
             return Result<void,string>.Failure(scenario + ": " + result.Error);

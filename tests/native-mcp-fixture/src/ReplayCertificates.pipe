@@ -18,8 +18,11 @@ public Class ReplayCertificates {
         return FixtureDigest.Hash(der, token);
     }
 
-    private static Result<void,string> Identity(string openssl, string directory, string name, string extensions,
-                                                CancellationToken token) {
+    private static Result<void,string> Identity(string openssl,
+        string directory,
+        string name,
+        string extensions,
+        CancellationToken token) {
         string extensionFile = name + ".ext";
         string request = name + ".csr";
         try File.WriteBytesAtomic(directory + "/" + extensionFile, ByteBuffer.FromUtf8(extensions), 4096, token);
@@ -29,8 +32,10 @@ public Class ReplayCertificates {
             "-CAcreateserial", "-days", "1", "-extfile", extensionFile, "-out", name + ".crt"], token);
     }
 
-    private static Result<void,string> Run(string openssl, string directory, Array<string> arguments,
-                                           CancellationToken token) {
+    private static Result<void,string> Run(string openssl,
+        string directory,
+        Array<string> arguments,
+        CancellationToken token) {
         var result = Process.Run(openssl, arguments, directory, 8000, 0, 1024, token);
         if (result.outcome == ProcessOutcome.Cancelled)
             return Result<void,string>.Cancelled("fixture certificate generation cancelled");
