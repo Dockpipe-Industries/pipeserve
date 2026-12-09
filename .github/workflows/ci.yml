@@ -25,7 +25,7 @@ jobs:
         include:
           - lane: outbound
             title: OpenSSL and Rustls
-            sdk: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
+            sdk: 5be0b5d59d0799b09f84085012d623233a4d64ea
           - lane: inbound
             title: inbound OpenSSL and Rustls
             sdk: 5a3f1965c4b19e761be651d1f6a66f564814fac1

@@ -190,6 +190,13 @@ sink failure, or cancellation can leave a prefix with the sink. The sink owns
 that prefix and any publication or rollback policy. The fixture writes private
 parts of at most 64 KiB and publishes a part count only after success.
 
+Use a PipeLang SDK containing [PipeLang #196](https://github.com/Dockpipe-Industries/pipelang/pull/196)
+to reclaim temporary buffers during sequential streams in one synchronous
+native invocation. The runtime still enforces the invocation's source
+evaluation budget. The repeated-stream qualification used 1,048,576 steps
+per segment in its test launcher to verify four sequential 10 MiB responses.
+That workload reaches the stock launcher's 65,536-step limit.
+
 The compiled qualification below exercises fixed-length, chunked and
 close-delimited 10 MiB bodies and one excess byte after the limit. It verifies
 each accepted byte against the synthetic zero-byte source.
