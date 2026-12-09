@@ -11,6 +11,7 @@ public Class Entry {
             return McpQualification.Run(values, token);
         if (values.Count == 0)
             return Usage();
+
         string operation = values.At(0);
         if (operation == "mcp-build") {
             if (values.Count != 18)
@@ -18,8 +19,10 @@ public Class Entry {
         } else if (values.Count != 13) {
             return Usage();
         }
+
         if (operation != "install" && operation != "test" && operation != "test-hybrid" && operation != "test-installed" && operation != "mcp-build")
             return Usage();
+
         var inputs = try BuildArguments.Parse(values, token);
         try SdkAdmission.Verify(inputs, token);
         try Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
@@ -27,6 +30,7 @@ public Class Entry {
         string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", inputs.output + ".stage.XXXXXXXX"],
             "/", 3000, token);
         string work = try Command.Line(temporary);
+
         try {
             if (operation == "test-installed") {
                 try ClientBuild.Compile(inputs, inputs.output, work, operation, token);
@@ -43,6 +47,7 @@ public Class Entry {
             if (!cleaned.IsSuccess)
                 throw Error(cleaned.Error);
         }
+
         return Result<int,string>.Success(0);
     }
 
@@ -72,6 +77,7 @@ public Class Entry {
         var removed = Command.Run("/usr/bin/test", ["!", "-e", relocated], "/", 3000, token);
         if (!removed.IsSuccess)
             return Result<void,string>.Failure("output already exists: " + output);
+
         return Result<void,string>.Success();
     }
 }

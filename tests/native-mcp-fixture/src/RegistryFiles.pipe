@@ -33,10 +33,12 @@ public Class RegistryFiles {
 
     private Result<void,string> VerifySchema(CancellationToken token) {
         int document = try json.Open();
+
         try {
             var descriptor = try wire.Request(document, "GET", Route + Reader, "", 200, token);
             if ((try Text(descriptor, "name")) != Reader || try reader.Count(try json.Member(descriptor, "input_schema")) == 0)
                 return Result<void,string>.Failure("enabled file read lost its schema");
+
             return Result<void,string>.Success();
         } finally {
             json.Close(document);
@@ -47,15 +49,18 @@ public Class RegistryFiles {
         string read = "{\"action\":\"read\",\"path\":\"" + SmallFile + "\"}";
         int mcpDocument = try json.Open();
         string revision = "";
+
         try {
             var mcp = try wire.Tool(mcpDocument, Reader, read, token);
             int restDocument = try json.Open();
+
             try {
                 var rest = try wire.Rest(restDocument, Reader, read, token);
                 try json.Match(mcp, rest, "scoped file read", token);
                 var bytes = try wire.Decode(try json.Member(rest, "content"), 4096, token);
                 if (bytes != expected)
                     return Result<void,string>.Failure("scoped file read changed its content");
+
                 revision = try Text(rest, "revision");
             } finally {
                 json.Close(restDocument);
@@ -67,6 +72,7 @@ public Class RegistryFiles {
         string find = "{\"action\":\"find\",\"path\":\"" + SmallFile + "\",\"revision\":"
             + (try FixtureJson.Quote(revision)) + ",\"search\":{\"query\":\"ADAPTER\"}}";
         int searchDocument = try json.Open();
+
         try {
             var mcp = try wire.Tool(searchDocument, Reader, find, token);
             var matches = try json.Render(try json.Member(mcp, "matches"), token);
@@ -74,6 +80,7 @@ public Class RegistryFiles {
             if (matches.DecodeUtf8() != "[{\"length\":7,\"offset\":9}]" ||
                 !(try reader.BoolValue(try json.Member(range, "done"))) || (try reader.FindMember(mcp, "content")).HasValue)
                 return Result<void,string>.Failure("literal search changed its match or returned file data");
+
             return MatchRest(mcp, Reader, find, token);
         } finally {
             json.Close(searchDocument);
@@ -82,16 +89,19 @@ public Class RegistryFiles {
 
     private Result<void,string> VerifyPagedFile(CancellationToken token) {
         var payload = ByteBuffer.Empty();
+
         for (int value = 0; value < 254; value = value + 1)
             payload.Add(uint32.FromInt(value));
 
         // The first two bytes identify each 256-byte block across page boundaries.
         var original = ByteBuffer.Empty();
+
         for (int block = 0; block < 400; block = block + 1) {
             original.Add(uint32.FromInt(block / 256));
             original.Add(uint32.FromInt(block % 256));
             original.Append(payload);
         }
+
         string path = served + "/" + BinaryFile;
         try File.WriteBytesAtomic(path, original, 102400, token);
 
@@ -99,6 +109,7 @@ public Class RegistryFiles {
         string read = "";
         int offset = 0;
         int pages = 0;
+
         while (offset < original.Length && pages < 16) {
             read = "{\"action\":\"read-chunk\",\"path\":\"" + BinaryFile + "\",\"revision\":"
                 + (try FixtureJson.Quote(revision)) + ",\"offset\":" + string.FromInt(offset) + "}";
@@ -106,19 +117,23 @@ public Class RegistryFiles {
             offset = offset + count;
             pages = pages + 1;
         }
+
         if (offset != original.Length)
             return Result<void,string>.Failure("bounded file reads did not reconstruct the binary fixture");
+
         return PatchAndRejectStale(path, revision, original, read, token);
     }
 
     private Result<string,string> Stat(ByteBuffer bytes, CancellationToken token) {
         string digest = try FixtureDigest.Hash(bytes, token);
         int document = try json.Open();
+
         try {
             var stat = try wire.Tool(document, Reader, "{\"action\":\"stat\",\"path\":\"" + BinaryFile + "\"}", token);
             try Number(try json.Member(stat, "metadata"), "size", bytes.Length);
             if ((try Text(stat, "revision")) != digest)
                 return Result<string,string>.Failure("MCP file metadata changed the binary fixture revision");
+
             return Result<string,string>.Success(digest);
         } finally {
             json.Close(document);
@@ -128,18 +143,21 @@ public Class RegistryFiles {
     private Result<int,string> CheckChunk(ByteBuffer original, int offset, string revision, string input,
                                           CancellationToken token) {
         int document = try json.Open();
+
         try {
             var chunk = try GetChunk(document, input, offset == 0, token);
             var data = try wire.Decode(try json.Member(chunk, "content"), 21848, token);
             if (data.Length == 0 || data.Length > 16384 || data.Length > original.Length - offset ||
                 data != original.Slice(offset, data.Length) || (try Text(chunk, "revision")) != revision)
                 return Result<int,string>.Failure("MCP and REST file paging changed the fixture bytes or revision");
+
             var range = try json.Member(chunk, "range");
             try Number(range, "offset", offset);
             try Number(range, "next_offset", offset + data.Length);
             bool done = try reader.BoolValue(try json.Member(range, "done"));
             if (done != (offset + data.Length == original.Length))
                 return Result<int,string>.Failure("file page reported the wrong completion state");
+
             return Result<int,string>.Success(data.Length);
         } finally {
             json.Close(document);
@@ -149,6 +167,7 @@ public Class RegistryFiles {
     private Result<JsonNode,string> GetChunk(int document, string input, bool mcp, CancellationToken token) {
         if (mcp)
             return wire.Tool(document, Reader, input, token);
+
         return wire.Rest(document, Reader, input, token);
     }
 
@@ -163,6 +182,7 @@ public Class RegistryFiles {
         updated.Append(original.Slice(70003, original.Length - 70003));
         string expected = try FixtureDigest.Hash(updated, token);
         int document = try json.Open();
+
         try {
             var patched = try wire.Tool(document, Writer, input, token);
             var actual = try File.ReadBytes(path, 103000, token);
@@ -171,16 +191,19 @@ public Class RegistryFiles {
         } finally {
             json.Close(document);
         }
+
         try RejectStale(Reader, lastRead, token);
         try RejectStale(Writer, input, token);
         var retained = try File.ReadBytes(path, 103000, token);
         if (retained != updated)
             return Result<void,string>.Failure("rejected stale patch changed the workspace file");
+
         return Result<void,string>.Success();
     }
 
     private Result<void,string> RejectStale(string tool, string input, CancellationToken token) {
         int document = try json.Open();
+
         try {
             var rejected = try wire.Request(document, "POST", Route + tool, input, 409, token);
             return Result<void,string>.Success();
@@ -191,6 +214,7 @@ public Class RegistryFiles {
 
     private Result<void,string> MatchRest(JsonNode node, string name, string input, CancellationToken token) {
         int document = try json.Open();
+
         try {
             var rest = try wire.Rest(document, name, input, token);
             return json.Match(node, rest, name, token);
@@ -206,6 +230,7 @@ public Class RegistryFiles {
         if (try reader.Kind(field) != JsonKind.Number ||
             (try reader.ScalarSlice(field, 0, try reader.ScalarLength(field))).DecodeUtf8() != string.FromInt(expected))
             return Result<void,string>.Failure("unexpected file paging field " + name);
+
         return Result<void,string>.Success();
     }
 }

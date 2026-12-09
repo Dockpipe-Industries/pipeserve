@@ -18,6 +18,7 @@ public Class ClientQualification {
         } else {
             return Result<int,string>.Failure("expected plain WORK, stream WORK MODE, or tls|hybrid WORK OPENSSL");
         }
+
         return Result<int,string>.Success(0);
     }
 }

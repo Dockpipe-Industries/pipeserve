@@ -11,6 +11,7 @@ public Class ReplayBuild {
         if (!string.StartsWith(packageRoot, "/") || !string.StartsWith(cryptoLibrary, "/")
             || !string.StartsWith(cryptoDependencies, "/"))
             return Result<void,string>.Failure("replay package and installed crypto paths must be absolute");
+
         try Command.VerifyDigest(cryptoLibrary + "/library.json", cryptoPin, token);
 
         string references = try ClientBuild.WriteReferences(inputs, packageRoot, work + "/references.json", token);

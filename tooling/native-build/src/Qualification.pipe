@@ -41,6 +41,7 @@ public Class Qualification {
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -50,6 +51,7 @@ public Class Qualification {
         var peer = Process.Start(work + "/ClientPeer", ["cancel", directory], directory, [], 8192, token);
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start cancellation peer");
+
         try {
             string port = try AwaitFile(directory + "/port", token);
             var origin = ByteBuffer.FromUtf8("http://127.0.0.1:" + port);
@@ -57,6 +59,7 @@ public Class Qualification {
             string output = try Command.Run(work + "/CancellationDriver", [directory], directory, 3500, token);
             if (output != "0\n")
                 return Result<void,string>.Failure("unexpected cancellation contract result: " + output);
+
             try ObserveClosure(directory, token);
             try AwaitPeer(peer.handle, token);
         } finally {
@@ -64,6 +67,7 @@ public Class Qualification {
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -71,6 +75,7 @@ public Class Qualification {
         string marker = try AwaitFile(directory + "/closed", token);
         if (marker != "1")
             return Result<void,string>.Failure("invalid closure marker");
+
         return Result<void,string>.Success();
     }
 
@@ -79,8 +84,10 @@ public Class Qualification {
             var bytes = File.ReadBytes(path, 128, token);
             if (bytes.IsSuccess && bytes.Value.Length > 0)
                 return Result<string,string>.Success(bytes.Value.DecodeUtf8());
+
             try Command.Execute("/usr/bin/sleep", ["0.02"], "/", 500, token);
         }
+
         return Result<string,string>.Failure("fixture did not publish: " + path);
     }
 
@@ -88,6 +95,7 @@ public Class Qualification {
         var exited = Process.ReadReady(handle, 128, 3000, token);
         if (exited.outcome != ManagedProcessOutcome.Ready || exited.line.DecodeUtf8() != "0")
             return Result<void,string>.Failure("fixture peer did not complete: " + exited.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 
@@ -95,6 +103,7 @@ public Class Qualification {
         var stopped = Process.Stop(handle, 100, 1000);
         if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
             return Result<void,string>.Failure("fixture peer cleanup failed: " + stopped.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 
@@ -103,9 +112,11 @@ public Class Qualification {
         var result = Command.Run(work + "/ClientContract", arguments, work, milliseconds, token);
         if (result.IsFailure)
             return Result<void,string>.Failure(arguments.At(0) + ": " + result.Error);
+
         string output = try result;
         if (output != expected)
             return Result<void,string>.Failure("unexpected client contract result for " + arguments.At(0) + ": " + output);
+
         return Result<void,string>.Success();
     }
 }

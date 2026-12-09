@@ -26,6 +26,7 @@ public Class FixturePackages {
             metadata = metadata + "requires_resolvers: [dependency]\n";
             steps = "steps:\n  - kind: host\n    run: scripts/dependency/report.sh\n";
         }
+
         try Write(prefix + "/package.yml", metadata, token);
         try Write(prefix + "/config.yml", "name: fixture\nimports: [steps.yml]\n", token);
         try Write(prefix + "/steps.yml", steps, token);
@@ -73,6 +74,7 @@ public Class FixturePackages {
             return Result<void,string>.Cancelled("fixture package setup cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<void,string>.Failure("fixture package setup failed: " + result.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 }

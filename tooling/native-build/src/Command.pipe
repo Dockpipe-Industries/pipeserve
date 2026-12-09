@@ -30,6 +30,7 @@ public Class Command {
         string actual = try Digest(path, token);
         if (actual != expected)
             return Result<void,string>.Failure("SHA-256 mismatch: " + path);
+
         return Result<void,string>.Success();
     }
 
@@ -38,6 +39,7 @@ public Class Command {
         var newline = ByteBuffer.FromUtf8("\n");
         if (bytes.Length < 2 || bytes.IndexOf(newline, 0) != bytes.Length - 1)
             return Result<string,string>.Failure("expected exactly one line of command output");
+
         return Result<string,string>.Success(bytes.Slice(0, bytes.Length - 1).DecodeUtf8());
     }
 }

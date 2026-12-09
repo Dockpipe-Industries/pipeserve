@@ -49,11 +49,13 @@ public Class FixtureWire {
         if ((try json.Text(try json.Member(envelope, "jsonrpc"))) != "2.0" ||
             try reader.Kind(id) != JsonKind.Number || (try reader.ScalarSlice(id, 0, try reader.ScalarLength(id))).DecodeUtf8() != "1")
             return Result<JsonNode,string>.Failure("browser call changed its RPC envelope");
+
         var result = try json.Member(envelope, "result");
         var failed = try reader.FindMember(result, "isError");
         bool hasError = failed.HasValue && try reader.BoolValue(failed.Value);
         if (hasError != rejected)
             return Result<JsonNode,string>.Failure("unexpected MCP tool result for " + name);
+
         return Result<JsonNode,string>.Success(result);
     }
 
@@ -79,6 +81,7 @@ public Class FixtureWire {
         try Run(["rest-rpc", restOrigin, credentialsFile, method, route, input, output, string.FromInt(status)], "0", 10000, token);
         if (status >= 400)
             return json.Read(document, ByteBuffer.FromUtf8("{}"), token);
+
         var bytes = try File.ReadBytes(output, 65536, token);
         return json.Read(document, bytes, token);
     }
@@ -87,6 +90,7 @@ public Class FixtureWire {
         int length = try reader.ScalarLength(data);
         if (try reader.Kind(data) != JsonKind.String || length <= 0 || length > maximum)
             return Result<ByteBuffer,string>.Failure("fixture response exceeded scoped base64 limit");
+
         var encoded = try reader.ScalarSlice(data, 0, length);
         string input = directory + "/encoded-base64";
         string output = directory + "/decoded-bytes";
@@ -95,6 +99,7 @@ public Class FixtureWire {
         var decoded = try File.ReadBytes(output, maximum, token);
         if (decoded.Length != count)
             return Result<ByteBuffer,string>.Failure("fixture decoder returned the wrong byte count");
+
         return Result<ByteBuffer,string>.Success(decoded);
     }
 
@@ -106,15 +111,18 @@ public Class FixtureWire {
         var content = try json.Member(result, "content");
         int count = try reader.Count(content);
         bool found = false;
+
         for (int index = 0; index < count; index = index + 1) {
             var item = try reader.At(content, index);
             if ((try json.Text(try json.Member(item, "type"))) == "image") {
                 if (found || (try json.Text(try json.Member(item, "mimeType"))) != "image/png")
                     return Result<void,string>.Failure("browser did not project a single image/png");
+
                 var data = try json.Member(item, "data");
                 int length = try reader.ScalarLength(data);
                 if (length <= 0 || length > 65536 || try reader.Kind(data) != JsonKind.String)
                     return Result<void,string>.Failure("browser image omitted bounded base64 data");
+
                 var encoded = try reader.ScalarSlice(data, 0, length);
                 string path = directory + "/small-png.base64";
                 try File.WriteBytesAtomic(path, encoded, 65536, token);
@@ -122,11 +130,14 @@ public Class FixtureWire {
                 found = true;
             }
         }
+
         if (!found)
             return Result<void,string>.Failure("browser returned no PNG frame");
+
         var metadata = try json.Member(try json.Member(result, "structuredContent"), "result");
         if ((try reader.FindMember(metadata, "image")).HasValue)
             return Result<void,string>.Failure("MCP duplicated the PNG in browser metadata");
+
         return Result<void,string>.Success();
     }
 
@@ -135,11 +146,13 @@ public Class FixtureWire {
         var navigated = try Number(["navigate-rest", restOrigin, bearer, credentials, id, navigation, address], 10000, token);
         if (navigated <= 0)
             return Result<ScreenshotCapture,string>.Failure("dense navigation yielded no image");
+
         string exchange = try Workspace.CreateDirectory(directory, "capture", token);
         int parts = try Number(["capture-rest", restOrigin, bearer, credentials, id, exchange], 10000, token);
         // Collect the live responses before launching the per-part base64 workers.
         int size = try Number(["screenshot-export", origin, bearer, credentials, id, exchange], 10000, token);
         string extent = string.FromInt(size);
+
         for (int offset = 0; offset < size; offset = offset + 16384) {
             int length = size - offset;
             if (length > 16384)
@@ -147,6 +160,7 @@ public Class FixtureWire {
             try Run(["screenshot-fetch", origin, bearer, credentials, id, exchange, restOrigin,
                 string.FromInt(offset), extent], string.FromInt(length), 15000, token);
         }
+
         return Result<ScreenshotCapture,string>.Success(ScreenshotCapture(exchange, parts, size));
     }
 
@@ -154,8 +168,10 @@ public Class FixtureWire {
         string exchange = capture.directory;
         string extent = string.FromInt(capture.size);
         string parts = string.FromInt(capture.referenceParts);
+
         try Run(["decode-image", exchange, executable, parts], extent, 85000, token);
         try Run(["screenshot-verify-export", exchange, parts], extent, 10000, token);
+
         for (int offset = 0; offset < capture.size; offset = offset + 16384) {
             int length = capture.size - offset;
             if (length > 16384)
@@ -163,6 +179,7 @@ public Class FixtureWire {
             try Run(["screenshot-compare", exchange, executable, string.FromInt(offset), extent],
                 string.FromInt(length), 15000, token);
         }
+
         try VerifyRejections(exchange, extent, token);
         return Result<void,string>.Success();
     }
@@ -193,6 +210,7 @@ public Class FixtureWire {
         if (result.outcome != ProcessOutcome.Exited || result.exitCode == 0 || result.cleanupError != 0 ||
             result.stderr.IndexOf(ByteBuffer.FromUtf8(error), 0) < 0)
             return Result<void,string>.Failure("browser replay did not reject " + error + ": " + result.stderr.DecodeUtf8());
+
         return Result<void,string>.Success();
     }
 
@@ -202,6 +220,7 @@ public Class FixtureWire {
             return Result<void,string>.Cancelled("browser snapshot wait cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<void,string>.Failure("browser snapshot wait failed");
+
         return Result<void,string>.Success();
     }
 
@@ -210,13 +229,17 @@ public Class FixtureWire {
         int length = response.Length;
         if (length <= 1 || length > 8 || response.At(length - 1) != 10u)
             return Result<int,string>.Failure("browser replay worker did not publish a bounded number");
+
         int count = 0;
+
         for (int offset = 0; offset < length - 1; offset = offset + 1) {
             int digit = int.FromUInt32(response.At(offset)) - 48;
             if (digit < 0 || digit > 9)
                 return Result<int,string>.Failure("browser replay worker returned an invalid number");
+
             count = count * 10 + digit;
         }
+
         return Result<int,string>.Success(count);
     }
 
@@ -224,6 +247,7 @@ public Class FixtureWire {
         var response = try Invoke(arguments, timeout, token);
         if (response.DecodeUtf8() != expected + "\n")
             return Result<void,string>.Failure("browser replay worker reported an unexpected count");
+
         return Result<void,string>.Success();
     }
 
@@ -233,6 +257,7 @@ public Class FixtureWire {
             return Result<ByteBuffer,string>.Cancelled("browser replay worker cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<ByteBuffer,string>.Failure("browser replay worker failed: " + result.stderr.DecodeUtf8());
+
         return Result<ByteBuffer,string>.Success(result.stdout);
     }
 }

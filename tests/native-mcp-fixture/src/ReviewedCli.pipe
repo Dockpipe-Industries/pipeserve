@@ -20,17 +20,20 @@ public Class ReviewedCli {
 
     public Result<CliRevision,string> Prepare(string arguments, CancellationToken token) {
         int document = try json.Open();
+
         try {
             string input = "{\"arguments\":" + arguments + "}";
             var reply = try wire.Call(document, "dockpipe.cli.prepare", input, token);
             var command = try json.Member(reply, "structuredContent");
             var revision = try ReadRevision(command);
             int restDocument = try json.Open();
+
             try {
                 var rest = try wire.Request(restDocument, "POST", "/api/v1/command-revisions", input, 200, token);
                 var other = try ReadRevision(rest);
                 if (revision.id != other.id || revision.digest != other.digest)
                     return Result<CliRevision,string>.Failure("MCP and REST prepared different CLI revisions");
+
                 return Result<CliRevision,string>.Success(revision);
             } finally {
                 json.Close(restDocument);
@@ -42,9 +45,11 @@ public Class ReviewedCli {
 
     public Result<CliRevision,string> PackageReview(string tool, string input, CancellationToken token) {
         int document = try json.Open();
+
         try {
             var prepared = try wire.Tool(document, tool, input, token);
             int restDocument = try json.Open();
+
             try {
                 var rest = try wire.Rest(restDocument, tool, input, token);
                 try json.Match(prepared, rest, "package review", token);
@@ -59,11 +64,13 @@ public Class ReviewedCli {
 
     public Result<void,string> ExactArguments(CliRevision revision, string arguments, CancellationToken token) {
         int document = try json.Open();
+
         try {
             var details = try Details(document, revision, token);
             var command = try json.Member(details, "command");
             var stored = try json.Member(command, "arguments");
             int expectedDocument = try json.Open();
+
             try {
                 var expected = try json.Read(expectedDocument, ByteBuffer.FromUtf8(arguments), token);
                 return json.Match(expected, stored, "reviewed CLI arguments", token);
@@ -77,6 +84,7 @@ public Class ReviewedCli {
 
     public Result<void,string> DependencyDigest(CliRevision revision, string digest, CancellationToken token) {
         int document = try json.Open();
+
         try {
             var details = try Details(document, revision, token);
             var delivery = try json.Member(details, "workspace_delivery");
@@ -84,6 +92,7 @@ public Class ReviewedCli {
             var pins = try json.Render(try json.Member(bundle, "package_dependency_digests"), token);
             if (pins.DecodeUtf8() != "{\"dependency\":" + (try FixtureJson.Quote(digest)) + "}")
                 return Result<void,string>.Failure("operator review omitted the pinned dependency archive");
+
             return Result<void,string>.Success();
         } finally {
             json.Close(document);
@@ -92,6 +101,7 @@ public Class ReviewedCli {
 
     public Result<CliResult,string> Start(CliRevision revision, string tool, string idempotency, CancellationToken token) {
         int deniedDocument = try json.Open();
+
         try {
             var denied = try wire.RejectedTool(deniedDocument, tool, StartInput(revision, "", idempotency), token);
         } finally {
@@ -100,6 +110,7 @@ public Class ReviewedCli {
 
         int approvalDocument = try json.Open();
         string approval = "";
+
         try {
             string input = "{\"revision_id\":" + (try FixtureJson.Quote(revision.id))
                 + ",\"digest\":" + (try FixtureJson.Quote(revision.digest)) + "}";
@@ -111,6 +122,7 @@ public Class ReviewedCli {
 
         int runDocument = try json.Open();
         string id = "";
+
         try {
             var reply = try wire.Call(runDocument, tool, StartInput(revision, approval, idempotency), token);
             var run = try json.Member(reply, "structuredContent");
@@ -118,6 +130,7 @@ public Class ReviewedCli {
         } finally {
             json.Close(runDocument);
         }
+
         try wire.Connect(token);
         return AwaitRun(id, token);
     }
@@ -125,8 +138,10 @@ public Class ReviewedCli {
     private Result<CliResult,string> AwaitRun(string id, CancellationToken token) {
         string reference = "{\"run_id\":" + (try FixtureJson.Quote(id)) + "}";
         var deadline = Tcp.DeadlineAfter(10000);
+
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
             int document = try json.Open();
+
             try {
                 var reply = try wire.Call(document, "dockpipe.run.get", reference, token);
                 var run = try json.Member(reply, "structuredContent");
@@ -136,24 +151,29 @@ public Class ReviewedCli {
                     var exitCode = try json.Render(try json.Member(run, "exit_code"), token);
                     if (status != "succeeded" || exitCode.DecodeUtf8() != "0" || output == "" || (try Text(run, "id")) != id)
                         return Result<CliResult,string>.Failure("approved CLI run did not retain its successful result");
+
                     try VerifyMonitor(id, token);
                     return Result<CliResult,string>.Success(CliResult(id, output));
                 }
             } finally {
                 json.Close(document);
             }
+
             try wire.Wait(token);
         }
+
         return Result<CliResult,string>.Failure("approved CLI run did not finish");
     }
 
     private Result<void,string> VerifyMonitor(string id, CancellationToken token) {
         int document = try json.Open();
+
         try {
             string input = "{\"run_id\":" + (try FixtureJson.Quote(id)) + ",\"summary\":true}";
             var monitor = try wire.Tool(document, "dockpipe.run.monitor", input, token);
             if ((try Text(monitor, "id")) != id || (try Text(monitor, "status")) != "success")
                 return Result<void,string>.Failure("approved CLI run was absent from the signed monitor");
+
             return Result<void,string>.Success();
         } finally {
             json.Close(document);
@@ -168,6 +188,7 @@ public Class ReviewedCli {
         string digest = try Text(object, "digest");
         if (id == "" || digest == "")
             return Result<CliRevision,string>.Failure("CLI review omitted the revision or digest");
+
         return Result<CliRevision,string>.Success(CliRevision(id, digest));
     }
 

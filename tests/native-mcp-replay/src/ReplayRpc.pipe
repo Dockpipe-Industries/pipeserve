@@ -52,9 +52,11 @@ public Class ReplayRpc {
         if (!(try reader.FindMember(result, "error")).HasValue) {
             if ((try json.Text(try json.Member(result, "resultType"))) != "complete")
                 return Result<JsonNode,string>.Failure(method + " omitted the result type");
+
             var metadata = try json.Member(result, "_meta");
             var serverInfo = try json.Member(metadata, "io.modelcontextprotocol/serverInfo");
         }
+
         return Result<JsonNode,string>.Success(result);
     }
 
@@ -93,9 +95,11 @@ public Class ReplayRpc {
         var failed = try reader.FindMember(result, "isError");
         if (failed.HasValue && try reader.BoolValue(failed.Value))
             return Result<JsonNode,string>.Failure("MCP tool reported an error");
+
         var content = try json.Member(result, "structuredContent");
         if (try reader.Kind(content) != JsonKind.Object)
             return Result<JsonNode,string>.Failure("MCP supplied malformed structured content");
+
         return Result<JsonNode,string>.Success(content);
     }
 
@@ -128,13 +132,16 @@ public Class ReplayRpc {
             return Result<int,string>.Failure(arguments.At(4) + " returned HTTP " + string.FromInt(response.status));
         if (response.status < 400 && response.body.Length != 0) {
             bool jsonContent = false;
+
             foreach (ClientHeader header in response.headers) {
                 if (header.name == "content-type")
                     jsonContent = header.value.DecodeUtf8() == "application/json";
             }
+
             if (!jsonContent)
                 return Result<int,string>.Failure("REST response omitted JSON content type");
         }
+
         try File.WriteBytesAtomic(arguments.At(6), response.body, 65536, token);
         return Result<int,string>.Success(0);
     }
@@ -147,6 +154,7 @@ public Class ReplayRpc {
             return Result<void,string>.Cancelled("run poll cancelled");
         if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
             return Result<void,string>.Failure("run poll wait failed");
+
         return Result<void,string>.Success();
     }
 
@@ -167,6 +175,7 @@ public Class ReplayRpc {
             return Result<void,string>.Failure("MCP wire worker failed: " + result.stderr.DecodeUtf8());
         if (result.stdout.DecodeUtf8() != "0\n")
             return Result<void,string>.Failure("MCP wire worker returned an invalid result");
+
         return Result<void,string>.Success();
     }
 }

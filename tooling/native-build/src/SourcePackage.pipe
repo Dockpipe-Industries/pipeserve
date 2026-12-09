@@ -7,8 +7,10 @@ public Class SourcePackage {
     public static Result<void,string> Stage(string source, string destination, string name,
                                              CancellationToken token) {
         var reader = Json.CreateReader();
+
         try {
             int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
             try {
                 var manifest = new Manifest(reader);
                 var root = try manifest.Read(document, source + "/library.json", token);
@@ -42,11 +44,13 @@ public Class SourcePackage {
             string digest = try manifest.Text(entry, "sha256");
             if (!IsSourceName(path))
                 return Result<void,string>.Failure("invalid PipeServe source file: " + path);
+
             string staged = destination + "/src/" + path;
             try Command.Execute("/usr/bin/install", ["-m", "0644", "--", source + "/" + path, staged],
                 "/", 3000, token);
             try Command.VerifyDigest(staged, digest, token);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -54,12 +58,14 @@ public Class SourcePackage {
         var bytes = ByteBuffer.FromUtf8(path);
         if (bytes.Length <= 5 || bytes.IndexOf(ByteBuffer.FromUtf8(".pipe"), bytes.Length - 5) < 0)
             return false;
+
         for (int index = 0; index < bytes.Length - 5; index = index + 1) {
             uint32 code = bytes.At(index);
             if ((code < 65u || code > 90u) && (code < 97u || code > 122u)
                 && (code < 48u || code > 57u) && code != 95u)
                 return false;
         }
+
         return true;
     }
 }

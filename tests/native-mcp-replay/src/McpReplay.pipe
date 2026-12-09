@@ -35,6 +35,7 @@ public Class McpReplay {
         }
 
         var service = Json.CreateReader();
+
         try {
             var proof = new McpReplay(service);
             if (arguments.Length == 4 && arguments.At(0) == "connect") {
@@ -42,27 +43,32 @@ public Class McpReplay {
                 try connected.Connect(token);
                 return Result<int,string>.Success(0);
             }
+
             if (arguments.Length == 7 && arguments.At(0) == "navigate-rest") {
                 var bearer = try File.ReadBytes(arguments.At(2), 256, token);
                 var browser = new ReplayImage(service);
                 return browser.NavigateRest(arguments.At(1), bearer.DecodeUtf8(), arguments.At(4),
                                             arguments.At(6), arguments.At(5), token);
             }
+
             if (arguments.Length == 6 && arguments.At(0) == "capture-rest") {
                 var bearer = try File.ReadBytes(arguments.At(2), 256, token);
                 var browser = new ReplayImage(service);
                 return browser.CaptureRest(arguments.At(1), bearer.DecodeUtf8(), arguments.At(4), arguments.At(5), token);
             }
+
             if (arguments.Length == 6 && arguments.At(0) == "screenshot-export") {
                 var session = try proof.OpenSession(arguments, token);
                 var screenshot = new ReplayScreenshot(service);
                 return screenshot.Export(session, arguments.At(4), arguments.At(5), token);
             }
+
             if (arguments.Length == 3 && arguments.At(0) == "screenshot-verify-export") {
                 var screenshot = new ReplayScreenshot(service);
                 int parts = try ReplayDigest.Decimal(arguments.At(2));
                 return screenshot.VerifyExport(arguments.At(1), parts, token);
             }
+
             if (arguments.Length == 9 && arguments.At(0) == "screenshot-fetch") {
                 var session = try proof.OpenSession(arguments, token);
                 var screenshot = new ReplayScreenshot(service);
@@ -72,14 +78,17 @@ public Class McpReplay {
                 return screenshot.FetchChunk(session, arguments.At(6), bearer.DecodeUtf8(), arguments.At(4),
                                              arguments.At(5), offset, size, token);
             }
+
             if (arguments.Length == 8 && arguments.At(0) == "modern-rpc") {
                 var session = try proof.OpenSession(arguments, token);
                 return session.ModernCall(arguments.At(4), arguments.At(5), arguments.At(6), arguments.At(7), token);
             }
+
             if (arguments.Length == 6 && arguments.At(0) == "legacy-rpc") {
                 var session = try proof.OpenSession(arguments, token);
                 return session.LegacyTool(arguments.At(4), arguments.At(5), token);
             }
+
             if (arguments.Length == 9 && (arguments.At(0) == "approve-run" || arguments.At(0) == "verify-run" ||
                 arguments.At(0) == "verify-artifacts" || arguments.At(0) == "verify-artifact-page"))
                 return proof.VerifyLegacyPhase(arguments, token);
@@ -90,23 +99,28 @@ public Class McpReplay {
                 var session = try proof.OpenSession(arguments, token);
                 return session.FetchDiscoveryPage(arguments.At(4), arguments.At(5), arguments.At(6), token);
             }
+
             if (arguments.Length == 5 && arguments.At(0) == "digests") {
                 var digest = new ReplayDigest(service);
                 return digest.CheckBatch(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4), token);
             }
+
             if (arguments.Length != 7 || arguments.At(0) != "inventory")
                 return Result<int,string>.Failure("expected inventory, adapter origin, bearer file, credentials, digest map, scratch root and replay executable");
 
             string workspace = try Workspace.Create(arguments.At(5), token);
             var result = Result<int,string>.Failure("inventory did not run");
             var cleanup = Result<void,string>.Success();
+
             try {
                 result = proof.VerifyInventory(arguments, workspace, token);
             } finally {
                 cleanup = Workspace.Dispose(workspace);
             }
+
             if (result.IsSuccess && !cleanup.IsSuccess)
                 return Result<int,string>.Failure("inventory workspace cleanup failed");
+
             return result;
         } finally {
             Json.ReleaseReader(service);
@@ -123,6 +137,7 @@ public Class McpReplay {
         string workspace = try Workspace.Create(arguments.At(6), token);
         var result = Result<int,string>.Failure("per-request MCP did not run");
         var cleanup = Result<void,string>.Success();
+
         try {
             var session = try OpenSession(arguments, token);
             var rpc = new ReplayRpc(reader, session, arguments, workspace);
@@ -135,8 +150,10 @@ public Class McpReplay {
         } finally {
             cleanup = Workspace.Dispose(workspace);
         }
+
         if (result.IsSuccess && !cleanup.IsSuccess)
             return Result<int,string>.Failure("per-request workspace cleanup failed");
+
         return result;
     }
 
@@ -163,13 +180,16 @@ public Class McpReplay {
             var approval = new ReplayApproval(reader, rpc);
             return approval.StoreRun(directory, artifact, token);
         }
+
         if (arguments.At(0) == "verify-run") {
             var lifecycle = new ReplayRun(reader, rpc);
             return lifecycle.VerifyStored(directory, artifact, token);
         }
+
         var artifacts = new ReplayArtifact(reader, rpc, directory, arguments.At(7));
         if (arguments.At(0) == "verify-artifacts")
             return artifacts.Verify(token);
+
         int offset = try ReplayDigest.Decimal(arguments.At(8));
         return artifacts.VerifyPage(offset, token);
     }

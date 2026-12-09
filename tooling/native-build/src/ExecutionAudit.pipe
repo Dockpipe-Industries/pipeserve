@@ -6,9 +6,11 @@ public Class ExecutionAudit {
         var arguments = try BuildArguments.Read(["config", configPath], token);
         if (arguments.Count != 1)
             return Result<int,string>.Failure("audit requires one trace path");
+
         string tracePath = arguments.At(0);
         if (!string.StartsWith(tracePath, "/"))
             return Result<int,string>.Failure("audit requires an absolute trace path");
+
         // Uniqueness keeps the source-level check independent of the number of child invocations.
         string command = "/^[0-9]+ +execveat\\(/ { print \"execveat\"; next } "
             + "/^[0-9]+ +execve\\(/ { split($0, fields, sprintf(\"%c\", 34)); "
@@ -20,20 +22,25 @@ public Class ExecutionAudit {
         bool compiler = false;
         bool fixture = false;
         int start = 0;
+
         while (start < names.Length) {
             int end = names.IndexOf(newline, start);
             if (end <= start)
                 return Result<int,string>.Failure("malformed execution trace inventory");
+
             string name = names.Slice(start, end - start).DecodeUtf8();
             if (!Admitted(name))
                 return Result<int,string>.Failure("unexpected build or qualification executable: " + name);
+
             compiler = compiler || name == "pipelang-objectc";
             fixture = fixture || name == "WireRequest";
             witnesses = witnesses + 1;
             start = end + 1;
         }
+
         if (!compiler || !fixture)
             return Result<int,string>.Failure("execution audit is missing the build and qualification trace");
+
         return Result<int,string>.Success(witnesses);
     }
 
@@ -47,6 +54,7 @@ public Class ExecutionAudit {
             if (tool == name)
                 return true;
         }
+
         return false;
     }
 }

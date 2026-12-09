@@ -26,6 +26,7 @@ public Class ReplayDigest {
 
         var expectedBytes = try File.ReadBytes(expectedPath, MaximumDigestMapBytes, token);
         int expectedDocument = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumDigestMapBytes });
+
         try {
             var expected = try json.Read(expectedDocument, expectedBytes, token);
             try CheckPage(pagePath, expected, offset, count, token);
@@ -38,6 +39,7 @@ public Class ReplayDigest {
     private Result<void,string> CheckPage(string pagePath, JsonNode expected, int offset, int count, CancellationToken token) {
         var page = try File.ReadBytes(pagePath, MaximumPageBytes, token);
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumPageBytes });
+
         try {
             var root = try json.Read(document, page, token);
             var tools = try json.Member(try json.Member(root, "result"), "tools");
@@ -61,6 +63,7 @@ public Class ReplayDigest {
             if (!rejected.IsFailure || rejected.Error != "json.render.byte_limit")
                 return Result<void,string>.Failure("descriptor renderer exceeded its output limit");
         }
+
         var canonical = try Json.RenderValue(reader, descriptor, options, token);
         try VerifyRoundTrip(canonical, options, token);
         var digest = Sha256.Hash(canonical, token);
@@ -76,11 +79,13 @@ public Class ReplayDigest {
 
     private Result<void,string> VerifyRoundTrip(ByteBuffer source, JsonRenderOptions options, CancellationToken token) {
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumPageBytes });
+
         try {
             var restored = try json.Read(document, source, token);
             var rendered = try Json.RenderValue(reader, restored, options, token);
             if (rendered != source)
                 return Result<void,string>.Failure("descriptor rendering changed across JSON roundtrip");
+
             return Result<void,string>.Success();
         } finally {
             json.Close(document);
@@ -90,11 +95,13 @@ public Class ReplayDigest {
     public static string Hex(ByteBuffer bytes) {
         var alphabet = ByteBuffer.FromUtf8("0123456789abcdef");
         var result = ByteBuffer.Empty();
+
         for (int offset = 0; offset < bytes.Length; offset = offset + 1) {
             int value = int.FromUInt32(bytes.At(offset));
             result.Append(alphabet.Slice(value / 16, 1));
             result.Append(alphabet.Slice(value % 16, 1));
         }
+
         return result.DecodeUtf8();
     }
 
@@ -102,13 +109,17 @@ public Class ReplayDigest {
         var bytes = ByteBuffer.FromUtf8(text);
         if (bytes.Length == 0 || bytes.Length > 7)
             return Result<int,string>.Failure("invalid unsigned fixture integer");
+
         int value = 0;
+
         for (int offset = 0; offset < bytes.Length; offset = offset + 1) {
             int digit = int.FromUInt32(bytes.At(offset)) - 48;
             if (digit < 0 || digit > 9)
                 return Result<int,string>.Failure("invalid unsigned fixture integer");
+
             value = 10 * value + digit;
         }
+
         return Result<int,string>.Success(value);
     }
 }

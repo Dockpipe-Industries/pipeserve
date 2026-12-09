@@ -19,12 +19,14 @@ public Class ReplayJson {
         var member = try reader.FindMember(object, name);
         if (!member.HasValue)
             return Result<JsonNode,string>.Failure("missing JSON member " + name);
+
         return Result<JsonNode,string>.Success(member.Value);
     }
 
     public Result<string,string> Text(JsonNode value) {
         if (try reader.Kind(value) != JsonKind.String)
             return Result<string,string>.Failure("expected JSON string");
+
         var bytes = try reader.ScalarSlice(value, 0, try reader.ScalarLength(value));
         return Result<string,string>.Success(bytes.DecodeUtf8());
     }
@@ -45,6 +47,7 @@ public Class ReplayJson {
         var actual = try Render(right, token);
         if (expected != actual)
             return Result<void,string>.Failure("MCP and REST disagreed on " + label);
+
         return Result<void,string>.Success();
     }
 
@@ -52,7 +55,9 @@ public Class ReplayJson {
         var encoded = ByteBuffer.FromUtf8(value);
         if (encoded.Length > 4096)
             return Result<string,string>.Failure("JSON fixture argument exceeded its limit");
+
         var output = ByteBuffer.FromUtf8("\"");
+
         for (int index = 0; index < encoded.Length; index = index + 1) {
             int byte = int.FromUInt32(encoded.At(index));
             if (byte < 32)
@@ -61,6 +66,7 @@ public Class ReplayJson {
                 output.Append(ByteBuffer.FromUtf8("\\"));
             output.Append(encoded.Slice(index, 1));
         }
+
         output.Append(ByteBuffer.FromUtf8("\""));
         return Result<string,string>.Success(output.DecodeUtf8());
     }

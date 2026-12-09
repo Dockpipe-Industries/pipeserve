@@ -16,6 +16,7 @@ public Class ClientRequestHead {
         var bytes = ByteBuffer.FromUtf8(origin);
         int address = 0;
         int octet = 0;
+
         for (int index = start; index < separator; index = index + 1) {
             uint32 value = bytes.At(index);
             if (value == 46u) {
@@ -27,6 +28,7 @@ public Class ClientRequestHead {
         }
 
         int port = 0;
+
         for (int index = separator + 1; index < size; index = index + 1)
             port = port * 10 + int.FromUInt32(bytes.At(index)) - 48;
         return ClientEndpoint(authority, ip, address * 256 + octet, port);
@@ -48,12 +50,14 @@ public Class ClientRequestHead {
         var bytes = ByteBuffer.FromUtf8(request.method + " " + request.target +
             " HTTP/1.1\r\nHost: " + endpoint.authority + "\r\nConnection: close\r\n");
         int headerBytes = 0;
+
         foreach (ClientHeader field in request.headers) {
             headerBytes = headerBytes + string.Utf8Length(field.name) + field.value.Length + 4;
             if (headerBytes > ClientRequestPolicy.MaximumHeaderBytes)
                 return Result<ByteBuffer,string>.Failure("http.request_header_limit");
             if (!IsToken(field.name) || !policy.AllowsHeader(LowerAscii(field.name)) || !ValidHeaderValue(field.value, true))
                 return Result<ByteBuffer,string>.Failure("http.invalid_header");
+
             bytes.Append(ByteBuffer.FromUtf8(field.name + ": "));
             bytes.Append(field.value);
             bytes.Append(ByteBuffer.FromUtf8("\r\n"));
@@ -68,10 +72,12 @@ public Class ClientRequestHead {
     private static pure bool ValidTarget(string text) {
         if (!string.StartsWith(text, "/") || string.Utf8Length(text) > ClientRequestPolicy.MaximumTargetBytes)
             return false;
+
         foreach (uint32 byte in ByteBuffer.FromUtf8(text)) {
             if (byte < 33u || byte > 126u || byte == 35u || byte == 92u)
                 return false;
         }
+
         return true;
     }
 
@@ -79,31 +85,39 @@ public Class ClientRequestHead {
         var bytes = ByteBuffer.FromUtf8(text);
         if (bytes.Length == 0)
             return false;
+
         var punctuation = ByteBuffer.FromUtf8("!#$%&'*+-.^_`|~");
+
         foreach (uint32 byte in bytes) {
             if ((byte >= 48u && byte <= 57u) || (byte >= 65u && byte <= 90u) || (byte >= 97u && byte <= 122u))
                 continue;
+
             bool present = false;
+
             foreach (uint32 allowed in punctuation) {
                 if (allowed == byte) {
                     present = true;
                     break;
                 }
             }
+
             if (!present)
                 return false;
         }
+
         return true;
     }
 
     public static pure string LowerAscii(string text) {
         var lower = ByteBuffer.Empty();
+
         foreach (uint32 byte in ByteBuffer.FromUtf8(text)) {
             if (byte >= 65u && byte <= 90u)
                 lower.Add(byte + 32u);
             else
                 lower.Add(byte);
         }
+
         return lower.DecodeUtf8();
     }
 
@@ -112,6 +126,7 @@ public Class ClientRequestHead {
             if (byte != 9u && (byte < 32u || byte == 127u || (asciiOnly && byte > 127u)))
                 return false;
         }
+
         return true;
     }
 }

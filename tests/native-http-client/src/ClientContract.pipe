@@ -9,6 +9,7 @@ public Class ClientContract {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length < 3)
             return Result<int,string>.Failure("expected scenario, origin and target");
+
         string action = arguments.At(0);
         string origin = arguments.At(1);
         var request = new ClientRequest { origin = origin, target = arguments.At(2) };
@@ -32,6 +33,7 @@ public Class ClientContract {
             if (action == "limit")
                 request.maxResponseBytes = 2;
         }
+
         if (action == "timeout" || action == "handshake-timeout")
             request.timeoutMilliseconds = 150;
         if (action == "empty")
@@ -42,6 +44,7 @@ public Class ClientContract {
             var key = try File.ReadBytes(arguments.At(5), 262144, token);
             request.tls = ClientTlsIdentity(action == "hybrid" || action == "downgrade", trust, certificate, key);
         }
+
         if (action == "missing-certificate") {
             var trust = try File.ReadBytes(arguments.At(3), 262144, token);
             request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
@@ -51,6 +54,7 @@ public Class ClientContract {
         var result = HttpClient.Send(request, token);
         if (Tcp.OpenCount().count != sockets)
             return Result<int,string>.Failure("HTTP request retained an owned socket");
+
         string expected = ExpectedFailure(action);
         if (expected != "") {
             if (!result.IsFailure)
@@ -68,8 +72,10 @@ public Class ClientContract {
                 if (!recovered.IsSuccess || recovered.Value.status != 404 || Tcp.OpenCount().count != sockets)
                     return Result<int,string>.Failure("HTTP client did not recover after its response deadline");
             }
+
             return Result<int,string>.Success(0);
         }
+
         if (!result.IsSuccess)
             return Result<int,string>.Failure(result.Error);
 
@@ -78,20 +84,25 @@ public Class ClientContract {
             if (response.status != 200 || response.body.Length != 3 || response.body.At(0) != 0u ||
                 response.body.At(1) != 255u || response.body.At(2) != 195u)
                 return Result<int,string>.Failure("chunked binary response mismatch");
+
             int repeated = 0;
+
             foreach (ClientHeader field in response.headers) {
                 if (field.name == "interim" || field.name == "trailer-value")
                     return Result<int,string>.Failure("non-final response headers escaped");
                 if (field.name == "repeated")
                     repeated = repeated + 1;
             }
+
             if (repeated != 2)
                 return Result<int,string>.Failure("response lost a repeated header");
         }
+
         if (action == "empty" && response.body.Length != 0)
             return Result<int,string>.Failure("zero cap did not admit an empty response");
         if (action == "hybrid" && response.body.DecodeUtf8() != "hybrid fixture")
             return Result<int,string>.Failure("hybrid peer returned unexpected response bytes");
+
         return Result<int,string>.Success(response.status);
     }
 
@@ -114,6 +125,7 @@ public Class ClientContract {
             return "http.invalid_tls_configuration";
         if (action == "downgrade")
             return "http.tls_handshake";
+
         return "";
     }
 }

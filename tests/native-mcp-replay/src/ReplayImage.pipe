@@ -38,15 +38,18 @@ public Class ReplayImage {
             return Result<int,string>.Failure("browser capture returned unexpected HTTP framing");
 
         bool jsonContent = false;
+
         foreach (ClientHeader header in response.headers) {
             if (header.name == "content-type")
                 jsonContent = header.value.DecodeUtf8() == "application/json";
         }
+
         if (!jsonContent || sink.BodyBytes() <= 65536)
             return Result<int,string>.Failure("browser capture returned the wrong content type or stayed within the preview bound");
 
         var metadata = try sink.Finish(token);
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ImageJsonSink.MaximumMetadataBytes });
+
         try {
             var root = try json.Read(document, metadata, token);
             if (try json.Text(try json.Member(root, "image")) != "")
@@ -56,6 +59,7 @@ public Class ReplayImage {
         } finally {
             json.Close(document);
         }
+
         try File.WriteBytesAtomic(output + "/metadata.json", metadata, ImageJsonSink.MaximumMetadataBytes, token);
         return Result<int,string>.Success(sink.PartCount());
     }

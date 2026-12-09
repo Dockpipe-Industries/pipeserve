@@ -14,7 +14,7 @@
     },
     {
       "path": "ClientOriginPolicy.pipe",
-      "sha256": "d76dbdc3a6ff861055a3703ecaf79c1cafb48c59eabcbde51774feb12d7ae40c"
+      "sha256": "d0bfa278bb8bce4ef548d5c80ed148218f9bd00b4218beddb78551181e9ba983"
     },
     {
       "path": "ClientRequest.pipe",
@@ -22,7 +22,7 @@
     },
     {
       "path": "ClientRequestPolicy.pipe",
-      "sha256": "a9a06dfb2c54796807cbe2405ca244de69587599e98e0aef047393bfd7fe7834"
+      "sha256": "00eb565ed6139db973e6fe7805600e6399a220e2607c02c6bb312361d1c5e51a"
     },
     {
       "path": "ClientResponse.pipe",
