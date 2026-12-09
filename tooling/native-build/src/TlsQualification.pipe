@@ -49,6 +49,7 @@ public Class TlsQualification {
         var peer = Process.Start(work + "/ClientPeer", ["handshake", directory], directory, [], 8192, token);
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start stalled TLS peer");
+
         try {
             string port = try Qualification.AwaitFile(directory + "/port", token);
             try Qualification.Expect(work, ["handshake-timeout", "https://127.0.0.1:" + port, "/",
@@ -60,6 +61,7 @@ public Class TlsQualification {
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -70,6 +72,7 @@ public Class TlsQualification {
             "-WWW", "-no_dhe", tlsVersion, "-groups", groups], credentials, ["OPENSSL_CONF=" + credentials + "/openssl.cnf"], 8192, token);
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start TLS peer");
+
         try {
             string origin = try AwaitOrigin(peer.handle, token);
             if (groups == "X25519MLKEM768") {
@@ -83,6 +86,7 @@ public Class TlsQualification {
                     try Secure(work, credentials, origin, "untrusted", "untrusted", "client", "0\n", token);
                     try Secure(work, credentials, origin, "mismatched-key", "ca", "server", "0\n", token);
                 }
+
                 try Secure(work, credentials, origin, "downgrade", "ca", "client", "0\n", token);
                 try Secure(work, credentials, origin, "identity", "ca", "client", "200\n", token);
             }
@@ -91,6 +95,7 @@ public Class TlsQualification {
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -98,9 +103,11 @@ public Class TlsQualification {
         var received = Process.ReadReady(handle, 256, 2000, token);
         if (received.outcome != ManagedProcessOutcome.Ready)
             return Result<string,string>.Failure("TLS peer did not become ready: " + received.stderr.DecodeUtf8());
+
         string message = received.line.DecodeUtf8();
         if (!string.StartsWith(message, "ACCEPT 127.0.0.1:"))
             return Result<string,string>.Failure("unexpected TLS peer readiness: " + message);
+
         return Result<string,string>.Success("https://" + string.Utf8Slice(message, 7,
             string.Utf8Length(message) - 7));
     }

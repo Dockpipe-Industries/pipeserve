@@ -17,13 +17,16 @@ public Class SdkAdmission {
 
     private static Result<void,string> VerifyVerifier(string sdk, string manifestPath, CancellationToken token) {
         var reader = Json.CreateReader();
+
         try {
             int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
             try {
                 var manifest = new Manifest(reader);
                 var root = try manifest.Read(document, manifestPath, token);
                 var files = try manifest.Member(root, "files");
                 int count = try manifest.Count(files);
+
                 for (int index = 0; index < count; index = index + 1) {
                     var file = try manifest.At(files, index);
                     string path = try manifest.Text(file, "path");
@@ -32,6 +35,7 @@ public Class SdkAdmission {
                         return Command.VerifyDigest(sdk + "/" + path, pin, token);
                     }
                 }
+
                 return Result<void,string>.Failure("pinned SDK manifest has no verifier executable");
             } finally {
                 var closed = reader.CloseDocument(document);

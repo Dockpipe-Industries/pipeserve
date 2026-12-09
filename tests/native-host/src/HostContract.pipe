@@ -19,9 +19,11 @@ public Class HostContract {
         var response = await server.ProcessNext(cancellation);
         if (!response.IsSuccess || response.Value != 200 || transport.closes != 1 || application.requests != 1)
             return Result<int,string>.Failure("fragmented request did not dispatch and close");
+
         int headerEnd = transport.response.IndexOf(ByteBuffer.FromUtf8("\r\n\r\n"), 0);
         if (headerEnd < 0 || transport.response.Length != headerEnd + 4 + body.Length)
             return Result<int,string>.Failure("unexpected response framing");
+
         for (int index = 0; index < body.Length; index = index + 1) {
             if (body.At(index) != transport.response.At(headerEnd + 4 + index))
                 return Result<int,string>.Failure("response body changed");

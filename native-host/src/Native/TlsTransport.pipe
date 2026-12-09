@@ -35,6 +35,7 @@ public Class TlsTransport : ITlsTransport {
         var deadline = Tcp.DeadlineAfter(BindMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
             return Result<void,string>.Failure("tcp.deadline_failed");
+
         var bound = Tcp.Listen(address, port, deadline.deadline, cancellation);
         if (bound.outcome == TcpOutcome.Cancelled)
             return Result<void,string>.Cancelled("tcp.cancelled");
@@ -55,6 +56,7 @@ public Class TlsTransport : ITlsTransport {
         var deadline = Tcp.DeadlineAfter(ConnectionMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
             return Result<AcceptedConnection,string>.Failure("tcp.deadline_failed");
+
         var accepted = await Tcp.AcceptAsync(listener, deadline.deadline, cancellation);
         if (accepted.outcome == TcpOutcome.Cancelled)
             return Result<AcceptedConnection,string>.Cancelled("tcp.cancelled");
@@ -64,6 +66,7 @@ public Class TlsTransport : ITlsTransport {
             return Result<AcceptedConnection,string>.Failure("tcp.accept_failed");
 
         int tcp = accepted.handle;
+
         try {
             var upgraded = await Tls.AcceptAsync(tcp, credentials, keyExchange, cancellation);
             if (upgraded.IsSuccess || upgraded.Error.tcpTicketConsumed)
@@ -95,6 +98,7 @@ public Class TlsTransport : ITlsTransport {
             return Result<ByteBuffer,string>.Cancelled(received.Error.code);
         if (received.IsFailure)
             return Result<ByteBuffer,string>.Failure(received.Error.code);
+
         return Result<ByteBuffer,string>.Success(received.Value);
     }
 
@@ -106,6 +110,7 @@ public Class TlsTransport : ITlsTransport {
             return Result<int,string>.Failure("tls.invalid_write_limit");
 
         int offset = 0;
+
         while (offset < bytes.Length) {
             int count = bytes.Length - offset;
             if (count > MaximumWriteChunkBytes)
@@ -117,6 +122,7 @@ public Class TlsTransport : ITlsTransport {
                 return Result<int,string>.Failure(written.Error.code);
             if (written.Value < 1 || written.Value > count)
                 return Result<int,string>.Failure("tls.invalid_write_count");
+
             offset = offset + written.Value;
         }
 
@@ -151,10 +157,12 @@ public Class TlsTransport : ITlsTransport {
         var stopped = Tcp.Close(listener);
         if (stopped.outcome == TcpOutcome.Busy)
             return Result<void,string>.Failure("tcp.listener_busy");
+
         listener = 0;
         boundPort = 0;
         if (stopped.outcome != TcpOutcome.Success || stopped.cleanupError != 0)
             return Result<void,string>.Failure("tcp.close_failed");
+
         return Result<void,string>.Success();
     }
 }

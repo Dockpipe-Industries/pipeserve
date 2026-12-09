@@ -67,8 +67,10 @@ set(native_client_manifest "${CMAKE_CURRENT_SOURCE_DIR}/native-client/src/librar
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${client_source_manifest}" "${native_client_manifest}")
 file(SHA256 "${client_source_manifest}" client_source_manifest_digest)
 file(SHA256 "${native_client_manifest}" native_client_manifest_digest)
+
 install(FILES src/Client/library.json DESTINATION share/pipeserve/client)
 install(DIRECTORY src/Client/ DESTINATION share/pipeserve/client/src FILES_MATCHING PATTERN "*.pipe")
+
 install(FILES native-client/src/library.json DESTINATION share/pipeserve/client-native)
 install(DIRECTORY native-client/src/ DESTINATION share/pipeserve/client-native/src FILES_MATCHING PATTERN "*.pipe")
 

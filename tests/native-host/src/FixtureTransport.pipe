@@ -23,6 +23,7 @@ public Class FixtureTransport : ITlsTransport {
     public async Task<Result<ByteBuffer,string>> Read(int connection, int maxReadBytes, CancellationToken cancellation) {
         if (connection != 1 || closes != 0 || maxReadBytes < 1)
             return Result<ByteBuffer,string>.Failure("unexpected read");
+
         int count = request.Length - offset;
         if (count > 7)
             count = 7;
@@ -36,6 +37,7 @@ public Class FixtureTransport : ITlsTransport {
     public async Task<Result<int,string>> Write(int connection, ByteBuffer bytes, CancellationToken cancellation) {
         if (connection != 1 || closes != 0 || response.Length != 0)
             return Result<int,string>.Failure("unexpected write");
+
         response.Append(bytes);
         return Result<int,string>.Success(bytes.Length);
     }
@@ -43,6 +45,7 @@ public Class FixtureTransport : ITlsTransport {
     public Result<void,string> Close(int connection) {
         if (connection != 1 || closes != 0)
             return Result<void,string>.Failure("unexpected close");
+
         closes = closes + 1;
         return Result<void,string>.Success();
     }

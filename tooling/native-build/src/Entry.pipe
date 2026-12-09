@@ -13,6 +13,7 @@ public Class Entry {
             return PrepareRustls(values, token);
         if (values.Count == 0)
             return Usage();
+
         string operation = values.At(0);
         if (operation == "host-build") {
             if (values.Count != 14)
@@ -20,10 +21,12 @@ public Class Entry {
         } else if (values.Count != 13) {
             return Usage();
         }
+
         if (operation != "install" && operation != "test" && operation != "test-hybrid"
             && operation != "test-installed" && operation != "host-build"
             && operation != "host-install" && operation != "host-test")
             return Usage();
+
         var inputs = try BuildArguments.Parse(values, token);
         try SdkAdmission.Verify(inputs, token);
         try Provider.Verify(inputs.provider, inputs.providerDirectory, inputs.providerDigest, token);
@@ -31,6 +34,7 @@ public Class Entry {
         string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", inputs.output + ".stage.XXXXXXXX"],
             "/", 3000, token);
         string work = try Command.Line(temporary);
+
         try {
             if (operation == "test-installed") {
                 try ClientBuild.Compile(inputs, inputs.output, work, operation, token);
@@ -49,6 +53,7 @@ public Class Entry {
             if (!cleaned.IsSuccess)
                 throw Error(cleaned.Error);
         }
+
         return Result<int,string>.Success(0);
     }
 
@@ -60,13 +65,16 @@ public Class Entry {
     private static Result<int,string> PrepareRustls(List<string> values, CancellationToken token) {
         if (values.Count != 6)
             return Result<int,string>.Failure("rustls-inputs requires PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT");
+
         string source = try BuildArguments.Absolute(values.At(1), token);
         string output = try BuildArguments.Destination(values.At(5), token);
         if (source == output || string.StartsWith(output, source + "/"))
             return Result<int,string>.Failure("output must be outside the PipeLang source checkout");
+
         string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", output + ".stage.XXXXXXXX"],
             "/", 3000, token);
         string work = try Command.Line(temporary);
+
         try {
             string staged = work + "/inputs";
             try RustlsInputs.Stage(source, values.At(2), values.At(3), values.At(4), work, staged, token);
@@ -76,6 +84,7 @@ public Class Entry {
             if (!cleaned.IsSuccess)
                 throw Error(cleaned.Error);
         }
+
         return Result<int,string>.Success(0);
     }
 
@@ -115,6 +124,7 @@ public Class Entry {
         var removed = Command.Run("/usr/bin/test", ["!", "-e", relocated], "/", 3000, token);
         if (!removed.IsSuccess)
             return Result<void,string>.Failure("output already exists: " + output);
+
         return Result<void,string>.Success();
     }
 }

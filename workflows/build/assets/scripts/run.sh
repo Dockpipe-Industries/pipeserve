@@ -116,11 +116,13 @@ if [ "$operation" = test ]; then
         policy_source_digest=$(sha256sum "$policy_source/library.json" | cut -d' ' -f1)
         policy_link_digest=$(cat "$PIPE_SERVE_POLICY_LINK_SDK/link-sdk.sha256")
         policy_references="$PIPE_SERVE_PROOF/native-policy-libraries.json"
+
         jq -n --arg root "$policy_source" --arg digest "$policy_source_digest" '
             {
                 protocol: "pipelang.source-library-references.v1",
                 libraries: [{root: $root, descriptor: "library.json", sha256: $digest}]
             }' > "$policy_references"
+
         policy_executable="$PIPE_SERVE_PROOF/native-policy"
         unit native-policy-build "$PIPE_SERVE_SDK_PREFIX/bin/pipelang" build \
             --project-root "$PWD/tests/native-client-policy" --project-entry PolicyContract.pipe \

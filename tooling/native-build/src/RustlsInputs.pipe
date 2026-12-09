@@ -11,6 +11,7 @@ public Class RustlsInputs {
                                             string work, string staged, CancellationToken token) {
         if (!string.StartsWith(rustup, "/"))
             return Result<void,string>.Failure("rustup must use an absolute path");
+
         try VerifySource(source, revision, work, token);
 
         string archive = work + "/rustls-ffi.zip";
@@ -46,12 +47,14 @@ public Class RustlsInputs {
         string head = try Command.Run("/usr/bin/git", ["-C", source, "rev-parse", "HEAD"], work, 5000, token);
         if ((try Command.Line(head)) != revision)
             return Result<void,string>.Failure("incorrect PipeLang crypto source revision");
+
         try Command.Execute("/usr/bin/git", ["-C", source, "diff", "--quiet", "--no-ext-diff", "HEAD", "--",
             "modules/crypto"], work, 10000, token);
         string untracked = try Command.Run("/usr/bin/git", ["-C", source, "ls-files", "--others",
             "--", "modules/crypto"], work, 5000, token);
         if (untracked != "")
             return Result<void,string>.Failure("PipeLang crypto source contains untracked files");
+
         return Result<void,string>.Success();
     }
 
@@ -62,11 +65,13 @@ public Class RustlsInputs {
             work, 5000, token));
         if (!string.StartsWith(compiler, "/"))
             return Result<string,string>.Failure("rustup did not provide an absolute compiler path");
+
         string reported = try Command.Run(compiler, ["-Vv"], work, 5000, token);
         var version = ByteBuffer.FromUtf8(reported);
         if (version.IndexOf(ByteBuffer.FromUtf8("\ncommit-hash: " + RustCommit + "\n"), 0) < 0
             || version.IndexOf(ByteBuffer.FromUtf8("\nhost: " + Target + "\n"), 0) < 0)
             return Result<string,string>.Failure("Rust compiler does not match the pinned release archive");
+
         return Result<string,string>.Success(compiler);
     }
 

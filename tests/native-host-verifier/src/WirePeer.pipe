@@ -18,10 +18,12 @@ public Class WirePeer {
 
     public Result<void,string> CheckWire(CancellationToken token) {
         Array<string> refusedIdentities = ["", "untrusted", "expired"];
+
         foreach (string identity in refusedIdentities) {
             try Refused(identity, token);
             try WireTools.ObserveOwner(directory, port, false, token);
         }
+
         try Raw(false, token);
         try Request("denied", [RequestBytes()], 403, ByteBuffer.Empty(), token);
         var duplicate = ByteBuffer.FromUtf8(Header + "Content-Length: 5\r\nContent-Length: 0\r\n\r\n");
@@ -35,6 +37,7 @@ public Class WirePeer {
 
         var maximum = ByteBuffer.Empty();
         maximum.Add(255u);
+
         while (maximum.Length < 65536)
             maximum.Append(maximum.Slice(0, maximum.Length));
         return Request("client", [ByteBuffer.FromUtf8("GET /maximum-response HTTP/1.1\r\nHost: localhost\r\n\r\n")],
@@ -53,12 +56,14 @@ public Class WirePeer {
             if (mode == "deadline")
                 milliseconds = 33000;
             var session = try Open("client", milliseconds, token);
+
             try {
                 try Write(session, ByteBuffer.FromUtf8(Header), token);
                 if (mode == "cancel-read") {
                     try WireTools.Pause(directory, "0.1", token);
                     try Trigger(token);
                 }
+
                 int started = Tcp.DeadlineAfter(1).deadline;
                 var read = Tls.Read(session, 1, token);
                 if (read.IsSuccess && read.Value.Length != 0)
@@ -81,14 +86,17 @@ public Class WirePeer {
         var connected = Tcp.Connect(Loopback, port, deadline, token);
         if (connected.outcome != TcpOutcome.Success)
             return Result<void,string>.Failure("raw loopback connect failed");
+
         try {
             var bytes = ByteBuffer.FromUtf8("not a TLS record\n");
             if (stall) {
                 bytes = ByteBuffer.Empty();
                 Array<uint32> recordHeader = [22u, 3u, 3u, 0u, 128u];
+
                 foreach (uint32 value in recordHeader)
                     bytes.Add(value);
             }
+
             var written = Tcp.Write(connected.handle, bytes, 0, bytes.Length, deadline, token);
             if (written.outcome != TcpOutcome.Success || written.count != bytes.Length)
                 return Result<void,string>.Failure("raw peer write failed");
@@ -102,6 +110,7 @@ public Class WirePeer {
         } finally {
             var closed = Tcp.Close(connected.handle);
         }
+
         return Result<void,string>.Success();
     }
 
@@ -118,9 +127,12 @@ public Class WirePeer {
         if (!opening.IsSuccess) {
             if (opening.Error == Refusal)
                 return Result<void,string>.Success();
+
             return Result<void,string>.Failure(opening.Error);
         }
+
         var session = opening.Value;
+
         try {
             var written = Tls.Write(session, RequestBytes(), token);
             if (written.IsCancelled)
@@ -128,13 +140,16 @@ public Class WirePeer {
             if (written.IsFailure) {
                 if (PeerClosed(written.Error.code))
                     return Result<void,string>.Success();
+
                 return Result<void,string>.Failure("expected peer refusal, got " + written.Error.code);
             }
+
             var response = Tls.Read(session, 1, token);
             if (response.IsCancelled)
                 return Result<void,string>.Cancelled("peer refusal test cancelled");
             if (response.IsFailure && PeerClosed(response.Error.code))
                 return Result<void,string>.Success();
+
             return Result<void,string>.Failure("refused peer reached HTTP or completed a clean TLS exchange");
         } finally {
             var closed = Tls.Abort(session);
@@ -144,14 +159,17 @@ public Class WirePeer {
     private Result<void,string> Request(string identity, Array<ByteBuffer> fragments, int status, ByteBuffer expected,
                                        CancellationToken token) {
         var session = try Open(identity, 3000, token);
+
         try {
             for (int index = 0; index < fragments.Length; index = index + 1) {
                 try Write(session, fragments.At(index), token);
                 if (index + 1 < fragments.Length)
                     try WireTools.Pause(directory, "0.04", token);
             }
+
             var response = ByteBuffer.Empty();
             int limit = expected.Length + 4096;
+
             while (true) {
                 var read = Tls.Read(session, 4096, token);
                 if (!read.IsSuccess)
@@ -160,8 +178,10 @@ public Class WirePeer {
                     break;
                 if (read.Value.Length > limit - response.Length)
                     return Result<void,string>.Failure("fixture response exceeded its bound");
+
                 response.Append(read.Value);
             }
+
             return WireResponse.Check(response, status, expected);
         } finally {
             var closed = Tls.Abort(session);
@@ -185,21 +205,26 @@ public Class WirePeer {
             return Result<TlsSession,string>.Cancelled("loopback connect cancelled");
         if (connected.outcome != TcpOutcome.Success)
             return Result<TlsSession,string>.Failure("loopback connect failed");
+
         var opening = Tls.Connect(connected.handle, "127.0.0.1", TlsCredentials(trust, certificate, key),
             TlsKeyExchange.Compatible, token);
         if (opening.IsSuccess) {
             if (opening.Value.protocol == "TLSv1.3")
                 return Result<TlsSession,string>.Success(opening.Value);
+
             var closed = Tls.Abort(opening.Value);
             return Result<TlsSession,string>.Failure("fixture peer did not negotiate TLS 1.3");
         }
+
         if (!opening.Error.tcpTicketConsumed) {
             var closed = Tcp.Close(connected.handle);
         }
+
         if (opening.IsCancelled)
             return Result<TlsSession,string>.Cancelled("TLS handshake cancelled");
         if (PeerClosed(opening.Error.code))
             return Result<TlsSession,string>.Failure(Refusal);
+
         return Result<TlsSession,string>.Failure("TLS handshake failed: " + opening.Error.code);
     }
 
@@ -210,20 +235,24 @@ public Class WirePeer {
 
     private static Result<void,string> Write(TlsSession session, ByteBuffer bytes, CancellationToken token) {
         int offset = 0;
+
         while (offset < bytes.Length) {
             var written = Tls.Write(session, bytes.Slice(offset, bytes.Length - offset), token);
             if (!written.IsSuccess)
                 return Result<void,string>.Failure("request write failed: " + written.Error.code);
             if (written.Value < 1 || written.Value > bytes.Length - offset)
                 return Result<void,string>.Failure("invalid request write length");
+
             offset = offset + written.Value;
         }
+
         return Result<void,string>.Success();
     }
 
     private static ByteBuffer Body() {
         var body = ByteBuffer.Empty();
         Array<uint32> octets = [0u, 255u, 195u, 13u, 10u];
+
         foreach (uint32 value in octets)
             body.Add(value);
         return body;

@@ -34,6 +34,7 @@ public Class WireHost {
 
             if (mode == "wire") {
                 Array<int> expected = [-1, -1, -1, -1, 403, 400, 200, 200];
+
                 for (int index = 0; index < expected.Length; index = index + 1) {
                     var result = await host.ProcessNext(cancellation);
                     if (expected.At(index) == -1 && !result.IsFailure)
@@ -44,6 +45,7 @@ public Class WireHost {
                         if (result.Value != expected.At(index))
                             return Result<int,string>.Failure("unexpected HTTP status: " + string.FromInt(result.Value));
                     }
+
                     if (Tcp.OpenCount().count != 1)
                         return Result<int,string>.Failure("attempt retained a TCP socket");
                 }
@@ -76,6 +78,7 @@ public Class WireHost {
                     if (!compatible.IsFailure || application.requests != 0)
                         return Result<int,string>.Failure("host accepted a peer without the required hybrid group");
                 }
+
                 var hybrid = await host.ProcessNext(cancellation);
                 if (!hybrid.IsSuccess || hybrid.Value != 200)
                     return Result<int,string>.Failure("host did not admit a TLS hybrid peer");
@@ -97,6 +100,7 @@ public Class WireHost {
             if (Tcp.OpenCount().count != 0)
                 throw Error("TLS host left an open TCP handle");
         }
+
         return Result<int,string>.Success(0);
     }
 }

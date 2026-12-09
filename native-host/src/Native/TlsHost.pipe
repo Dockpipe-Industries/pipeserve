@@ -26,6 +26,7 @@ public Class TlsHost {
             return Result<TlsHost,string>.Cancelled(bound.Error);
         if (bound.IsFailure)
             return Result<TlsHost,string>.Failure(bound.Error);
+
         return Result<TlsHost,string>.Success(host);
     }
 
@@ -34,7 +35,9 @@ public Class TlsHost {
     public async Task<Result<int,string>> ProcessNext(CancellationToken cancellation) {
         if (processing)
             return Result<int,string>.Failure("tls.connection_active");
+
         processing = true;
+
         try {
             var response = await server.ProcessNext(cancellation);
             return response;
@@ -46,6 +49,7 @@ public Class TlsHost {
     public Result<void,string> Close() {
         if (processing)
             return Result<void,string>.Failure("tls.connection_active");
+
         return transport.Stop();
     }
 }

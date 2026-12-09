@@ -13,6 +13,7 @@ public Class BuildArguments {
         var config = try File.ReadBytes(arguments.At(1), 16384, token);
         var separator = ByteBuffer.FromUtf8("\n");
         int start = 0;
+
         while (start < config.Length) {
             int end = config.IndexOf(separator, start);
             if (end < 0)
@@ -23,6 +24,7 @@ public Class BuildArguments {
             values.Add(config.Slice(start, length).DecodeUtf8());
             start = end + 1;
         }
+
         return Result<List<string>,string>.Success(values);
     }
 
@@ -43,12 +45,14 @@ public Class BuildArguments {
         };
         if (inputs.output == inputs.repository || string.StartsWith(inputs.output, inputs.repository + "/"))
             return Result<BuildInputs,string>.Failure("output must be outside the source checkout");
+
         return Result<BuildInputs,string>.Success(inputs);
     }
 
     public static Result<string,string> Absolute(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("expected an absolute path: " + path);
+
         string resolved = try Command.Run("/usr/bin/realpath", ["-e", "--", path], "/", 3000, token);
         return Command.Line(resolved);
     }
@@ -56,6 +60,7 @@ public Class BuildArguments {
     private static Result<string,string> Executable(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("expected an absolute executable path: " + path);
+
         try Command.Execute("/usr/bin/test", ["-x", path], "/", 3000, token);
         return Result<string,string>.Success(path);
     }
@@ -63,14 +68,17 @@ public Class BuildArguments {
     public static Result<string,string> Destination(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("output must be an absolute path");
+
         string nameLine = try Command.Run("/usr/bin/basename", ["--", path], "/", 3000, token);
         string name = try Command.Line(nameLine);
         if (name == "/" || name == "." || name == "..")
             return Result<string,string>.Failure("expected an install directory name");
+
         string parentLine = try Command.Run("/usr/bin/dirname", ["--", path], "/", 3000, token);
         string parent = try Absolute(try Command.Line(parentLine), token);
         if (parent == "/")
             return Result<string,string>.Success(parent + name);
+
         return Result<string,string>.Success(parent + "/" + name);
     }
 }

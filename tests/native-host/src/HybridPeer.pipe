@@ -24,27 +24,33 @@ public Class HybridPeer {
             if (!opening.Error.tcpTicketConsumed) {
                 var closedTcp = Tcp.Close(connected.handle);
             }
+
             return Result<int,string>.Failure("hybrid probe TLS connect failed: " + opening.Error.code);
         }
 
         var session = opening.Value;
+
         try {
             var request = ByteBuffer.FromUtf8("GET /hybrid HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
             int written = 0;
+
             while (written < request.Length) {
                 var write = Tls.Write(session, request.Slice(written, request.Length - written), token);
                 if (!write.IsSuccess || write.Value < 1 || write.Value > request.Length - written)
                     return Result<int,string>.Failure("hybrid probe request write failed");
+
                 written = written + write.Value;
             }
 
             var response = ByteBuffer.Empty();
+
             while (response.Length < ResponseLimit) {
                 var read = Tls.Read(session, ResponseLimit - response.Length, token);
                 if (!read.IsSuccess)
                     return Result<int,string>.Failure("hybrid probe response read failed: " + read.Error.code);
                 if (read.Value.Length == 0)
                     break;
+
                 response.Append(read.Value);
             }
 
@@ -53,12 +59,14 @@ public Class HybridPeer {
             int headerEnd = response.IndexOf(separator, 0);
             if (response.IndexOf(status, 0) != 0 || headerEnd < 0)
                 return Result<int,string>.Failure("hybrid probe expected HTTP 200");
+
             int bodyOffset = headerEnd + separator.Length;
             if (response.Slice(bodyOffset, response.Length - bodyOffset).DecodeUtf8() != "hybrid fixture")
                 return Result<int,string>.Failure("hybrid probe response body changed");
         } finally {
             var released = Tls.Abort(session);
         }
+
         return Result<int,string>.Success(200);
     }
 }

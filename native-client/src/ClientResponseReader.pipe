@@ -17,9 +17,11 @@ public Class ClientResponseReader {
 
     public Result<StreamedResponse,string> Receive(string method, int limit, IHttpBodySink sink, CancellationToken token) {
         var head = ReadHead(token);
+
         while (head.IsSuccess && head.Value.status < 200) {
             if (head.Value.status == 101)
                 return Result<StreamedResponse,string>.Failure("http.transport_failure");
+
             head = ReadHead(token);
         }
 
@@ -37,6 +39,7 @@ public Class ClientResponseReader {
             return Result<StreamedResponse,string>.Cancelled(body.Error);
         if (body.IsFailure)
             return Result<StreamedResponse,string>.Failure(body.Error);
+
         return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, body.Value));
     }
 
@@ -54,6 +57,7 @@ public Class ClientResponseReader {
         var headers = List<ClientHeader>.Empty();
         int length = -1;
         bool chunked = false;
+
         while (true) {
             var line = ReadHeaderLine(token);
             if (line.IsCancelled)
@@ -72,16 +76,21 @@ public Class ClientResponseReader {
                 int candidate = ReadNumber(field.Value.value, 10, 0, field.Value.value.Length);
                 if (candidate < 0 || (length >= 0 && candidate != length))
                     return Result<ClientResponseHead,string>.Failure("http.transport_failure");
+
                 length = candidate;
             }
+
             if (field.Value.name == "transfer-encoding") {
                 if (chunked || !ClientRequestHead.ValidHeaderValue(field.Value.value, true) ||
                     ClientRequestHead.LowerAscii(field.Value.value.DecodeUtf8()) != "chunked")
                     return Result<ClientResponseHead,string>.Failure("http.transport_failure");
+
                 chunked = true;
             }
+
             headers.Add(field.Value);
         }
+
         if (chunked && length >= 0)
             return Result<ClientResponseHead,string>.Failure("http.transport_failure");
 
@@ -97,6 +106,7 @@ public Class ClientResponseReader {
             return TransferExact(head.length, sink, token);
 
         int written = 0;
+
         while (true) {
             if (buffered.Length > limit - written)
                 return Result<int,string>.Failure("http.response_body_limit");
@@ -106,9 +116,11 @@ public Class ClientResponseReader {
                 written = written + count;
                 continue;
             }
+
             var data = try connection.Read(BodyChunkBytes, token);
             if (data.Length == 0)
                 return Result<int,string>.Success(written);
+
             buffered = data;
         }
     }
@@ -116,6 +128,7 @@ public Class ClientResponseReader {
     private Result<int,string> TransferChunks(int limit, IHttpBodySink sink, CancellationToken token) {
         int written = 0;
         var semicolon = ByteBuffer.FromUtf8(";");
+
         while (true) {
             var line = try ReadLine(1024, token);
             int digits = line.IndexOf(semicolon, 0);
@@ -124,6 +137,7 @@ public Class ClientResponseReader {
             } else if (!ClientRequestHead.ValidHeaderValue(line.Slice(digits + 1, line.Length - digits - 1), true)) {
                 return Result<int,string>.Failure("http.transport_failure");
             }
+
             int length = ReadNumber(line, 16, 0, digits);
             if (length < 0)
                 return Result<int,string>.Failure("http.transport_failure");
@@ -145,25 +159,30 @@ public Class ClientResponseReader {
                 return Result<int,string>.Success(written);
             if (!CountHeader())
                 return Result<int,string>.Failure("http.response_header_limit");
+
             var field = try ParseHeader(trailer);
         }
     }
 
     private Result<int,string> TransferExact(int length, IHttpBodySink sink, CancellationToken token) {
         int written = 0;
+
         while (written < length) {
             if (buffered.Length == 0) {
                 var data = try connection.Read(BodyChunkBytes, token);
                 if (data.Length == 0)
                     return Result<int,string>.Failure("http.transport_failure");
+
                 buffered = data;
             }
+
             int count = length - written;
             if (count > buffered.Length)
                 count = buffered.Length;
             try AcceptBytes(count, sink, token);
             written = written + count;
         }
+
         return Result<int,string>.Success(written);
     }
 
@@ -175,6 +194,7 @@ public Class ClientResponseReader {
 
     private Result<ByteBuffer,string> ReadExact(int length, CancellationToken token) {
         var body = ByteBuffer.Empty();
+
         while (body.Length < length) {
             if (buffered.Length == 0) {
                 var data = connection.Read(4096, token);
@@ -182,14 +202,17 @@ public Class ClientResponseReader {
                     return data;
                 if (data.Value.Length == 0)
                     return Result<ByteBuffer,string>.Failure("http.transport_failure");
+
                 buffered = data.Value;
             }
+
             int count = length - body.Length;
             if (count > buffered.Length)
                 count = buffered.Length;
             body.Append(buffered.Slice(0, count));
             buffered = buffered.Slice(count, buffered.Length - count);
         }
+
         return Result<ByteBuffer,string>.Success(body);
     }
 
@@ -208,13 +231,16 @@ public Class ClientResponseReader {
                 buffered = buffered.Slice(end + 2, buffered.Length - end - 2);
                 return Result<ByteBuffer,string>.Success(line);
             }
+
             if (end >= 0 || buffered.Length >= budget)
                 return Result<ByteBuffer,string>.Failure("http.response_header_limit");
+
             var data = connection.Read(4096, token);
             if (!data.IsSuccess)
                 return data;
             if (data.Value.Length == 0)
                 return Result<ByteBuffer,string>.Failure("http.transport_failure");
+
             buffered.Append(data.Value);
         }
     }
@@ -227,10 +253,12 @@ public Class ClientResponseReader {
     private static pure int ParseStatus(ByteBuffer line) {
         if (line.Length < 12 || !ClientRequestHead.ValidHeaderValue(line.Slice(0, 12), true))
             return -1;
+
         string prefix = line.Slice(0, 9).DecodeUtf8();
         if ((prefix != "HTTP/1.1 " && prefix != "HTTP/1.0 ") ||
             (line.Length > 12 && line.At(12) != 32u))
             return -1;
+
         return ReadNumber(line, 10, 9, 12);
     }
 
@@ -238,15 +266,18 @@ public Class ClientResponseReader {
         int colon = line.IndexOf(ByteBuffer.FromUtf8(":"), 0);
         if (colon <= 0)
             return Result<ClientHeader,string>.Failure("http.invalid_response_header");
+
         var key = line.Slice(0, colon);
         if (!ClientRequestHead.ValidHeaderValue(key, true))
             return Result<ClientHeader,string>.Failure("http.invalid_response_header");
+
         string name = key.DecodeUtf8();
         if (!ClientRequestHead.IsToken(name))
             return Result<ClientHeader,string>.Failure("http.invalid_response_header");
 
         int start = colon + 1;
         int end = line.Length;
+
         while (start < end && (line.At(start) == 32u || line.At(start) == 9u))
             start = start + 1;
         while (end > start && (line.At(end - 1) == 32u || line.At(end - 1) == 9u))
@@ -254,13 +285,16 @@ public Class ClientResponseReader {
         var value = line.Slice(start, end - start);
         if (!ClientRequestHead.ValidHeaderValue(value, false))
             return Result<ClientHeader,string>.Failure("http.invalid_response_header");
+
         return Result<ClientHeader,string>.Success(ClientHeader(ClientRequestHead.LowerAscii(name), value));
     }
 
     private static pure int ReadNumber(ByteBuffer bytes, int radix, int start, int end) {
         if (start == end)
             return -1;
+
         int value = 0;
+
         for (int index = start; index < end; index = index + 1) {
             uint32 byte = bytes.At(index);
             int digit = -1;
@@ -274,8 +308,10 @@ public Class ClientResponseReader {
                 return -1;
             if (value > 576460752303423486)
                 return -1;
+
             value = value * radix + digit;
         }
+
         return value;
     }
 }
