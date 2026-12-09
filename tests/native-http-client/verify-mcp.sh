@@ -8,8 +8,10 @@ set -eu
 
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
+
 credentials="$scratch/credentials"
 mkdir -m 700 "$credentials"
+
 (
     cd "$credentials"
     umask 077
@@ -23,6 +25,7 @@ mkdir -m 700 "$credentials"
         openssl x509 -req -in "$identity.csr" -CA ca.crt -CAkey ca.key -CAcreateserial \
             -days 1 -extfile "$identity.ext" -out "$identity.crt"
     done
+
     openssl x509 -in client.crt -outform DER -out client.der
     sha256sum client.der | cut -d ' ' -f 1 > client.sha256
 )
@@ -35,6 +38,7 @@ smoke() {
 
 smoke
 printf '%s\n' 'Native PipeLang direct MCP smoke passed'
+
 if [ -n "${DOCKPIPE_MCP_WORKFLOW_WORKDIR:-}" ]; then
     store=${DOCKPIPE_GLOBAL_ROOT:-${XDG_DATA_HOME:-"$HOME/.local/share"}/dockpipe}
     store=$(realpath -m -- "$store")

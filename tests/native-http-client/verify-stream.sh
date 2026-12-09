@@ -5,6 +5,7 @@ set -eu
 : "${PIPESERVE_NATIVE_PROOF:?Select the compiled native test directory}"
 scratch=$(mktemp -d)
 server=
+
 cleanup() {
     if [ -n "$server" ]; then
         kill "$server" 2>/dev/null || true
@@ -26,6 +27,7 @@ for mode in length chunked close over; do
         > "$directory/peer.stdout" 2> "$directory/peer.stderr" &
     server=$!
     attempt=0
+
     until [ -s "$directory/ready" ]; do
         if [ "$attempt" -eq 100 ] || ! kill -0 "$server" 2>/dev/null; then
             cat "$directory/peer.stderr" >&2
@@ -65,6 +67,7 @@ for mode in length chunked close over; do
         fi
         test ! -e "$directory/response.parts"
     fi
+
     if ! wait "$server"; then
         cat "$directory/peer.stderr" >&2
         exit 1

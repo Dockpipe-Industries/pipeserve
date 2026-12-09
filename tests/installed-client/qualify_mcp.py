@@ -36,6 +36,7 @@ def stage(harness, directory):
     revision = subprocess.check_output(["git", "-C", harness, "rev-parse", "HEAD"], text=True).strip()
     if revision != MCP_REVISION:
         raise ValueError("Select the pinned MCP acceptance checkout")
+
     relative = Path("workflows/acceptance/assets/scripts")
     diff = subprocess.check_output(["git", "-C", harness, "status", "--porcelain", "--", relative])
     if diff:
@@ -43,6 +44,7 @@ def stage(harness, directory):
 
     shutil.copytree(harness / relative, directory)
     shutil.copyfile(Path(__file__).with_name("pipeserve_wire.py"), directory / "pipeserve_wire.py")
+
     for name, count in CLIENT_CONTEXTS.items():
         path = directory / name
         source = path.read_text(encoding="utf-8")
@@ -52,11 +54,13 @@ def stage(harness, directory):
             r"\1pipeserve_wire.context(cafile=", source)
         if replacements != count:
             raise ValueError("Pinned MCP certificate context has changed")
+
         source, replacements = re.subn(
             r"\b(tls(?:_context)?)\.load_cert_chain\((?!root / \"server.crt\")",
             r"pipeserve_wire.load_identity(\1, ", source)
         if replacements != count:
             raise ValueError("Pinned MCP client certificate hook has changed")
+
         if name == "mcp_contract.py":
             source = replace_exact(source, OPENER, "        self.opener = pipeserve_wire.Opener(tls_context, preview_bounds)", 1)
         if name == "adapter_contract.py":
@@ -138,9 +142,11 @@ def main():
     parser.add_argument("mcp_checkout", type=Path)
     parser.add_argument("installed_client_request", type=Path)
     args = parser.parse_args()
+
     request = args.installed_client_request.resolve(strict=True)
     catalog = request.with_name("CatalogPeer").resolve(strict=True)
     descriptors = request.with_name("McpDescriptors").resolve(strict=True)
+
     env = {
         **os.environ,
         "PIPE_SERVE_MCP_REQUEST": str(request),
@@ -148,6 +154,7 @@ def main():
         "PIPE_SERVE_MCP_DESCRIPTORS": str(descriptors),
         "PIPE_SERVE_BROWSER_PEER": str(request.with_name("BrowserPeer")),
     }
+
     with tempfile.TemporaryDirectory(prefix="pipeserve-mcp-wire-") as directory:
         scripts = Path(directory) / "scripts"
         stage(args.mcp_checkout.resolve(strict=True), scripts)

@@ -38,6 +38,7 @@ compile() {
     dependencies=$3
     dependency_digest=$4
     project=$5
+
     "$PIPELANG_PREFIX/bin/pipelang" build \
         --project-root "$project" --project-entry "$name.pipe" --source-libraries "$libraries" \
         --sdk-prefix "$PIPELANG_PREFIX" --sdk-manifest "$PIPELANG_PREFIX/share/pipelang-model/sdk-manifest.json" \
@@ -69,6 +70,7 @@ fi
 
 descriptor_project=$(CDPATH='' cd -- "$root/../native-mcp-descriptors" && pwd)
 descriptor_references="$PIPESERVE_NATIVE_PROOF/descriptor-references.json"
+
 jq -n --arg sdk "$PIPELANG_SDK_SHA256" \
     --arg crypto "$PIPELANG_CRYPTO_LIBRARY" --arg crypto_pin "$PIPELANG_CRYPTO_LIBRARY_SHA256" '
     {
