@@ -2,6 +2,7 @@
 module PipeServe.McpReplay;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Networking;
 
 /// <summary>Reconciles an approved run across its results, event history, and broker
@@ -29,7 +30,9 @@ public Class ReplayRun {
     }
 
     private Result<int,string> Verify(ReviewedRun run, bool artifact, CancellationToken token) {
-        string reference = "{\"run_id\":" + (try ReplayJson.Quote(run.id)) + "}";
+        string reference = try WireJson.Object([
+            WireJson.Text("run_id", run.id)
+        ], token);
         string route = "/api/v1/runs/" + run.id;
         try FirstEvent(reference, run.id, token);
         try Reconcile(run, reference, route, token);
@@ -61,12 +64,17 @@ public Class ReplayRun {
 
     /// <summary>Checks that polling and alternate views converge on the recorded
     /// execution.</summary>
-    private Result<void,string> Reconcile(ReviewedRun run, string reference, string route, CancellationToken token) {
+    private Result<void,string> Reconcile(ReviewedRun run,
+        string reference,
+        string route,
+        CancellationToken token) {
         try rpc.Negotiate(token);
         int approvalDocument = try json.Open();
 
         try {
-            string input = "{\"revision_id\":" + (try ReplayJson.Quote(run.revision)) + "}";
+            string input = try WireJson.Object([
+                WireJson.Text("revision_id", run.revision)
+            ], token);
             var review = try rpc.LegacyTool(approvalDocument, "dockpipe.approval.status", input, token);
             if ((try Text(review, "status")) != "consumed" || (try Text(review, "run_id")) != run.id)
                 return Result<void,string>.Failure("reconnected client could not reconcile approval consumption");
@@ -98,7 +106,10 @@ public Class ReplayRun {
         }
     }
 
-    private Result<void,string> AwaitResult(string id, string reference, string route, CancellationToken token) {
+    private Result<void,string> AwaitResult(string id,
+        string reference,
+        string route,
+        CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(15000);
 
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
@@ -145,7 +156,10 @@ public Class ReplayRun {
     }
 
     private Result<void,string> VerifyEvents(string id, string route, CancellationToken token) {
-        string input = "{\"run_id\":" + (try ReplayJson.Quote(id)) + ",\"after\":1}";
+        string input = try WireJson.Object([
+            WireJson.Text("run_id", id),
+            WireJson.Number("after", 1)
+        ], token);
         string eventsRoute = route + "/events?after=1";
         try rpc.Unauthorized("GET", eventsRoute, "", token);
 
@@ -169,9 +183,14 @@ public Class ReplayRun {
 
     private Result<void,string> VerifyBroker(ReviewedRun run, bool artifact, CancellationToken token) {
         string route = "/api/v1/capabilities/dockpipe.run.monitor";
-        string id = try ReplayJson.Quote(run.id);
-        string input = "{\"run_id\":" + id + ",\"summary\":true}";
-        try rpc.Unauthorized("POST", route, "{\"run_id\":" + id + "}", token);
+        string id = run.id;
+        string input = try WireJson.Object([
+            WireJson.Text("run_id", id),
+            WireJson.Flag("summary", true)
+        ], token);
+        try rpc.Unauthorized("POST", route, (try WireJson.Object([
+            WireJson.Text("run_id", id)
+        ], token)), token);
         int document = try json.Open();
 
         try {
@@ -197,14 +216,18 @@ public Class ReplayRun {
             }
 
             if (!artifact)
-                try VerifyFullBroker(summary, route, "{\"run_id\":" + id + "}", token);
+                try VerifyFullBroker(summary, route, (try WireJson.Object([
+                    WireJson.Text("run_id", id)
+                ], token)), token);
             return Result<void,string>.Success();
         } finally {
             json.Close(document);
         }
     }
 
-    private Result<void,string> VerifyBrokerTarget(ByteBuffer planned, JsonNode summary, CancellationToken token) {
+    private Result<void,string> VerifyBrokerTarget(ByteBuffer planned,
+        JsonNode summary,
+        CancellationToken token) {
         int document = try json.Open();
 
         try {
@@ -240,7 +263,10 @@ public Class ReplayRun {
         }
     }
 
-    private Result<void,string> VerifyFullBroker(JsonNode summary, string route, string input, CancellationToken token) {
+    private Result<void,string> VerifyFullBroker(JsonNode summary,
+        string route,
+        string input,
+        CancellationToken token) {
         int mcpDocument = try json.Open();
 
         try {
@@ -300,7 +326,8 @@ public Class ReplayRun {
         }
     }
 
-    private Result<string,string> Text(JsonNode object, string name) => json.Text(try json.Member(object, name));
+    private Result<string,string> Text(JsonNode object,
+        string name) => json.Text(try json.Member(object, name));
 
     private Result<bool,string> NumberIs(JsonNode object, string name, string expected) {
         var value = try json.Member(object, name);

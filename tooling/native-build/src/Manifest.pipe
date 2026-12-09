@@ -47,21 +47,4 @@ public Class Manifest {
         try reader.AppendDocument(document, bytes);
         return reader.CompleteDocument(document, token);
     }
-
-    public static Result<string,string> Quote(string value) {
-        var input = ByteBuffer.FromUtf8(value);
-        var quoted = ByteBuffer.FromUtf8("\"");
-
-        for (int index = 0; index < input.Length; index = index + 1) {
-            uint32 code = input.At(index);
-            if (code < 32u)
-                return Result<string,string>.Failure("control character in manifest value");
-            if (code == 34u || code == 92u)
-                quoted.Add(92u);
-            quoted.Add(code);
-        }
-
-        quoted.Add(34u);
-        return Result<string,string>.Success(quoted.DecodeUtf8());
-    }
 }

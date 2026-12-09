@@ -2,6 +2,7 @@
 module PipeServe.McpRegistry;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Processes;
 import PipeServe.McpFixtureSupport;
 
@@ -14,12 +15,6 @@ public Class RegistryControls {
         + "    client_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
         + "    client_token_hash: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
         + "    grants:\n      - feature: files.read\n        roots: [documents]\n";
-    private const string InventoryPrefix = "\"inventory\":{\"schema\":\"dockpipe.dependency.inventory/v1\","
-        + "\"provider\":{\"id\":\"fixture\",\"version\":\"1.0.0\"},\"machine\":\"local\",\"observed_at\":";
-    private const string InventorySuffix = ",\"observations\":[{\"id\":\"tool\",\"dependency\":\"tool\",\"location\":\"/fixture/tool\",\"method\":\"fixture\","
-        + "\"installed_version\":\"1.0.0\",\"active_version\":\"1.0.0\",\"active_state\":\"running\","
-        + "\"assessment\":{\"status\":\"affected\",\"advisory_url\":\"https://example.invalid/advisory\","
-        + "\"fixed_version\":\"2.0.0\",\"reason\":\"\"}}],\"gaps\":[]}";
 
     private JsonReader reader;
     private FixtureJson json;
@@ -81,10 +76,13 @@ public Class RegistryControls {
 
         try {
             string tool = "dockpipe.dependency.provider.inspect";
-            string input = "{\"resolver\":\"fixture.provider\"}";
+            string input = try WireJson.Object([
+                WireJson.Text("resolver", "fixture.provider")
+            ], token);
             var result = try wire.Tool(providerDocument, tool, input, token);
-            var identity = try json.Render(result, token);
-            if (identity.DecodeUtf8() != "{\"id\":\"fixture.provider\",\"version\":\"1.0.0\"}")
+            if (try reader.Count(result) != 2 ||
+                (try Text(result, "id")) != "fixture.provider" ||
+                (try Text(result, "version")) != "1.0.0")
                 return Result<void,string>.Failure("dependency inventory provider identity changed");
 
             try MatchRest(result, tool, input, token);
@@ -99,12 +97,12 @@ public Class RegistryControls {
             clock.stdout.Length != 21 || clock.stdout.At(20) != 10u)
             return Result<void,string>.Failure("fixture inventory timestamp did not produce UTC");
 
-        string inventory = InventoryPrefix + (try FixtureJson.Quote(clock.stdout.Slice(0, 20).DecodeUtf8())) + InventorySuffix;
+        string inventory = try Inventory(clock.stdout.Slice(0, 20).DecodeUtf8(), token);
         int assessmentDocument = try json.Open();
 
         try {
             string tool = "dockpipe.dependency.assess";
-            string input = "{" + inventory + "}";
+            string input = try WireJson.Object([WireJson.Value("inventory", inventory)], token);
             var result = try wire.Tool(assessmentDocument, tool, input, token);
             var affected = try json.Render(try json.Member(result, "affected"), token);
             if (affected.DecodeUtf8() != "1")
@@ -119,7 +117,10 @@ public Class RegistryControls {
 
         try {
             string tool = "dockpipe.dependency.plan";
-            string input = "{" + inventory + ",\"pin\":\"1.0.0\"}";
+            string input = try WireJson.Object([
+                WireJson.Value("inventory", inventory),
+                WireJson.Text("pin", "1.0.0")
+            ], token);
             var plan = try wire.Tool(planDocument, tool, input, token);
             var step = try reader.At(try json.Member(plan, "steps"), 0);
             if (!(try reader.BoolValue(try json.Member(plan, "dry_run"))) ||
@@ -132,11 +133,45 @@ public Class RegistryControls {
         }
     }
 
+    private static Result<string,string> Inventory(string timestamp, CancellationToken token) {
+        string provider = try WireJson.Object([
+            WireJson.Text("id", "fixture"),
+            WireJson.Text("version", "1.0.0")
+        ], token);
+        string assessment = try WireJson.Object([
+            WireJson.Text("status", "affected"),
+            WireJson.Text("advisory_url", "https://example.invalid/advisory"),
+            WireJson.Text("fixed_version", "2.0.0"),
+            WireJson.Text("reason", "")
+        ], token);
+        string observation = try WireJson.Object([
+            WireJson.Text("id", "tool"),
+            WireJson.Text("dependency", "tool"),
+            WireJson.Text("location", "/fixture/tool"),
+            WireJson.Text("method", "fixture"),
+            WireJson.Text("installed_version", "1.0.0"),
+            WireJson.Text("active_version", "1.0.0"),
+            WireJson.Text("active_state", "running"),
+            WireJson.Value("assessment", assessment)
+        ], token);
+        string observations = try WireJson.ArrayValue([WireJson.Value("", observation)], token);
+        return WireJson.Object([
+            WireJson.Text("schema", "dockpipe.dependency.inventory/v1"),
+            WireJson.Value("provider", provider),
+            WireJson.Text("machine", "local"),
+            WireJson.Text("observed_at", timestamp),
+            WireJson.Value("observations", observations),
+            WireJson.Value("gaps", "[]")
+        ], token);
+    }
+
     private Result<void,string> ProcessActivity(CancellationToken token) {
         int listDocument = try json.Open();
 
         try {
-            var page = try wire.Tool(listDocument, "dockpipe.system.processes.list", "{\"limit\":1}", token);
+            var page = try wire.Tool(listDocument, "dockpipe.system.processes.list", (try WireJson.Object([
+                WireJson.Number("limit", 1)
+            ], token)), token);
             var processes = try json.Member(page, "processes");
             if (try reader.Count(processes) == 0)
                 return Result<void,string>.Failure("serving host process page was empty");
@@ -144,7 +179,10 @@ public Class RegistryControls {
             var process = try reader.At(processes, 0);
             var pid = try json.Render(try json.Member(process, "pid"), token);
             var start = try json.Render(try json.Member(process, "start_token"), token);
-            string input = "{\"pid\":" + pid.DecodeUtf8() + ",\"start_token\":" + start.DecodeUtf8() + "}";
+            string input = try WireJson.Object([
+                WireJson.Value("pid", pid.DecodeUtf8()),
+                WireJson.Value("start_token", start.DecodeUtf8())
+            ], token);
             int restDocument = try json.Open();
 
             try {
@@ -171,8 +209,8 @@ public Class RegistryControls {
 
         try {
             var sessions = try wire.Tool(sessionsDocument, "dockpipe.session.list", "{}", token);
-            var encoded = try json.Render(sessions, token);
-            if (encoded.DecodeUtf8() != "{\"sessions\":[]}")
+            if (try reader.Count(sessions) != 1 ||
+                try reader.Count(try json.Member(sessions, "sessions")) != 0)
                 return Result<void,string>.Failure("scoped session inventory was not empty");
 
             return Result<void,string>.Success();
@@ -187,11 +225,12 @@ public Class RegistryControls {
         string initial = try FixtureDigest.Hash(contents, token);
         try File.WriteBytesAtomic(path, contents, 4096, token);
 
-        string reference = "{\"path\":\"access-matrix-fixture.yaml\"}";
+        var reference = new AccessReference { path = "access-matrix-fixture.yaml" };
+        string inspect = try EncodeReference(reference, token);
         int matrixDocument = try json.Open();
 
         try {
-            var matrix = try wire.Tool(matrixDocument, "dockpipe.environment.access.inspect", reference, token);
+            var matrix = try wire.Tool(matrixDocument, "dockpipe.environment.access.inspect", inspect, token);
             var encoded = try json.Render(matrix, token);
             var credential = ByteBuffer.FromUtf8("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
             if ((try Text(matrix, "sha256")) != initial || encoded.IndexOf(credential, 0) >= 0)
@@ -200,9 +239,10 @@ public Class RegistryControls {
             json.Close(matrixDocument);
         }
 
-        string grants = "[{\"feature\":\"files.read\",\"roots\":[\"new-root\"]}]";
-        string input = "{\"reference\":" + reference + ",\"sha256\":" + (try FixtureJson.Quote(initial))
-            + ",\"edits\":[{\"index\":0,\"grants\":" + grants + "}]}";
+        var grant = new AccessGrant { feature = "files.read", roots = ["new-root"] };
+        var edit = new AccessEdit { index = 0, grants = [grant] };
+        var request = new AccessPreview { reference = reference, sha256 = initial, edits = [edit] };
+        string input = try EncodePreview(request, token);
         int previewDocument = try json.Open();
 
         try {
@@ -210,8 +250,14 @@ public Class RegistryControls {
             var preview = try wire.Tool(previewDocument, tool, input, token);
             var proposed = try json.Member(preview, "proposed");
             var first = try reader.At(try json.Member(proposed, "rules"), 0);
-            var edited = try json.Render(try json.Member(first, "grants"), token);
-            if ((try Text(proposed, "sha256")) == initial || edited.DecodeUtf8() != grants)
+            var grants = try json.Member(first, "grants");
+            var actual = try reader.At(grants, 0);
+            var roots = try json.Member(actual, "roots");
+            if ((try Text(proposed, "sha256")) == initial ||
+                try reader.Count(grants) != 1 ||
+                (try Text(actual, "feature")) != grant.feature ||
+                try reader.Count(roots) != 1 ||
+                (try json.Text(try reader.At(roots, 0))) != grant.roots.At(0))
                 return Result<void,string>.Failure("Access Matrix preview returned the wrong grants or hash");
 
             try MatchRest(preview, tool, input, token);
@@ -222,6 +268,30 @@ public Class RegistryControls {
             return Result<void,string>.Success();
         } finally {
             json.Close(previewDocument);
+        }
+    }
+
+    private Result<string,string> EncodeReference(AccessReference request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+
+        try {
+            var codec = new AccessReferenceJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
+        }
+    }
+
+    private Result<string,string> EncodePreview(AccessPreview request, CancellationToken token) {
+        var output = Json.CreateValueOutput(reader, 16384);
+
+        try {
+            var codec = new AccessPreviewJsonCodec(reader, output);
+            var encoded = try codec.Encode(request, false, token);
+            return Result<string,string>.Success(encoded.DecodeUtf8());
+        } finally {
+            Json.ReleaseValueOutput(output);
         }
     }
 
@@ -246,7 +316,10 @@ public Class RegistryControls {
         }
     }
 
-    private Result<void,string> MatchRest(JsonNode node, string name, string input, CancellationToken token) {
+    private Result<void,string> MatchRest(JsonNode node,
+        string name,
+        string input,
+        CancellationToken token) {
         int document = try json.Open();
 
         try {
@@ -257,8 +330,12 @@ public Class RegistryControls {
         }
     }
 
-    private Result<void,string> MatchField(JsonNode left, JsonNode right, string name, CancellationToken token)
+    private Result<void,string> MatchField(JsonNode left,
+        JsonNode right,
+        string name,
+        CancellationToken token)
         => json.Match(try json.Member(left, name), try json.Member(right, name), name, token);
 
-    private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
+    private Result<string,string> Text(JsonNode node,
+        string name) => json.Text(try json.Member(node, name));
 }

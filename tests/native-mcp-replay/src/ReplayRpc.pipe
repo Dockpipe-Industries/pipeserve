@@ -2,6 +2,7 @@
 module PipeServe.McpReplay;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Processes;
 import PipeServe.Client;
 import PipeServe.Client.Native;
@@ -10,9 +11,6 @@ import PipeServe.Client.Native;
 /// under the caller's control.</summary>
 public Class ReplayRpc {
     public const string ModernVersion = "2026-07-28";
-    private const string ModernMetadata = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
-        + "\"io.modelcontextprotocol/clientInfo\":{\"name\":\"dockpipe-modern-fixture\",\"version\":\"1\"},"
-        + "\"io.modelcontextprotocol/clientCapabilities\":{}}";
 
     private JsonReader reader;
     private ReplayJson json;
@@ -39,13 +37,14 @@ public Class ReplayRpc {
     }
 
     /// <summary>Invokes a modern MCP operation with its protocol metadata.</summary>
-    public Result<JsonNode,string> Modern(int document, string method, string tool, string parameters, CancellationToken token) {
+    public Result<JsonNode,string> Modern(int document,
+        string method,
+        string tool,
+        string parameters,
+        CancellationToken token) {
         string path = workspace + "/rpc-request.json";
         string resultPath = workspace + "/rpc-response.json";
-        if (parameters == "{}")
-            parameters = "{" + ModernMetadata + "}";
-        else
-            parameters = WithModernMetadata(parameters);
+        parameters = try WithModernMetadata(parameters, token);
 
         try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(parameters), 16384, token);
         try RunWorker(["modern-rpc", origin, caller, credentials, method, tool, path, resultPath], token);
@@ -63,20 +62,36 @@ public Class ReplayRpc {
         return Result<JsonNode,string>.Success(result);
     }
 
-    public Result<JsonNode,string> ModernTool(int document, string tool, string arguments, CancellationToken token) {
-        string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
+    public Result<JsonNode,string> ModernTool(int document,
+        string tool,
+        string arguments,
+        CancellationToken token) {
+        var writer = new McpRequestJson(reader);
+        string parameters = try writer.Tool(tool, arguments, token);
         var result = try Modern(document, "tools/call", tool, parameters, token);
         return Structured(result);
     }
 
-    private static pure string WithModernMetadata(string parameters) {
-        var bytes = ByteBuffer.FromUtf8(parameters);
-        return "{" + ModernMetadata + "," + bytes.Slice(1, bytes.Length - 1).DecodeUtf8();
+    private static Result<string,string> WithModernMetadata(string parameters, CancellationToken token) {
+        string client = try WireJson.Object([
+            WireJson.Text("name", "dockpipe-modern-fixture"),
+            WireJson.Text("version", "1")
+        ], token);
+        string metadata = try WireJson.Object([
+            WireJson.Text("io.modelcontextprotocol/protocolVersion", ModernVersion),
+            WireJson.Value("io.modelcontextprotocol/clientInfo", client),
+            WireJson.Value("io.modelcontextprotocol/clientCapabilities", "{}")
+        ], token);
+        return WireJson.WithField(parameters, "_meta", metadata, token);
     }
 
     /// <summary>Invokes a legacy MCP tool using the negotiated session.</summary>
-    public Result<JsonNode,string> LegacyTool(int document, string tool, string arguments, CancellationToken token) {
-        string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
+    public Result<JsonNode,string> LegacyTool(int document,
+        string tool,
+        string arguments,
+        CancellationToken token) {
+        var writer = new McpRequestJson(reader);
+        string parameters = try writer.Tool(tool, arguments, token);
         string path = workspace + "/rpc-request.json";
         string resultPath = workspace + "/rpc-response.json";
         try File.WriteBytesAtomic(path, ByteBuffer.FromUtf8(parameters), 16384, token);
@@ -88,7 +103,10 @@ public Class ReplayRpc {
 
     /// <summary>Requires the REST request with the fixture's unauthorized identity to be
     /// rejected.</summary>
-    public Result<void,string> Unauthorized(string method, string route, string payload, CancellationToken token) {
+    public Result<void,string> Unauthorized(string method,
+        string route,
+        string payload,
+        CancellationToken token) {
         string keyFile = workspace + "/denied-bearer";
         string path = workspace + "/rest-request.json";
         string resultPath = workspace + "/rest-response.json";
@@ -179,7 +197,9 @@ public Class ReplayRpc {
         return RunWorkerWithDeadline(arguments, 10000, token);
     }
 
-    private Result<void,string> RunWorkerWithDeadline(Array<string> arguments, int timeout, CancellationToken token) {
+    private Result<void,string> RunWorkerWithDeadline(Array<string> arguments,
+        int timeout,
+        CancellationToken token) {
         var result = Process.Run(executable, arguments, workspace, timeout, 16, 1024, token);
         if (result.outcome == ProcessOutcome.Cancelled)
             return Result<void,string>.Cancelled("MCP wire worker cancelled");

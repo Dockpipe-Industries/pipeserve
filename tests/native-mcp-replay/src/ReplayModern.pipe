@@ -2,6 +2,7 @@
 module PipeServe.McpReplay;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Networking;
 
 /// <summary>Exercises negotiated MCP capabilities and the modern workflow execution and monitoring
@@ -78,7 +79,9 @@ public Class ReplayModern {
                 if (cursor == "" || !seen.Add(cursor))
                     return Result<void,string>.Failure("per-request discovery cursor did not advance");
 
-                parameters = "{\"cursor\":" + (try ReplayJson.Quote(cursor)) + "}";
+                parameters = try WireJson.Object([
+                    WireJson.Text("cursor", cursor)
+                ], token);
             } finally {
                 json.Close(document);
             }
@@ -93,7 +96,9 @@ public Class ReplayModern {
         string digest = "";
 
         try {
-            string submitted = "{\"yaml\":\"name: modern-fixture\\nsteps:\\n  - kind: host\\n    cmd: 'printf modern-rest-marker'\\n\"}";
+            string submitted = try WireJson.Object([
+                WireJson.Text("yaml", "name: modern-fixture\nsteps:\n  - kind: host\n    cmd: 'printf modern-rest-marker'\n")
+            ], token);
             var review = try rpc.ModernTool(document, "dockpipe.workflow.validate", submitted, token);
             revision = try ReadText(review, "revision_id");
             digest = try ReadText(review, "digest");
@@ -103,7 +108,10 @@ public Class ReplayModern {
             json.Close(document);
         }
 
-        string input = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+        string input = try WireJson.Object([
+            WireJson.Text("revision_id", revision),
+            WireJson.Text("digest", digest)
+        ], token);
         int approvalDocument = try Open();
         string approval = "";
 
@@ -117,9 +125,12 @@ public Class ReplayModern {
         int runDocument = try Open();
 
         try {
-            string request = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"target\":\"local\","
-                + "\"approval_id\":" + (try ReplayJson.Quote(approval))
-                + ",\"idempotency_key\":\"pipeserve-native-modern-run\"}";
+            string request = try WireJson.Object([
+                WireJson.Text("revision_id", revision),
+                WireJson.Text("target", "local"),
+                WireJson.Text("approval_id", approval),
+                WireJson.Text("idempotency_key", "pipeserve-native-modern-run")
+            ], token);
             var started = try rpc.ModernTool(runDocument, "dockpipe.workflow.run", request, token);
             return ReadText(started, "id");
         } finally {
@@ -128,7 +139,9 @@ public Class ReplayModern {
     }
 
     private Result<int,string> Monitor(string runId, CancellationToken token) {
-        string reference = "{\"run_id\":" + (try ReplayJson.Quote(runId)) + "}";
+        string reference = try WireJson.Object([
+            WireJson.Text("run_id", runId)
+        ], token);
         var deadline = Tcp.DeadlineAfter(10000);
 
         for (int attempt = 0; attempt < 160 && Tcp.DeadlineAfter(1).deadline < deadline.deadline; attempt = attempt + 1) {
@@ -160,7 +173,10 @@ public Class ReplayModern {
         int document = try Open();
 
         try {
-            string request = "{\"run_id\":" + (try ReplayJson.Quote(runId)) + ",\"summary\":true}";
+            string request = try WireJson.Object([
+                WireJson.Text("run_id", runId),
+                WireJson.Flag("summary", true)
+            ], token);
             var content = try rpc.ModernTool(document, "dockpipe.run.monitor", request, token);
             var result = try json.Member(content, "result");
             if ((try ReadText(result, "id")) != runId || (try ReadText(result, "status")) != "success")

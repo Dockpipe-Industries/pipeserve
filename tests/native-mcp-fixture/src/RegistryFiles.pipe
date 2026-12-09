@@ -2,6 +2,7 @@
 module PipeServe.McpRegistry;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeServe.McpFixtureSupport;
 
 /// <summary>Checks file metadata, search, paging, edits, and revision checks through the registry
@@ -48,7 +49,10 @@ public Class RegistryFiles {
     }
 
     private Result<void,string> ReadAndSearch(ByteBuffer expected, CancellationToken token) {
-        string read = "{\"action\":\"read\",\"path\":\"" + SmallFile + "\"}";
+        string read = try WireJson.Object([
+            WireJson.Text("action", "read"),
+            WireJson.Text("path", SmallFile)
+        ], token);
         int mcpDocument = try json.Open();
         string revision = "";
 
@@ -71,15 +75,24 @@ public Class RegistryFiles {
             json.Close(mcpDocument);
         }
 
-        string find = "{\"action\":\"find\",\"path\":\"" + SmallFile + "\",\"revision\":"
-            + (try FixtureJson.Quote(revision)) + ",\"search\":{\"query\":\"ADAPTER\"}}";
+        string find = try WireJson.Object([
+            WireJson.Text("action", "find"),
+            WireJson.Text("path", SmallFile),
+            WireJson.Text("revision", revision),
+            WireJson.Value("search", try WireJson.Object([
+                WireJson.Text("query", "ADAPTER")
+            ], token))
+        ], token);
         int searchDocument = try json.Open();
 
         try {
             var mcp = try wire.Tool(searchDocument, Reader, find, token);
-            var matches = try json.Render(try json.Member(mcp, "matches"), token);
+            var matches = try json.Member(mcp, "matches");
+            var match = try reader.At(matches, 0);
             var range = try json.Member(mcp, "range");
-            if (matches.DecodeUtf8() != "[{\"length\":7,\"offset\":9}]" ||
+            if (try reader.Count(matches) != 1 || try reader.Count(match) != 2 ||
+                try reader.Int64Value(try json.Member(match, "length")) != 7 ||
+                try reader.Int64Value(try json.Member(match, "offset")) != 9 ||
                 !(try reader.BoolValue(try json.Member(range, "done"))) || (try reader.FindMember(mcp, "content")).HasValue)
                 return Result<void,string>.Failure("literal search changed its match or returned file data");
 
@@ -113,8 +126,12 @@ public Class RegistryFiles {
         int pages = 0;
 
         while (offset < original.Length && pages < 16) {
-            read = "{\"action\":\"read-chunk\",\"path\":\"" + BinaryFile + "\",\"revision\":"
-                + (try FixtureJson.Quote(revision)) + ",\"offset\":" + string.FromInt(offset) + "}";
+            read = try WireJson.Object([
+                WireJson.Text("action", "read-chunk"),
+                WireJson.Text("path", BinaryFile),
+                WireJson.Text("revision", revision),
+                WireJson.Number("offset", offset)
+            ], token);
             int count = try CheckChunk(original, offset, revision, read, token);
             offset = offset + count;
             pages = pages + 1;
@@ -131,7 +148,10 @@ public Class RegistryFiles {
         int document = try json.Open();
 
         try {
-            var stat = try wire.Tool(document, Reader, "{\"action\":\"stat\",\"path\":\"" + BinaryFile + "\"}", token);
+            var stat = try wire.Tool(document, Reader, (try WireJson.Object([
+                WireJson.Text("action", "stat"),
+                WireJson.Text("path", BinaryFile)
+            ], token)), token);
             try Number(try json.Member(stat, "metadata"), "size", bytes.Length);
             if ((try Text(stat, "revision")) != digest)
                 return Result<string,string>.Failure("MCP file metadata changed the binary fixture revision");
@@ -171,7 +191,10 @@ public Class RegistryFiles {
         }
     }
 
-    private Result<JsonNode,string> GetChunk(int document, string input, bool mcp, CancellationToken token) {
+    private Result<JsonNode,string> GetChunk(int document,
+        string input,
+        bool mcp,
+        CancellationToken token) {
         if (mcp)
             return wire.Tool(document, Reader, input, token);
 
@@ -185,8 +208,18 @@ public Class RegistryFiles {
         ByteBuffer original,
         string lastRead,
         CancellationToken token) {
-        string input = "{\"action\":\"patch\",\"path\":\"" + BinaryFile + "\",\"revision\":"
-            + (try FixtureJson.Quote(revision)) + ",\"patches\":[{\"offset\":70000,\"delete\":3,\"content\":\"AERvY2tQaXBl/w==\"}]}";
+        string input = try WireJson.Object([
+            WireJson.Text("action", "patch"),
+            WireJson.Text("path", BinaryFile),
+            WireJson.Text("revision", revision),
+            WireJson.Value("patches", try WireJson.ArrayValue([
+                WireJson.Value("", try WireJson.Object([
+                    WireJson.Number("offset", 70000),
+                    WireJson.Number("delete", 3),
+                    WireJson.Text("content", "AERvY2tQaXBl/w==")
+                ], token))
+            ], token))
+        ], token);
         var updated = original.Slice(0, 70000);
         updated.Add(0u);
         updated.Append(ByteBuffer.FromUtf8("DockPipe"));
@@ -224,7 +257,10 @@ public Class RegistryFiles {
         }
     }
 
-    private Result<void,string> MatchRest(JsonNode node, string name, string input, CancellationToken token) {
+    private Result<void,string> MatchRest(JsonNode node,
+        string name,
+        string input,
+        CancellationToken token) {
         int document = try json.Open();
 
         try {
@@ -235,7 +271,8 @@ public Class RegistryFiles {
         }
     }
 
-    private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
+    private Result<string,string> Text(JsonNode node,
+        string name) => json.Text(try json.Member(node, name));
 
     private Result<void,string> Number(JsonNode node, string name, int expected) {
         var field = try json.Member(node, name);

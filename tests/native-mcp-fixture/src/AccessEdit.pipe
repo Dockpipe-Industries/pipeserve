@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpRegistry;
+
+import PipeLang.Json;
+
+/// <summary>Replaces the grants on one indexed access rule.</summary>
+public Record AccessEdit {
+    public int index;
+    public List<AccessGrant> grants;
+}

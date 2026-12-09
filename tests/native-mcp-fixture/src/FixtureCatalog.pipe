@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.McpFixture;
 
+import PipeServe.ReplayJson;
+
 import PipeServe.McpFixtureSupport;
 import PipeLang.Networking;
 import PipeLang.Processes;
@@ -28,8 +30,20 @@ public Class FixtureCatalog {
             return Result<void,string>.Failure("MCP workflow archive failed its SHA-256 pin");
 
         try File.WriteBytesAtomic(directory + "/" + Filename, content, MaximumArchiveBytes, token);
-        string manifest = "{\"schema\":1,\"packages\":{\"workflows\":[{\"name\":\"dockpipe-mcp\",\"version\":\"0.1.0\","
-            + "\"tarball\":\"" + Filename + "\",\"sha256\":\"" + digest + "\",\"size_bytes\":" + string.FromInt(content.Length) + "}]}}";
+        string manifest = try WireJson.Object([
+            WireJson.Number("schema", 1),
+            WireJson.Value("packages", try WireJson.Object([
+                WireJson.Value("workflows", try WireJson.ArrayValue([
+                    WireJson.Value("", try WireJson.Object([
+                        WireJson.Text("name", "dockpipe-mcp"),
+                        WireJson.Text("version", "0.1.0"),
+                        WireJson.Text("tarball", Filename),
+                        WireJson.Text("sha256", digest),
+                        WireJson.Number("size_bytes", content.Length)
+                    ], token))
+                ], token))
+            ], token))
+        ], token);
         try File.WriteBytesAtomic(directory + "/catalog.json", ByteBuffer.FromUtf8(manifest), 4096, token);
 
         var startup = Process.Start(peer, [directory, credentials, Filename], directory, ["PATH=/usr/bin:/bin"], 4096, token);
@@ -72,7 +86,10 @@ public Class FixtureCatalog {
 
     /// <summary>Waits for the peer's readiness file before the runtime attempts the catalog
     /// install.</summary>
-    public static Result<string,string> Ready(string path, string directory, int maximum, CancellationToken token) {
+    public static Result<string,string> Ready(string path,
+        string directory,
+        int maximum,
+        CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(5000);
 
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {

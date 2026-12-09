@@ -47,10 +47,10 @@ public Class HostBuild {
             return Result<void,string>.Failure("the installed host prefix must be absolute");
 
         string host = packageRoot + "/share/pipeserve/host";
-        string library = try FixtureBuild.LibraryReference(inputs.repository + "/native-host", host, token);
-        string nativeLibrary = FixtureBuild.SdkReference("PipeLang.Native", inputs.sdkDigest);
+        SourceReference library = try FixtureBuild.LibraryReference(inputs.repository + "/native-host", host, token);
+        SourceReference nativeLibrary = SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest);
         string dispatchReferences = work + "/host-dispatch.json";
-        try WriteReferences(dispatchReferences, nativeLibrary + "," + library, token);
+        try SourceReferenceFile.Write(dispatchReferences, [nativeLibrary, library], token);
 
         string project = inputs.repository + "/tests/native-host";
         try FixtureBuild.CompileFixture(inputs, dispatchReferences, staged, project,
@@ -58,9 +58,9 @@ public Class HostBuild {
         try Command.Execute(staged + "/HostContract", [], work, 10000, token);
 
         string wireReferences = work + "/host-wire.json";
-        string networking = FixtureBuild.SdkReference("PipeLang.Networking", inputs.sdkDigest);
-        string tls = FixtureBuild.SdkReference("PipeLang.Tls", inputs.sdkDigest);
-        try WriteReferences(wireReferences, nativeLibrary + "," + networking + "," + tls + "," + library, token);
+        SourceReference networking = SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest);
+        SourceReference tls = SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest);
+        try SourceReferenceFile.Write(wireReferences, [nativeLibrary, networking, tls, library], token);
         string dependencies = inputs.providerDirectory + "/native.json";
         try FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
             "NativeHostWire", "WireHost", dependencies, inputs.providerDigest, token);
@@ -68,15 +68,10 @@ public Class HostBuild {
             "NativeHostWire", "HybridPeer", dependencies, inputs.providerDigest, token);
 
         string verifierReferences = work + "/host-verifier.json";
-        string processes = FixtureBuild.SdkReference("PipeLang.Processes", inputs.sdkDigest);
-        try WriteReferences(verifierReferences, nativeLibrary + "," + networking + "," + tls + "," + processes, token);
+        SourceReference processes = SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest);
+        try SourceReferenceFile.Write(verifierReferences, [nativeLibrary, networking, tls, processes], token);
         return FixtureBuild.CompileFixture(inputs, verifierReferences, staged,
             inputs.repository + "/tests/native-host-verifier", "NativeHostVerification", "HostWireVerify",
             dependencies, inputs.providerDigest, token);
-    }
-
-    private static Result<void,string> WriteReferences(string output, string libraries, CancellationToken token) {
-        string document = "{\"protocol\":\"pipelang.source-library-references.v1\",\"libraries\":[" + libraries + "]}";
-        return File.WriteBytesAtomic(output, ByteBuffer.FromUtf8(document), 65536, token);
     }
 }
