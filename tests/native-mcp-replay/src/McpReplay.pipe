@@ -18,9 +18,27 @@ public Class McpReplay {
             return ReplayPng.Decode(arguments.At(1), arguments.At(2), parts, token);
         }
 
-        if (arguments.Length == 3 && arguments.At(0) == "png-verify") {
-            int size = try ReplayDigest.Decimal(arguments.At(2));
-            try ReplayPng.VerifyStructure(arguments.At(1), size, token);
+        if (arguments.Length == 6 && arguments.At(0) == "png-crc-window") {
+            int offset = try ReplayDigest.Decimal(arguments.At(2));
+            int count = try ReplayDigest.Decimal(arguments.At(3));
+            return PngCrc.UpdateWindow(arguments.At(1), arguments.At(5), offset, count, arguments.At(4), token);
+        }
+
+        if (arguments.Length == 5 && arguments.At(0) == "png-crc") {
+            int offset = try ReplayDigest.Decimal(arguments.At(2));
+            int count = try ReplayDigest.Decimal(arguments.At(3));
+            return PngCrc.Update(arguments.At(1), offset, count, arguments.At(4), token);
+        }
+
+        if (arguments.Length == 5 && arguments.At(0) == "png-verify-chunks") {
+            int offset = try ReplayDigest.Decimal(arguments.At(3));
+            int count = try ReplayDigest.Decimal(arguments.At(4));
+            return ReplayPng.VerifyChunkBatch(arguments.At(1), arguments.At(2), offset, count, token);
+        }
+
+        if (arguments.Length == 4 && arguments.At(0) == "png-verify") {
+            int size = try ReplayDigest.Decimal(arguments.At(3));
+            try ReplayPng.VerifyStructure(arguments.At(1), arguments.At(2), size, token);
             return Result<int,string>.Success(0);
         }
 

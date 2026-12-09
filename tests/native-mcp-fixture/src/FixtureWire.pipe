@@ -66,6 +66,9 @@ public Class FixtureWire {
             try reader.Kind(id) != JsonKind.Number || (try reader.ScalarSlice(id, 0, try reader.ScalarLength(id))).DecodeUtf8() != "1")
             return Result<JsonNode,string>.Failure("browser call changed its RPC envelope");
 
+        if ((try reader.FindMember(envelope, "error")).HasValue)
+            return Result<JsonNode,string>.Failure("browser call returned a top-level JSON-RPC error");
+
         var result = try json.Member(envelope, "result");
         var failed = try reader.FindMember(result, "isError");
         bool hasError = failed.HasValue && try reader.BoolValue(failed.Value);
@@ -224,9 +227,29 @@ public Class FixtureWire {
         }
 
         // Exclude the final IEND chunk and require the structural check to reject the truncated reference.
-        try ExpectFailure(["png-verify", exchange, string.FromInt(capture.size - 12)], "terminal IEND", token);
+        try ExpectFailure(["png-verify", exchange, executable, string.FromInt(capture.size - 12)], "terminal IEND", token);
+        try VerifyPngChecksum(token);
         try VerifyRejections(exchange, extent, token);
         return Result<void,string>.Success();
+    }
+
+    private Result<void,string> VerifyPngChecksum(CancellationToken token) {
+        // This independently generated 1x1 RGB fixture has its first IDAT byte at offset 41.
+        string check = try Workspace.CreateDirectory(directory, "png-checksum", token);
+        string encoded = check + "/reference.base64";
+        string png = check + "/png-0";
+        var reference = ByteBuffer.FromUtf8("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNYffY9AASOAmjVJJtvAAAAAElFTkSuQmCC");
+        try File.WriteBytesAtomic(encoded, reference, 128, token);
+        try Run(["decode", encoded, png], "69", 3000, token);
+        Array<string> verify = ["png-verify", check, executable, "69"];
+        try Run(verify, "0", 10000, token);
+
+        var original = try File.ReadBytes(png, 69, token);
+        var corrupted = original.Slice(0, 41);
+        corrupted.Add(original.At(41) ^ 1u);
+        corrupted.Append(original.Slice(42, 27));
+        try File.WriteBytesAtomic(png, corrupted, 69, token);
+        return ExpectFailure(verify, "PNG IDAT checksum did not match", token);
     }
 
     private Result<void,string> VerifyRejections(string exchange,
