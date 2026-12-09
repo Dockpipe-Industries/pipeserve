@@ -30,6 +30,7 @@ mkdir -m 700 "$credentials"
     sha256sum client.der | cut -d ' ' -f 1 > client.sha256
 )
 
+# Reuse the fixture identities while switching the client and adapter scenario.
 smoke() {
     result=$("$PIPESERVE_NATIVE_PROOF/McpSmoke" \
         "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$credentials" "$@")

@@ -112,6 +112,7 @@ unit install /usr/bin/cmake --install "$PIPE_SERVE_PROOF/build"
 if [ "$operation" = test ]; then
     if [ "$PIPE_SERVE_TLS_BACKEND" = OpenSSL ] && [ -n "${PIPE_SERVE_POLICY_LINK_SDK:-}" ]; then
         : "${PIPE_SERVE_POLICY_LLC:?Select the native LLVM compiler for the policy test}"
+        # Compile against the installed descriptor to exercise the same source package consumers import.
         policy_source="$PIPE_SERVE_PROOF/install/share/pipeserve/client"
         policy_source_digest=$(sha256sum "$policy_source/library.json" | cut -d' ' -f1)
         policy_link_digest=$(cat "$PIPE_SERVE_POLICY_LINK_SDK/link-sdk.sha256")

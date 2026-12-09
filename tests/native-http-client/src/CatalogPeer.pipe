@@ -4,6 +4,8 @@ module NativeHttpClientProof;
 import PipeLang.Networking;
 import PipeLang.Tls;
 
+/// <summary>Serves the pinned package archive over the local TLS connection used by
+/// replay.</summary>
 public Class CatalogPeer {
     private const int Loopback = 2130706433;
     private const int MaximumHeaderBytes = 16384;

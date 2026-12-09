@@ -39,6 +39,7 @@ class Response(io.BytesIO):
         self.headers = http.client.parse_headers(io.BytesIO(headers + b"\r\n"))
 
 
+# Keep the legacy harness response shape while routing requests through the installed client.
 class Opener:
     def __init__(self, tls, preview_bounds=True, stream=False):
         self.tls = tls
@@ -130,6 +131,7 @@ def catalog_peer(store, credentials, archive_name):
                 peer.wait(timeout=5)
 
 
+# The native descriptor program validates the same raw pages consumed by the harness.
 def descriptor_digests(client):
     executable = os.environ["PIPE_SERVE_MCP_DESCRIPTORS"]
     client.connect()

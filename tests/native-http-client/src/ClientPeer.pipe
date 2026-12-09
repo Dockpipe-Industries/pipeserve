@@ -3,6 +3,8 @@ module NativeHttpClientProof;
 
 import PipeLang.Networking;
 
+/// <summary>Serves deterministic HTTP framing, timeout, and cancellation cases to the outbound
+/// client.</summary>
 public Class ClientPeer {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 2)
@@ -93,6 +95,8 @@ public Class ClientPeer {
         return Write(peer, deadline, response, token);
     }
 
+    /// <summary>Checks the incoming headers and binary body before writing an informational
+    /// response and a chunked final response.</summary>
     private static Result<void,string> Echo(int peer,
         int deadline,
         ByteBuffer request,

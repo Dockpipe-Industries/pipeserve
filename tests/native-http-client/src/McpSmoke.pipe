@@ -5,6 +5,8 @@ import PipeLang.Processes;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Starts a pinned runtime and adapter, then checks the direct MCP wire path using the
+/// installed client.</summary>
 public Class McpSmoke {
     private const string CallerToken = "pipe-native-synthetic-mcp-caller";
     private const string OperatorToken = "pipe-native-synthetic-rest-operator";

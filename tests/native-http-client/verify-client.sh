@@ -63,6 +63,7 @@ finish_peer() {
     peer=
 }
 
+# Each peer binds its own port and publishes readiness before the client connects.
 start_plain() {
     case_directory="$scratch/${2:-$1}"
     mkdir "$case_directory"

@@ -4,6 +4,8 @@ module NativeHttpClientProof;
 import PipeLang.Crypto;
 import PipeLang.Json;
 
+/// <summary>Canonicalizes tool descriptors from a saved discovery page and writes their digests
+/// for the parity harness.</summary>
 public Class McpDescriptors {
     private JsonReader reader;
 
@@ -43,6 +45,8 @@ public Class McpDescriptors {
         }
     }
 
+    /// <summary>Returns the page count and cursor, or verifies the requested descriptor when an
+    /// index is supplied.</summary>
     private Result<int,string> VerifyPage(ByteBuffer page, string directory, int index, CancellationToken token) {
         var limits = new JsonReadLimits { inputBytes = 1048576 };
         int pageDocument = try reader.BeginDocument(limits);

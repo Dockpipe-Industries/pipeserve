@@ -42,6 +42,7 @@ def stage(harness, directory):
     if diff:
         raise ValueError("Pinned MCP acceptance scripts have local modifications")
 
+    # Patch only the staged harness copy. Exact replacement counts detect drift in its transport hooks.
     shutil.copytree(harness / relative, directory)
     shutil.copyfile(Path(__file__).with_name("pipeserve_wire.py"), directory / "pipeserve_wire.py")
 
@@ -120,6 +121,7 @@ signal.signal(signal.SIGTERM, stop_replay)
     path.write_text(source, encoding="utf-8")
 
 
+# Give the harness time to unwind its fixture processes before forcing it to exit.
 def run_replay(script, environment):
     command = [sys.executable, script]
     with subprocess.Popen(command, env=environment) as replay:

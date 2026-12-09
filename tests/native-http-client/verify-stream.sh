@@ -37,6 +37,7 @@ for mode in length chunked close over; do
         sleep 0.02
     done
 
+    # The completion marker is written only after the sink finishes a successful stream.
     if status=$("$PIPESERVE_NATIVE_PROOF/WireRequest" GET "$(cat "$directory/ready")" / stream "$directory" "" "" "" \
             2> "$directory/client.stderr"); then
         test "$mode" != over
