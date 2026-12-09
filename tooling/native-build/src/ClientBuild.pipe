@@ -61,7 +61,7 @@ public Class ClientBuild {
     public static Result<void,string> CompileFixture(BuildInputs inputs, string references, string work, string project,
                                                       string moduleName, string name, string dependencies,
                                                       string dependencyPin, CancellationToken token) {
-        try Command.Execute(inputs.sdk + "/bin/pipelang", [
+        Array<string> compile = [
             "build", "--project-root", project,
             "--project-entry", name + ".pipe", "--source-libraries", references,
             "--sdk-prefix", inputs.sdk, "--sdk-manifest", inputs.sdk + "/share/pipelang-model/sdk-manifest.json",
@@ -70,8 +70,16 @@ public Class ClientBuild {
             "--link-sdk-sha256", inputs.linkDigest, "--llc", inputs.llvm, "--linker", inputs.linker,
             "--entry", moduleName + "." + name + ".Run", "--profile", "release", "--target", "linux-x64",
             "--output", work + "/" + name
-        ], work, 90000, token);
-        return Result<void,string>.Success();
+        ];
+        if (moduleName != "PipeServe.McpReplay")
+            return Command.Execute(inputs.sdk + "/bin/pipelang", compile, work, 90000, token);
+
+        var arguments = Array<string>.Create(compile.Length + 2, "");
+        for (int index = 0; index < compile.Length; index = index + 1)
+            arguments.Set(index, compile.At(index));
+        arguments.Set(compile.Length, "--resource-budget");
+        arguments.Set(compile.Length + 1, project + "/compiler-budget.json");
+        return Command.Execute(inputs.sdk + "/bin/pipelang", arguments, work, 90000, token);
     }
 
     private static Result<void,string> CheckDescriptor(string source, string installed, CancellationToken token) {
