@@ -4,6 +4,8 @@ module PipeServe.McpReplay;
 import PipeLang.Json;
 import PipeLang.Networking;
 
+/// <summary>Reconciles an approved run across its results, event history, and broker
+/// views.</summary>
 public Class ReplayRun {
     private const string Marker = "dockpipe-transport-contract\n";
     private JsonReader reader;
@@ -16,6 +18,8 @@ public Class ReplayRun {
         this.rpc = rpc;
     }
 
+    /// <summary>Reloads the stored start receipt and verifies the same run across the replay
+    /// surfaces.</summary>
     public Result<int,string> VerifyStored(string directory, bool artifact, CancellationToken token) {
         var revision = try File.ReadBytes(directory + "/revision-id", 256, token);
         var id = try File.ReadBytes(directory + "/run-id", 256, token);
@@ -55,6 +59,8 @@ public Class ReplayRun {
         }
     }
 
+    /// <summary>Checks that polling and alternate views converge on the recorded
+    /// execution.</summary>
     private Result<void,string> Reconcile(ReviewedRun run, string reference, string route, CancellationToken token) {
         try rpc.Negotiate(token);
         int approvalDocument = try json.Open();

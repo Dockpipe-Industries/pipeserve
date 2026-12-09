@@ -4,18 +4,22 @@ module PipeServe.Client.Native;
 import PipeLang.Networking;
 import PipeLang.Tls;
 
+/// <summary>Owns the active TCP handle or TLS session for one outbound exchange.</summary>
 public Class ClientConnection {
     private int tcp;
     private int deadline;
     private bool encrypted;
     private TlsSession session = TlsSession(0, 0, "", "", "");
 
+    /// <summary>Takes ownership of a connected TCP handle and its absolute deadline.</summary>
     public ClientConnection(int handle, int expires) {
         tcp = handle;
         deadline = expires;
         encrypted = false;
     }
 
+    /// <summary>Promotes the TCP connection to TLS. The native provider reports whether it took
+    /// ownership of the TCP handle on failure.</summary>
     public Result<void,string> Upgrade(string ip, TlsCredentials credentials, TlsKeyExchange exchange, CancellationToken token) {
         var result = Tls.Connect(tcp, ip, credentials, exchange, token);
         if (!result.IsSuccess) {
@@ -33,6 +37,8 @@ public Class ClientConnection {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Reads up to the requested number of bytes from the active transport. A successful
+    /// empty buffer signals end of stream.</summary>
     public Result<ByteBuffer,string> Read(int maximumBytes, CancellationToken token) {
         if (encrypted) {
             var result = Tls.Read(session, maximumBytes, token);
@@ -55,6 +61,8 @@ public Class ClientConnection {
         return Result<ByteBuffer,string>.Failure("http.transport_failure");
     }
 
+    /// <summary>Sends the entire buffer, advancing by the actual count when the transport accepts
+    /// a partial write.</summary>
     public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
         int offset = 0;
 
@@ -98,6 +106,8 @@ public Class ClientConnection {
         return Result<int,string>.Failure("http.transport_failure");
     }
 
+    /// <summary>Releases whichever transport still owns the connection after the
+    /// exchange.</summary>
     public void Release() {
         if (encrypted) {
             var aborted = Tls.Abort(session);

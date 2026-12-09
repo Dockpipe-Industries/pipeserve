@@ -3,6 +3,8 @@ module PipeServe.Build;
 
 import PipeLang.Json;
 
+/// <summary>Reads bounded JSON manifests and reports invalid structure at the build-tool
+/// boundary.</summary>
 public Class Manifest {
     private JsonReader reader;
 
@@ -36,6 +38,8 @@ public Class Manifest {
         return Result<string,string>.Success(bytes.DecodeUtf8());
     }
 
+    /// <summary>Reads a manifest into the supplied parser document for validation during
+    /// staging.</summary>
     public Result<JsonNode,string> Read(int document,
         string path,
         CancellationToken token) {

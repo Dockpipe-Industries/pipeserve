@@ -5,6 +5,8 @@ import PipeLang.Json;
 import PipeLang.Processes;
 import PipeServe.Client;
 
+/// <summary>Dispatches replay scenarios and bounded worker operations for testing the installed
+/// client's MCP wire behavior.</summary>
 public Class McpReplay {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
 
@@ -171,6 +173,8 @@ public Class McpReplay {
         return Result<int,string>.Success(0);
     }
 
+    /// <summary>Runs the selected legacy workflow phase independently of the other replay
+    /// phases.</summary>
     private Result<int,string> VerifyLegacyPhase(Array<string> arguments, CancellationToken token) {
         var session = try OpenSession(arguments, token);
         string directory = arguments.At(6);

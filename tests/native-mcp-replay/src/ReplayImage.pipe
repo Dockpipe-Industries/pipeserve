@@ -5,6 +5,8 @@ import PipeLang.Json;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Uses installed-client streaming to collect screenshot responses from the REST
+/// surface.</summary>
 public Class ReplayImage {
     private const string BrowserRoute = "/api/v1/capabilities/dockpipe.browser.action";
     private JsonReader reader;
@@ -15,11 +17,15 @@ public Class ReplayImage {
         this.json = new ReplayJson(reader);
     }
 
+    /// <summary>Collects the REST screenshot response in bounded files for later
+    /// comparison.</summary>
     public Result<int,string> CaptureRest(string origin, string bearer, string sessionId, string output, CancellationToken token) {
         string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture\"}}";
         return Send(origin, bearer, input, output, false, token);
     }
 
+    /// <summary>Collects the image response returned by REST navigation for the selected browser
+    /// session.</summary>
     public Result<int,string> NavigateRest(string origin,
         string bearer,
         string sessionId,

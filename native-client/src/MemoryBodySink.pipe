@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Client.Native;
 
+/// <summary>Collects body chunks for the buffered client API.</summary>
 public Class MemoryBodySink : IHttpBodySink {
     private ByteBuffer bytes = ByteBuffer.Empty();
 
+    /// <summary>Appends a chunk after checking cancellation so it can leave the accumulated body
+    /// intact when cancelled.</summary>
     public Result<void,string> Write(ByteBuffer chunk, CancellationToken token) {
         if (token.IsCancellationRequested)
             return Result<void,string>.Cancelled("http.cancelled");
@@ -12,5 +15,6 @@ public Class MemoryBodySink : IHttpBodySink {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Returns the body accumulated by successful writes so far.</summary>
     public pure ByteBuffer Bytes() => bytes;
 }

@@ -6,6 +6,8 @@ import PipeLang.Json;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Exports the screenshot manifest and checks that paged screenshot bytes match the
+/// offline PNG reference.</summary>
 public Class ReplayScreenshot {
     public const int ChunkBytes = 16384;
     private const int ReplyLimit = 65536;
@@ -122,6 +124,7 @@ public Class ReplayScreenshot {
         return Result<int,string>.Success(size);
     }
 
+    /// <summary>Collects the requested MCP and REST byte range for later verification.</summary>
     public Result<int,string> FetchChunk(ReplaySession session,
         string origin,
         string bearer,
@@ -186,6 +189,8 @@ public Class ReplayScreenshot {
         }
     }
 
+    /// <summary>Compares the saved wire fragments with the corresponding decoded reference
+    /// bytes.</summary>
     public static Result<int,string> CompareChunk(string directory,
         string executable,
         int offset,
@@ -306,6 +311,8 @@ public Class ReplayScreenshot {
     private static pure string ToolArguments(string input)
         => "{\"name\":\"dockpipe.browser.action\",\"arguments\":" + input + "}";
 
+    /// <summary>Reconstructs a PNG byte range from bounded reference parts for exact
+    /// comparison.</summary>
     private static Result<ByteBuffer,string> ReadRange(string directory, int offset, int length, CancellationToken token) {
         var result = ByteBuffer.Empty();
 

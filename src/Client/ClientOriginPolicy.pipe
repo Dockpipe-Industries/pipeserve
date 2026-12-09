@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Client;
 
+/// <summary>Admits numeric IPv4 loopback origins with an explicit port for direct TCP
+/// connections.</summary>
 public model Class ClientOriginPolicy {
     public const int MaximumBytes = 29;
     private const uint32 Dot = 46u;
@@ -8,6 +10,8 @@ public model Class ClientOriginPolicy {
     private const uint32 Zero = 48u;
     private const uint32 Nine = 57u;
 
+    /// <summary>Returns the scheme for a canonical 127/8 origin with a decimal port in the range 1
+    /// to 65535.</summary>
     public pure ClientOrigin Classify(string origin) {
         ClientOrigin scheme = ClientOrigin.Invalid;
         int prefixBytes = 0;

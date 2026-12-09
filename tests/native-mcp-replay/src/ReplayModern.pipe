@@ -4,6 +4,8 @@ module PipeServe.McpReplay;
 import PipeLang.Json;
 import PipeLang.Networking;
 
+/// <summary>Exercises negotiated MCP capabilities and the modern workflow execution and monitoring
+/// tools.</summary>
 public Class ReplayModern {
     private JsonReader reader;
     private ReplayJson json;

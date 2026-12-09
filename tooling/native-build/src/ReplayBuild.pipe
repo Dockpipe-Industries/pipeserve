@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Builds replay fixtures against admitted installed client sources and the pinned crypto
+/// and TLS inputs.</summary>
 public Class ReplayBuild {
+    /// <summary>Builds replay and its bounded worker entry points in the qualification staging
+    /// directory.</summary>
     public static Result<void,string> Compile(BuildInputs inputs,
         List<string> values,
         string work,

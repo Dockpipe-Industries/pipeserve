@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.McpFixture;
 
+/// <summary>Identifies the open browser target and carries the request needed to close it during
+/// cleanup.</summary>
 public Record BrowserHandle {
     public string id;
     public string target;

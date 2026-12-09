@@ -3,8 +3,12 @@ module PipeServe.Build;
 
 import PipeLang.Processes;
 
+/// <summary>Checks installed outbound TLS with disposable identities and provider-specific key
+/// exchange behavior.</summary>
 public Class TlsQualification {
 
+    /// <summary>Exercises trusted, untrusted, and incorrect client identities, plus hybrid
+    /// negotiation when selected.</summary>
     public static Result<void,string> Run(string work, string openssl, bool hybrid, CancellationToken token) {
         string credentials = work + "/credentials";
         try Command.Execute("/usr/bin/mkdir", ["-m", "0700", "--", credentials], work, 3000, token);
@@ -46,6 +50,8 @@ public Class TlsQualification {
             "-CAcreateserial", "-days", "1", "-extfile", extensionFile, "-out", name + ".crt"], directory, 5000, token);
     }
 
+    /// <summary>Uses a stalled peer to verify that TLS negotiation shares the request's time
+    /// budget.</summary>
     private static Result<void,string> HandshakeDeadline(string work, string credentials, CancellationToken token) {
         string directory = work + "/handshake";
         try Command.Execute("/usr/bin/mkdir", ["--", directory], work, 3000, token);

@@ -1,6 +1,7 @@
 .dockpipe/
 /build/
 
+# Local copies of the CI launcher, source references, and qualification traces.
 /.ci-pipeserve-build
 /.ci-pipeserve-build-libraries.json
 /.ci-pipeserve-native.exec

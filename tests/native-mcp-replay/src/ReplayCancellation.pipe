@@ -4,6 +4,8 @@ module PipeServe.McpReplay;
 import PipeLang.Json;
 import PipeLang.Networking;
 
+/// <summary>Verifies cancellation of a live workflow and reconciles its terminal state across MCP
+/// and REST.</summary>
 public Class ReplayCancellation {
     private const string Source = "{\"yaml\":\"name: transport-cancellation\\nsteps:\\n  - kind: host\\n    cmd: |\\n"
         + "      printf 'dockpipe-cancellation-started\\\\n'\\n      sleep 25\\n      printf 'dockpipe-cancellation-missed\\\\n'\\n\"}";
@@ -70,6 +72,7 @@ public Class ReplayCancellation {
         }
     }
 
+    /// <summary>Waits for evidence of worker activity before sending cancellation.</summary>
     private Result<void,string> WaitForLiveLog(string reference, string id, CancellationToken token) {
         var deadline = Tcp.DeadlineAfter(8000);
         int attempt = 0;

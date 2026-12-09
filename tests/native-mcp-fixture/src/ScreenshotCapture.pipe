@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.McpFixtureSupport;
 
+/// <summary>Carries the saved screenshot directory, reference part count, and expected image size
+/// into offline verification.</summary>
 public Record ScreenshotCapture {
     public string directory;
     public int referenceParts;

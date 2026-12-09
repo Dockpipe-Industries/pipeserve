@@ -4,6 +4,8 @@ module NativeHttpClientProof;
 import PipeLang.Networking;
 import PipeServe.Client.Native;
 
+/// <summary>Supplies deterministic response bodies in fixed-length, chunked, and close-delimited
+/// framing.</summary>
 public Class StreamingPeer {
     private const int Loopback = 2130706433;
     private const int ChunkBytes = 65536;
@@ -36,6 +38,8 @@ public Class StreamingPeer {
         return Result<int,string>.Success(0);
     }
 
+    /// <summary>Writes the selected wire framing and can exceed the client cap by one byte to test
+    /// rejection.</summary>
     private static Result<void,string> Respond(int handle, int deadline, string mode, CancellationToken token) {
         var input = ByteBuffer.Empty();
         var delimiter = ByteBuffer.FromUtf8("\r\n\r\n");

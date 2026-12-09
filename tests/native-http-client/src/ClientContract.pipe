@@ -5,7 +5,11 @@ import PipeLang.Networking;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Checks public client outcomes against scripted responses from the qualification
+/// peers.</summary>
 public Class ClientContract {
+    /// <summary>Runs the selected success or failure scenario and checks the public status, body,
+    /// or stable error code.</summary>
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length < 3)
             return Result<int,string>.Failure("expected scenario, origin and target");

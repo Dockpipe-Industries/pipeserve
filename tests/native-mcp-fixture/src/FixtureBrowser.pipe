@@ -5,6 +5,8 @@ import PipeLang.Json;
 import PipeLang.Networking;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Exercises a real Chromium target through the adapter, from provisioning through
+/// screenshot verification and cleanup.</summary>
 public Class FixtureBrowser {
     private const string Action = "dockpipe.browser.action";
 
@@ -78,6 +80,8 @@ public Class FixtureBrowser {
         }
     }
 
+    /// <summary>Collects the live screenshot responses for comparison after the target has been
+    /// closed.</summary>
     private Result<ScreenshotCapture,string> Capture(BrowserHandle browser, CancellationToken token) {
         try VerifyViewport(browser.id, token);
         try Navigate(browser.id, token);
@@ -281,6 +285,7 @@ public Class FixtureBrowser {
         }
     }
 
+    /// <summary>Stops the opened target using the retained cleanup request.</summary>
     private Result<void,string> CloseBrowser(BrowserHandle browser, CancellationToken token) {
         int closeDocument = try json.Open();
 
