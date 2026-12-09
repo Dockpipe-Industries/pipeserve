@@ -294,8 +294,12 @@ the package archive SHA-256 before installing it through its TLS catalog.
 
 Set `PIPESERVE_NATIVE_PROOF` to a fresh path that does not exist, with an
 existing parent directory. Run `sh tests/native-http-client/build.sh mcp-replay`
-against the installed SDK and provider inputs. [The replay parity map](mcp-replay-parity.md) lists
-the fixture arguments and checks exercised by the Linux x64 CI workflow.
+against the installed SDK and provider inputs. To qualify the built fixtures,
+use the [McpFixture commands in the Linux x64 workflow](https://github.com/Dockpipe-Industries/pipeserve/blob/94db9b16fb09bf146f018f99affdee8c4efb6e2b/.github/workflows/ci.yml#L205-L259)
+with the selected runtime, adapter, and workflow archive paths. Substitute
+your `PIPESERVE_NATIVE_PROOF` for the workflow's `proof` directory. The
+[replay parity map](mcp-replay-parity.md) lists the scenario arguments and
+checks.
 
 The Linux x64 native client suite passed with the pinned SDK provider and
 synthetic OpenSSL 3.0 and 3.5 peers. The 3.5 fixture proved the hybrid-only
