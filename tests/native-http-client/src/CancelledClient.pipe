@@ -5,6 +5,8 @@ import PipeLang.Networking;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Checks in-flight cancellation, pre-cancelled requests, and recovery without retained
+/// sockets.</summary>
 public Class CancelledClient {
     public static Result<int,string> Run(CancellationToken token) {
         var bytes = try File.ReadBytes("origin", ClientOriginPolicy.MaximumBytes, token);

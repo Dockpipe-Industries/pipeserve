@@ -3,7 +3,10 @@ module PipeServe.Build;
 
 import PipeLang.Json;
 
+/// <summary>Admits the TLS provider manifest and the native archives used by the linker.</summary>
 public Class Provider {
+    /// <summary>Verifies the pinned descriptor and native inputs for the selected TLS
+    /// provider.</summary>
     public static Result<void,string> Verify(string provider,
         string directory,
         string digest,
@@ -30,6 +33,8 @@ public Class Provider {
         }
     }
 
+    /// <summary>Checks archive entries and file digests before the provider is used by
+    /// compilation.</summary>
     private static Result<void,string> VerifyArchives(Manifest manifest,
         JsonNode root,
         string provider,

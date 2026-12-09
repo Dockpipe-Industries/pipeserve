@@ -4,6 +4,7 @@ module NativeHostWire;
 import PipeLang.Networking;
 import PipeLang.Tls;
 
+/// <summary>Checks that the installed host can exchange HTTP bytes over hybrid TLS.</summary>
 public Class HybridPeer {
     private const int Loopback = 2130706433;
     private const int ResponseLimit = 4096;

@@ -3,7 +3,11 @@ module PipeServe.Build;
 
 import PipeLang.Json;
 
+/// <summary>Validates the PipeLang compiler installation and target link SDK before running either
+/// toolchain.</summary>
 public Class SdkAdmission {
+    /// <summary>Checks the manifest and verifier pins before asking the installed verifier to
+    /// validate both SDKs.</summary>
     public static Result<void,string> Verify(BuildInputs inputs, CancellationToken token) {
         string manifest = inputs.sdk + "/share/pipelang-model/sdk-manifest.json";
         try Command.VerifyDigest(manifest, inputs.sdkDigest, token);
@@ -15,6 +19,8 @@ public Class SdkAdmission {
             inputs.linkSdk + "/link-sdk.json", "--sha256", inputs.linkDigest], "/", 30000, token);
     }
 
+    /// <summary>Checks the installed verifier binary against its own entry in the already-pinned
+    /// SDK manifest.</summary>
     private static Result<void,string> VerifyVerifier(string sdk, string manifestPath, CancellationToken token) {
         var reader = Json.CreateReader();
 

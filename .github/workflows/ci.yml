@@ -149,6 +149,7 @@ jobs:
               {"sdk_library": "PipeLang.Json", "sdk_manifest_sha256": "${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}"}
             ]
           }
+      # Start the process trace at compilation to audit the full qualification path.
       - name: Compile the PipeServe tooling with the pinned installed SDK
         shell: >-
           /usr/bin/timeout --kill-after=5s 150s

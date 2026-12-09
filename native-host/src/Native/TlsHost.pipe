@@ -5,6 +5,7 @@ import PipeLang.Tls;
 import PipeServe.Hosting;
 import PipeServe.Http;
 
+/// <summary>Owns the listener and HTTP dispatch loop for a source-native TLS host.</summary>
 public Class TlsHost {
     private TlsTransport transport;
     private Server server;

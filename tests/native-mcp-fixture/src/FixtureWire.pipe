@@ -4,6 +4,8 @@ module PipeServe.McpFixtureSupport;
 import PipeLang.Json;
 import PipeLang.Processes;
 
+/// <summary>Shares the installed client across MCP and REST fixture calls and interprets their
+/// transport results.</summary>
 public Class FixtureWire {
     private const string Prefix = "/api/v1/capabilities/";
 
@@ -27,10 +29,13 @@ public Class FixtureWire {
         this.directory = directory;
     }
 
+    /// <summary>Invokes an MCP tool and requires a successful tool result.</summary>
     public Result<JsonNode,string> Call(int document, string name, string arguments, CancellationToken token) {
         return CallTool(document, name, arguments, false, token);
     }
 
+    /// <summary>Invokes an MCP tool through the same wire path and requires its rejection
+    /// result.</summary>
     public Result<JsonNode,string> RejectedTool(int document, string name, string arguments, CancellationToken token) {
         return CallTool(document, name, arguments, true, token);
     }
@@ -80,6 +85,7 @@ public Class FixtureWire {
         return RequestAs(document, bearer, method, route, arguments, status, token);
     }
 
+    /// <summary>Sends a REST request using the selected fixture credentials.</summary>
     public Result<JsonNode,string> RequestAs(int document,
         string credentialsFile,
         string method,
@@ -153,6 +159,8 @@ public Class FixtureWire {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Saves live screenshot responses while the browser target is still
+    /// available.</summary>
     public Result<ScreenshotCapture,string> CollectCapture(string id, string address, CancellationToken token) {
         string navigation = try Workspace.CreateDirectory(directory, "navigation", token);
         var navigated = try Number(["navigate-rest", restOrigin, bearer, credentials, id, navigation, address], 10000, token);
@@ -176,6 +184,8 @@ public Class FixtureWire {
         return Result<ScreenshotCapture,string>.Success(ScreenshotCapture(exchange, parts, size));
     }
 
+    /// <summary>Decodes and compares the saved image responses offline, including rejection of a
+    /// changed reference.</summary>
     public Result<void,string> VerifyCapture(ScreenshotCapture capture, CancellationToken token) {
         string exchange = capture.directory;
         string extent = string.FromInt(capture.size);

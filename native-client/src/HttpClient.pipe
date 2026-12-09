@@ -5,6 +5,7 @@ import PipeLang.Networking;
 import PipeLang.Tls;
 import PipeServe.Client;
 
+/// <summary>Makes bounded HTTP requests to validated loopback origins over TCP or TLS.</summary>
 public Class HttpClient {
     public const int MaximumStreamBytes = 10485760;
 

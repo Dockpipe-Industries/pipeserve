@@ -4,6 +4,7 @@ module PipeServe.McpRegistry;
 import PipeLang.Json;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Dispatches registry, file, Git, and CLI checks in the isolated workspace.</summary>
 public Class FixtureRegistry {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 9)

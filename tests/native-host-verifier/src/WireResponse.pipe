@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 module NativeHostVerification;
 
+/// <summary>Checks wire bytes emitted by the inbound HTTP serializer.</summary>
 public Class WireResponse {
+    /// <summary>Verifies the status line, required framing headers, and exact response body
+    /// bytes.</summary>
     public static Result<void,string> Check(ByteBuffer response, int status, ByteBuffer expected) {
         var lineBreak = ByteBuffer.FromUtf8("\r\n");
         int headerEnd = response.IndexOf(ByteBuffer.FromUtf8("\r\n\r\n"), 0);

@@ -3,6 +3,8 @@ module PipeServe.McpReplay;
 
 import PipeLang.Json;
 
+/// <summary>Checks an artifact manifest and compares bounded reads against a deterministic fixture
+/// payload.</summary>
 public Class ReplayArtifact {
     private const int ArtifactBytes = 262144;
     private const int PageBytes = 16384;
@@ -24,6 +26,8 @@ public Class ReplayArtifact {
         this.executable = executable;
     }
 
+    /// <summary>Checks the published artifact and its paged byte reads for the stored
+    /// run.</summary>
     public Result<int,string> Verify(CancellationToken token) {
         string runId = try RunId(token);
         try VerifyManifest(runId, token);
@@ -61,6 +65,7 @@ public Class ReplayArtifact {
         }
     }
 
+    /// <summary>Checks the artifact page beginning at the supplied byte offset.</summary>
     public Result<int,string> VerifyPage(int offset, CancellationToken token) {
         if (offset < 0 || offset >= ArtifactBytes || offset % PageBytes != 0)
             return Result<int,string>.Failure("invalid artifact offset");

@@ -6,6 +6,8 @@ import PipeServe.Client;
 import PipeServe.Client.Native;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Owns the replay subprocess lifecycle and keeps all credentials and fixture output in
+/// disposable scratch storage.</summary>
 public Class McpFixture {
     private const string Caller = "pipeserve-native-replay-synthetic-caller";
     private const string Operator = "pipeserve-native-replay-synthetic-operator";
@@ -102,6 +104,8 @@ public Class McpFixture {
         return WithRuntime(fingerprint, "", token);
     }
 
+    /// <summary>Runs the browser scenario while its deterministic page server is
+    /// available.</summary>
     private Result<int,string> WithBrowserPeer(string fingerprint, CancellationToken token) {
         string directory = try Workspace.CreateDirectory(workspace, "browser-peer", token);
         string path = directory + "/ready";
@@ -194,6 +198,8 @@ public Class McpFixture {
         return result;
     }
 
+    /// <summary>Runs replay with a live MCP adapter and checks subprocess cleanup after the
+    /// scenario.</summary>
     private Result<int,string> WithAdapter(string origin,
         string directory,
         string fingerprint,

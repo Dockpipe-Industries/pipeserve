@@ -1,6 +1,7 @@
 @PACKAGE_INIT@
 set(PipeServe_TLS_BACKEND "@PIPE_SERVE_TLS_BACKEND@")
 set(PipeServe_NATIVE_CONTRACT_VERSION 2)
+# On older CMake versions, dependency configs can overwrite PACKAGE_PREFIX_DIR.
 set(_pipeserve_install_prefix "${PACKAGE_PREFIX_DIR}")
 
 include(CMakeFindDependencyMacro)

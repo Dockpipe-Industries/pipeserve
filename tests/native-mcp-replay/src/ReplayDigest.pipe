@@ -4,6 +4,8 @@ module PipeServe.McpReplay;
 import PipeLang.Crypto;
 import PipeLang.Json;
 
+/// <summary>Checks discovery pages against the descriptor digest baseline keyed by tool
+/// name.</summary>
 public Class ReplayDigest {
     public const int BatchSize = 8;
     private const int MaximumPageBytes = 65536;
@@ -17,6 +19,8 @@ public Class ReplayDigest {
         this.json = new ReplayJson(reader);
     }
 
+    /// <summary>Checks the descriptor count and saved page contents against the pinned baseline
+    /// range.</summary>
     public Result<int,string> CheckBatch(string pagePath,
         string expectedPath,
         string first,
@@ -80,6 +84,8 @@ public Class ReplayDigest {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Reparses rendered descriptor JSON to check that canonicalization preserves the
+    /// parsed value.</summary>
     private Result<void,string> VerifyRoundTrip(ByteBuffer source, JsonRenderOptions options, CancellationToken token) {
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumPageBytes });
 

@@ -4,6 +4,8 @@ module NativeHostVerification;
 import PipeLang.Networking;
 import PipeLang.Tls;
 
+/// <summary>Exercises the inbound host over real TLS, including fragmented requests and
+/// interrupted connections.</summary>
 public Class WirePeer {
     private const int Loopback = 2130706433;
     private const string Header = "POST /echo HTTP/1.1\r\nHost: localhost\r\n";
@@ -16,6 +18,7 @@ public Class WirePeer {
         this.port = port;
     }
 
+    /// <summary>Verifies complete HTTP responses and refusal of inadmissible clients.</summary>
     public Result<void,string> CheckWire(CancellationToken token) {
         Array<string> refusedIdentities = ["", "untrusted", "expired"];
 
@@ -48,6 +51,8 @@ public Class WirePeer {
         return Request("client", [RequestBytes()], 200, Body(), token);
     }
 
+    /// <summary>Exercises the configured interrupted connection path against the running
+    /// host.</summary>
     public Result<void,string> Interrupt(string mode, CancellationToken token) {
         if (mode == "cancel-handshake") {
             try Raw(true, token);

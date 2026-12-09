@@ -4,7 +4,11 @@ module NativeHttpClientProof;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Invokes the installed outbound client from a fixture directory and records the
+/// response as binary artifacts.</summary>
 public Class WireRequest {
+    /// <summary>Loads request headers, body, and optional TLS identity files, then writes buffered
+    /// or streamed output according to the selected mode.</summary>
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 8)
             return Result<int,string>.Failure("invalid fixture request");
@@ -67,6 +71,8 @@ public Class WireRequest {
         return File.ReadBytes(path, ClientRequestPolicy.MaximumPemBytes, token);
     }
 
+    /// <summary>Parses the fixture header file into ordered fields so repeated headers can cross
+    /// the wire independently.</summary>
     private static Result<List<ClientHeader>,string> ReadHeaders(ByteBuffer input) {
         var headers = List<ClientHeader>.Empty();
         var newline = ByteBuffer.FromUtf8("\n");

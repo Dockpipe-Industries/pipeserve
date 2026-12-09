@@ -3,6 +3,8 @@ module PipeServe.McpFixtureSupport;
 
 import PipeLang.Json;
 
+/// <summary>Keeps parsed fixture values scoped to a reader document and compares normalized JSON
+/// across response surfaces.</summary>
 public Class FixtureJson {
     private JsonReader reader;
 
@@ -42,6 +44,8 @@ public Class FixtureJson {
     public Result<ByteBuffer,string> Render(JsonNode node, CancellationToken token)
         => Json.RenderValue(reader, node, new JsonRenderOptions { maximumBytes = 65536, ascii = true }, token);
 
+    /// <summary>Renders both parsed values through the same JSON renderer before comparing their
+    /// bytes.</summary>
     public Result<void,string> Match(JsonNode expected, JsonNode actual, string label, CancellationToken token) {
         if ((try Render(expected, token)) != (try Render(actual, token)))
             return Result<void,string>.Failure("browser data disagreed on " + label);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Compiles and qualifies the installed inbound host through dispatch fixtures and real
+/// wire peers.</summary>
 public Class HostBuild {
     public static Result<int,string> Verify(List<string> arguments, CancellationToken token) {
         if (arguments.Count != 5)
@@ -18,6 +20,8 @@ public Class HostBuild {
         return Result<int,string>.Success(0);
     }
 
+    /// <summary>Runs the wire suite for the selected provider mode using the already-built fixture
+    /// executables.</summary>
     public static Result<void,string> Qualify(string mode,
         string fixtures,
         string openssl,
@@ -32,6 +36,8 @@ public Class HostBuild {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Builds the dispatch fixture, listener, and independent verifier against the
+    /// installed host libraries.</summary>
     public static Result<void,string> Compile(BuildInputs inputs,
         string packageRoot,
         string work,

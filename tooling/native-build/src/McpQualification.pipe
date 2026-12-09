@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Dispatches replay qualification groups using pinned local tools and per-scenario
+/// scratch storage.</summary>
 public Class McpQualification {
     private string runtime;
     private string adapter;
@@ -81,6 +83,8 @@ public Class McpQualification {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Invokes one replay scenario with the installed fixture binaries and checks the
+    /// process result.</summary>
     private Result<void,string> Verify(string scenario,
         Array<string> arguments,
         int milliseconds,

@@ -62,6 +62,8 @@ endif()
 set_target_properties(pipeserve_tls PROPERTIES EXPORT_NAME PipeServe POSITION_INDEPENDENT_CODE ON)
 add_library(PipeServe::PipeServe ALIAS pipeserve_tls)
 
+# Export the descriptor digests from the same files installed beside the
+# client sources so consumers can pin both libraries.
 set(client_source_manifest "${CMAKE_CURRENT_SOURCE_DIR}/src/Client/library.json")
 set(native_client_manifest "${CMAKE_CURRENT_SOURCE_DIR}/native-client/src/library.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${client_source_manifest}" "${native_client_manifest}")

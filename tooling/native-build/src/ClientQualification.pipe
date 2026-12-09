@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Provides the installed-client qualification command over the native wire and policy
+/// fixtures.</summary>
 public Class ClientQualification {
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length < 2 || !string.StartsWith(arguments.At(1), "/"))

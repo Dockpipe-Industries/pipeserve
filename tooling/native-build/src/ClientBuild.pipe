@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Compiles fixture clients against a staged or installed PipeServe package and its
+/// pinned SDK.</summary>
 public Class ClientBuild {
+    /// <summary>Builds the native client fixtures and runs the requested qualification against the
+    /// package directory.</summary>
     public static Result<void,string> Compile(BuildInputs inputs,
         string packageRoot,
         string work,
@@ -20,6 +24,8 @@ public Class ClientBuild {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Selects the installed-client checks associated with the requested
+    /// operation.</summary>
     private static Result<void,string> Qualify(BuildInputs inputs,
         string work,
         string operation,
@@ -44,6 +50,8 @@ public Class ClientBuild {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Writes checksum-pinned source references pointing at the installed client
+    /// libraries.</summary>
     public static Result<string,string> WriteReferences(BuildInputs inputs,
         string packageRoot,
         string references,

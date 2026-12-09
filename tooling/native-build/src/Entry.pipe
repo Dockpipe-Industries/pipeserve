@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Dispatches the source-native build, install, and qualification commands.</summary>
 public Class Entry {
+    /// <summary>Validates the operation and the SDK or provider inputs before invoking the
+    /// selected build path.</summary>
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length == 2 && (arguments.At(0) == "audit" || arguments.At(0) == "audit-host"))
             return ExecutionAudit.Run(arguments.At(1), arguments.At(0) == "audit-host", token);
@@ -96,6 +99,8 @@ public Class Entry {
         return Result<int,string>.Success(0);
     }
 
+    /// <summary>Stages the client libraries and qualifies the staged package for the selected
+    /// operation before publication.</summary>
     private static Result<void,string> Install(BuildInputs inputs, string work, string operation, CancellationToken token) {
         string staging = work + "/package";
         string share = staging + "/share/pipeserve";
@@ -112,6 +117,8 @@ public Class Entry {
         return Publish(relocated, inputs.output, token);
     }
 
+    /// <summary>Stages the native host library and qualifies its installed contents for the
+    /// selected operation.</summary>
     private static Result<void,string> InstallHost(BuildInputs inputs,
         string work,
         string operation,
@@ -129,6 +136,8 @@ public Class Entry {
         return Publish(relocated, inputs.output, token);
     }
 
+    /// <summary>Publishes the relocated staging directory to the requested output path after the
+    /// preceding steps succeed.</summary>
     private static Result<void,string> Publish(string relocated, string output, CancellationToken token) {
         try Command.Execute("/usr/bin/mv", ["-T", "--no-clobber", "--", relocated, output], "/", 3000, token);
         var removed = Command.Run("/usr/bin/test", ["!", "-e", relocated], "/", 3000, token);

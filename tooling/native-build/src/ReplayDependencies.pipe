@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.Build;
 
+/// <summary>Assembles the native provider inputs shared by the replay fixture binaries.</summary>
 public Class ReplayDependencies {
+    /// <summary>Writes the combined provider descriptor after staging its referenced
+    /// archives.</summary>
     public static Result<string,string> Stage(string tls,
         string crypto,
         string cryptoPin,
@@ -24,6 +27,7 @@ public Class ReplayDependencies {
         return Result<string,string>.Success(descriptor);
     }
 
+    /// <summary>Stages the native archives referenced by one provider descriptor.</summary>
     private static Result<void,string> StageArchives(string descriptor, string directory, CancellationToken token) {
         string fileList = ".archives[] | if (.path | test(\"^[a-zA-Z0-9_.-]+[.]a$\")) "
             + "and (.sha256 | test(\"^[a-f0-9]{64}$\")) then [.sha256,.path] | join(\" \") else error(\"invalid archive entry\") end";

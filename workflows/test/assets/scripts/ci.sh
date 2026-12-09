@@ -15,6 +15,7 @@ case "$provider" in
         ;;
     Rustls)
         if [ -n "${PIPE_SERVE_RUSTLS_INPUTS:-}" ]; then
+            # Reuse the verified native inputs for compatibility qualification on this runner.
             inputs=$PIPE_SERVE_RUSTLS_INPUTS
             (cd "$inputs" && sha256sum --check --strict checksums.sha256)
 

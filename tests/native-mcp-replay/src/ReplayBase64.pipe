@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 module PipeServe.McpReplay;
 
+/// <summary>Decodes bounded encoded fixture chunks and rejects invalid base64 input.</summary>
 public Class ReplayBase64 {
     // A 1024-byte worker fits the SDK's standalone source evaluation budget.
     public const int BatchLimit = 1024;
 
+    /// <summary>Reads one encoded part and writes its decoded bytes to the worker output
+    /// file.</summary>
     public static Result<int,string> RunFile(string input, string output, CancellationToken token) {
         var encoded = try File.ReadBytes(input, BatchLimit, token);
         var decoded = try Decode(encoded, token);

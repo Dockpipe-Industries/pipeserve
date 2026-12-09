@@ -5,6 +5,8 @@ import PipeServe.Client.Native;
 
 // Strip one pinned image member while preserving the surrounding JSON verbatim.
 // The caller validates the member's location and the resulting JSON document.
+/// <summary>Spools a large JSON image field to bounded files while retaining enough metadata to
+/// validate the response.</summary>
 public Class ImageJsonSink : IHttpBodySink {
     public const int MaximumBodyBytes = 2097152;
     public const int MaximumMetadataBytes = 16384;
@@ -32,6 +34,8 @@ public Class ImageJsonSink : IHttpBodySink {
         this.field = ByteBuffer.FromUtf8(field);
     }
 
+    /// <summary>Scans incoming JSON incrementally so a field name or encoded image can cross
+    /// transport chunk boundaries.</summary>
     public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
         if (bytes.Length > MaximumBodyBytes - bodyBytes)
             return Result<void,string>.Failure("browser response exceeded its body limit");
@@ -67,6 +71,7 @@ public Class ImageJsonSink : IHttpBodySink {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Flushes the remaining image bytes and returns the bounded JSON metadata.</summary>
     public Result<ByteBuffer,string> Finish(CancellationToken token) {
         if (!imageClosed || expectImage || inImage || inString || encodedBytes == 0 || encodedBytes % 4 != 0)
             return Result<ByteBuffer,string>.Failure("missing or truncated browser image");
@@ -75,8 +80,10 @@ public Class ImageJsonSink : IHttpBodySink {
         return Result<ByteBuffer,string>.Success(metadata);
     }
 
+    /// <summary>Returns the number of encoded image parts written so far.</summary>
     public int PartCount() => parts;
 
+    /// <summary>Returns the count of all response bytes accepted by the sink.</summary>
     public int BodyBytes() => bodyBytes;
 
     private Result<void,string> KeepMetadata(uint32 value) {

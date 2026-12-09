@@ -4,6 +4,8 @@ module PipeServe.McpRegistry;
 import PipeLang.Json;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Checks file metadata, search, paging, edits, and revision checks through the registry
+/// surfaces.</summary>
 public Class RegistryFiles {
     private const string Reader = "dockpipe.files.read";
     private const string Writer = "dockpipe.files.write";
@@ -140,6 +142,8 @@ public Class RegistryFiles {
         }
     }
 
+    /// <summary>Compares one returned page with the corresponding original byte range and
+    /// validates its revision.</summary>
     private Result<int,string> CheckChunk(ByteBuffer original,
         int offset,
         string revision,
@@ -174,6 +178,8 @@ public Class RegistryFiles {
         return wire.Rest(document, Reader, input, token);
     }
 
+    /// <summary>Applies an edit using the current revision, then checks that subsequent writes
+    /// using the old revision are rejected.</summary>
     private Result<void,string> PatchAndRejectStale(string path,
         string revision,
         ByteBuffer original,

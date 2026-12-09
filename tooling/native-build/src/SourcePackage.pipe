@@ -3,7 +3,11 @@ module PipeServe.Build;
 
 import PipeLang.Json;
 
+/// <summary>Stages installable libraries and verifies copied source bytes against the package
+/// descriptor.</summary>
 public Class SourcePackage {
+    /// <summary>Stages one checksum-admitted client source library in its installed directory
+    /// layout.</summary>
     public static Result<void,string> Stage(string source,
         string destination,
         string name,
@@ -11,6 +15,8 @@ public Class SourcePackage {
         return StageLibrary(source, destination, name, "", token);
     }
 
+    /// <summary>Stages the native host sources, including the compatibility sources adapted for
+    /// ordinary PipeLang.</summary>
     public static Result<void,string> StageHost(string repository, string destination, CancellationToken token) {
         return StageLibrary(repository + "/native-host", destination, "PipeServe.Host", repository, token);
     }
@@ -37,6 +43,8 @@ public Class SourcePackage {
         }
     }
 
+    /// <summary>Checks descriptor identity and source paths before staging and verifying each
+    /// declared file.</summary>
     private static Result<void,string> CopyLibrary(Manifest manifest,
         JsonNode root,
         string source,

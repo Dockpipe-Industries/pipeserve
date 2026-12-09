@@ -4,6 +4,8 @@ module PipeServe.McpCli;
 import PipeLang.Json;
 import PipeServe.McpFixtureSupport;
 
+/// <summary>Checks CLI operations and their review receipts against isolated package and project
+/// fixtures.</summary>
 public Class FixtureCli {
     private const string PackageTool = "dockpipe.workflow.package.prepare_run";
 

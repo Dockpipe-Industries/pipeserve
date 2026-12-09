@@ -6,6 +6,8 @@ import PipeLang.Processes;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
+/// <summary>Routes replay calls through negotiated MCP or REST while keeping the parser document
+/// under the caller's control.</summary>
 public Class ReplayRpc {
     public const string ModernVersion = "2026-07-28";
     private const string ModernMetadata = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
@@ -36,6 +38,7 @@ public Class ReplayRpc {
         this.workspace = workspace;
     }
 
+    /// <summary>Invokes a modern MCP operation with its protocol metadata.</summary>
     public Result<JsonNode,string> Modern(int document, string method, string tool, string parameters, CancellationToken token) {
         string path = workspace + "/rpc-request.json";
         string resultPath = workspace + "/rpc-response.json";
@@ -71,6 +74,7 @@ public Class ReplayRpc {
         return "{" + ModernMetadata + "," + bytes.Slice(1, bytes.Length - 1).DecodeUtf8();
     }
 
+    /// <summary>Invokes a legacy MCP tool using the negotiated session.</summary>
     public Result<JsonNode,string> LegacyTool(int document, string tool, string arguments, CancellationToken token) {
         string parameters = "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}";
         string path = workspace + "/rpc-request.json";
@@ -82,6 +86,8 @@ public Class ReplayRpc {
         return Structured(result);
     }
 
+    /// <summary>Requires the REST request with the fixture's unauthorized identity to be
+    /// rejected.</summary>
     public Result<void,string> Unauthorized(string method, string route, string payload, CancellationToken token) {
         string keyFile = workspace + "/denied-bearer";
         string path = workspace + "/rest-request.json";
@@ -163,6 +169,7 @@ public Class ReplayRpc {
         return Result<void,string>.Success();
     }
 
+    /// <summary>Launches one workflow phase in a bounded subprocess.</summary>
     public Result<void,string> WorkflowPhase(string phase, string mode, CancellationToken token) {
         Array<string> arguments = [phase, origin, caller, credentials, restOrigin, operatorFile, workspace, executable, mode];
         return RunWorkerWithDeadline(arguments, 42000, token);
