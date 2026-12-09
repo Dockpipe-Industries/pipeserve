@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 3bcd6789cf938a82d3614d7fe1e69a1075f02dc9
+          ref: 5be0b5d59d0799b09f84085012d623233a4d64ea
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare native containment and build dependencies
