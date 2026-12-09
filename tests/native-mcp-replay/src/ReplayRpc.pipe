@@ -175,6 +175,17 @@ public Class ReplayRpc {
         return Result<int,string>.Success(0);
     }
 
+    public Result<JsonNode,string> LegacyDiscovery(int document,
+        string requestId,
+        string parameters,
+        CancellationToken token) {
+        // Each page gets the same independent transport budget as inventory replay.
+        string output = workspace + "/workflow-discovery-page.json";
+        try RunWorker(["page", origin, caller, credentials, requestId, parameters, output], token);
+        var body = try File.ReadBytes(output, 65536, token);
+        return session.ReadResult(document, body, requestId, token);
+    }
+
     public Result<void,string> Negotiate(CancellationToken token) => session.Connect(token);
 
     public Result<void,string> Wait(string seconds, CancellationToken token) {

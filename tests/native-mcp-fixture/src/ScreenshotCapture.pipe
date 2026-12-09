@@ -4,6 +4,8 @@ module PipeServe.McpFixtureSupport;
 /// <summary>Carries the saved screenshot directory, reference part count, and expected image size
 /// into offline verification.</summary>
 public Record ScreenshotCapture {
+    public string navigation;
+    public int navigationParts;
     public string directory;
     public int referenceParts;
     public int size;

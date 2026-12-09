@@ -75,8 +75,10 @@ Build the OpenSSL TLS provider for the selected SDK using the
 Set the artifact variables checked by `tests/native-http-client/build.sh`
 to compile the installed-source HTTP contract, cancellation test, two-service
 MCP smoke, wire helper, browser peer, HTTPS catalog peer, and descriptor
-verifier. Use an SDK with standalone JSON and server-only TLS from PipeLang
-PRs #174 and #175, plus the standalone crypto package from PR #181.
+verifier. For these replay builds, use the SDK built from
+`5be0b5d59d0799b09f84085012d623233a4d64ea` or a qualified descendant. PipeServe
+CI pins this revision. The replay uses its standalone JSON services and
+generated codecs, server-only TLS, and the matching standalone crypto package.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.

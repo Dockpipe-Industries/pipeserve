@@ -109,7 +109,7 @@ public Class FixtureCli {
         ], token);
         try cli.ExactArguments(revision, arguments, token);
         var run = try cli.Start(revision, "dockpipe.workflow.run", "pipeserve-native-cli-package", token);
-        if (ByteBuffer.FromUtf8(run.output).IndexOf(ByteBuffer.FromUtf8(FixturePackages.Message), 0) < 0)
+        if (ByteBuffer.FromUtf8(run.output).IndexOf(ByteBuffer.FromUtf8(FixturePackages.MessageMarker), 0) < 0)
             return Result<void,string>.Failure("reviewed package failed to execute imports with its packaged asset");
 
         return Result<void,string>.Success();

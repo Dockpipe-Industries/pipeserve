@@ -140,10 +140,13 @@ public Class McpFixture {
         string adapterDirectory = try Workspace.CreateDirectory(workspace, "adapter", token);
         string config = runtimeDirectory + "/capabilities.json";
         globalRoot = runtimeDirectory + "/global";
-        var configured = new FixtureCapabilities { enable = ["system"] };
+        // Legacy workflow discovery uses the same scoped capabilities as the pinned replay.
+        var configured = ScopedCapabilities(workspace);
+        if (scenario == "modern")
+            configured = new FixtureCapabilities { enable = ["system"] };
+
         string consumer = "";
         if (scenario == "registry" || scenario == "cli") {
-            configured = ScopedCapabilities(workspace);
             servedScope = served;
             providerRoot = globalRoot + "/packages/resolvers/fixture.provider";
             var prepared = Process.Run("/usr/bin/mkdir", ["-p", "--", providerRoot], workspace, 3000, 0, 4096, token);
@@ -154,7 +157,6 @@ public Class McpFixture {
         }
 
         if (scenario == "inventory") {
-            configured = ScopedCapabilities(workspace);
             consumer = try Workspace.CreateDirectory(workspace, "consumer", token);
             string store = try Workspace.CreateDirectory(workspace, "catalog", token);
             try FixtureCatalog.Install(runtime, catalog, archive, archiveDigest, store, credentials, consumer,

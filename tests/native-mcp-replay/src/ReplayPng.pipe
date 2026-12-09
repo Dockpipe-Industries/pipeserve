@@ -77,6 +77,7 @@ public Class ReplayPng {
             size = size + bytes.Length;
         }
 
+        try VerifyStructure(directory, size, token);
         return Result<int,string>.Success(size);
     }
 
@@ -117,6 +118,78 @@ public Class ReplayPng {
             return Result<int,string>.Failure("projected browser frame lacked a PNG signature");
 
         return Result<int,string>.Success(0);
+    }
+
+    /// <summary>Requires a complete PNG chunk sequence with an image payload and terminal IEND.</summary>
+    public static Result<void,string> VerifyStructure(string directory, int size, CancellationToken token) {
+        if (size < 45)
+            return Result<void,string>.Failure("PNG did not contain a complete image");
+
+        var signature = try ReadRange(directory, 0, 8, token);
+        if (!HasSignature(signature))
+            return Result<void,string>.Failure("PNG signature did not match");
+
+        int offset = 8;
+        bool imageData = false;
+
+        while (offset + 12 <= size) {
+            var header = try ReadRange(directory, offset, 8, token);
+            int length = ReadBigEndian(header);
+            if (length > size - offset - 12)
+                return Result<void,string>.Failure("PNG chunk exceeded the image size");
+
+            var kind = header.Slice(4, 4);
+            if (offset == 8 && (kind != ByteBuffer.FromUtf8("IHDR") || length != 13))
+                return Result<void,string>.Failure("PNG did not begin with IHDR");
+            if (kind == ByteBuffer.FromUtf8("IDAT") && length > 0)
+                imageData = true;
+            if (kind == ByteBuffer.FromUtf8("IEND")) {
+                if (!imageData || length != 0 || offset + 12 != size)
+                    return Result<void,string>.Failure("PNG had an invalid IEND or missing image data");
+
+                var crc = try ReadRange(directory, offset + 8, 4, token);
+                if (crc.At(0) != 174u || crc.At(1) != 66u || crc.At(2) != 96u || crc.At(3) != 130u)
+                    return Result<void,string>.Failure("PNG IEND checksum did not match");
+
+                return Result<void,string>.Success();
+            }
+
+            offset = offset + length + 12;
+        }
+
+        return Result<void,string>.Failure("PNG did not contain a terminal IEND");
+    }
+
+    private static pure int ReadBigEndian(ByteBuffer bytes) {
+        int value = 0;
+        for (int index = 0; index < 4; index = index + 1)
+            value = value * 256 + int.FromUInt32(bytes.At(index));
+
+        return value;
+    }
+
+    /// <summary>Reconstructs a PNG byte range from bounded reference parts for exact
+    /// comparison.</summary>
+    public static Result<ByteBuffer,string> ReadRange(string directory,
+        int offset,
+        int length,
+        CancellationToken token) {
+        var result = ByteBuffer.Empty();
+
+        while (result.Length < length) {
+            int part = offset / PartBytes;
+            int relative = offset % PartBytes;
+            var bytes = try File.ReadBytes(directory + "/png-" + string.FromInt(part), PartBytes, token);
+            int take = bytes.Length - relative;
+            if (take <= 0)
+                return Result<ByteBuffer,string>.Failure("screenshot range exceeded the reference PNG");
+            if (take > length - result.Length)
+                take = length - result.Length;
+            result.Append(bytes.Slice(relative, take));
+            offset = offset + take;
+        }
+
+        return Result<ByteBuffer,string>.Success(result);
     }
 
     private static pure bool HasSignature(ByteBuffer bytes) {

@@ -169,7 +169,10 @@ public Class ReplayCancellation {
                         (try Text(result, "finished_at")) == "")
                         return Result<void,string>.Failure("run did not retain the cancelled outcome");
 
-                    string output = try Text(result, "output");
+                    var field = try reader.FindMember(result, "output");
+                    string output = "";
+                    if (field.HasValue)
+                        output = try json.Text(field.Value);
                     if (ByteBuffer.FromUtf8(output).IndexOf(ByteBuffer.FromUtf8("dockpipe-cancellation-missed"), 0) >= 0)
                         return Result<void,string>.Failure("cancelled step reached its final command");
 
@@ -200,7 +203,7 @@ public Class ReplayCancellation {
                 return Result<void,string>.Failure("cancellation cursor was not terminal");
 
             var events = try json.Member(resumed, "events");
-            if (try reader.Count(events) != 2)
+            if (try reader.Kind(events) != JsonKind.Array || try reader.Count(events) != 2)
                 return Result<void,string>.Failure("cancellation was recorded more than once");
 
             var requested = try reader.At(events, 0);

@@ -72,7 +72,7 @@ public Class StreamingPeer {
 
         while (remaining > 0) {
             if (chunked)
-                try Write(handle, deadline, ByteBuffer.FromUtf8("40000\r\n"), token);
+                try Write(handle, deadline, ByteBuffer.FromUtf8("40000 \t;fixture=yes\r\n"), token);
             for (int block = 0; block < 4; block = block + 1)
                 try Write(handle, deadline, payload, token);
             if (chunked)

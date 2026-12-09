@@ -47,7 +47,8 @@ public Class FixtureBrowser {
         try wire.Connect(token);
         var browser = try OpenBrowser(token);
         var captured = Capture(browser, token);
-        var closed = CloseBrowser(browser, token);
+        // Each cleanup RPC has its own worker and HTTP deadlines.
+        var closed = CloseBrowser(browser, CancellationToken.None);
         var capture = try captured;
         try closed;
         try wire.VerifyCapture(capture, token);
@@ -68,11 +69,10 @@ public Class FixtureBrowser {
             try {
                 var opened = try wire.Tool(openDocument, "dockpipe.browser.open", target.DecodeUtf8(), token);
                 string id = try Text(opened, "id");
-                var closeInput = try json.Render(opened, token);
                 if (id == "")
                     return Result<BrowserHandle,string>.Failure("browser did not publish a session ID");
 
-                return Result<BrowserHandle,string>.Success(BrowserHandle(id, target.DecodeUtf8(), closeInput.DecodeUtf8()));
+                return Result<BrowserHandle,string>.Success(BrowserHandle(id, target.DecodeUtf8()));
             } finally {
                 json.Close(openDocument);
             }
@@ -320,12 +320,13 @@ public Class FixtureBrowser {
         }
     }
 
-    /// <summary>Stops the opened target using the retained cleanup request.</summary>
+    /// <summary>Stops the opened session using only the identifier accepted by the close tool.</summary>
     private Result<void,string> CloseBrowser(BrowserHandle browser, CancellationToken token) {
+        string request = try WireJson.Object([WireJson.Text("id", browser.id)], token);
         int closeDocument = try json.Open();
 
         try {
-            var closed = try wire.Tool(closeDocument, "dockpipe.browser.close", browser.closeInput, token);
+            var closed = try wire.Tool(closeDocument, "dockpipe.browser.close", request, token);
         } finally {
             json.Close(closeDocument);
         }

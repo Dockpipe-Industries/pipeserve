@@ -49,7 +49,8 @@ public Class ReplayRun {
         try {
             var receipt = try rpc.LegacyTool(document, "dockpipe.run.events", reference, token);
             var events = try json.Member(receipt, "events");
-            if (try reader.Count(events) == 0 || (try Text(receipt, "run_id")) != id)
+            if (try reader.Kind(events) != JsonKind.Array || try reader.Count(events) == 0 ||
+                (try Text(receipt, "run_id")) != id)
                 return Result<void,string>.Failure("run did not publish its acceptance event");
 
             var first = try reader.At(events, 0);
@@ -142,6 +143,8 @@ public Class ReplayRun {
             var list = try rpc.LegacyTool(document, "dockpipe.run.list", "{}", token);
             try CompareRest(list, "/api/v1/runs", token);
             var runs = try json.Member(list, "runs");
+            if (try reader.Kind(runs) != JsonKind.Array)
+                return Result<void,string>.Failure("retained runs was not an array");
             int count = try reader.Count(runs);
 
             for (int index = 0; index < count; index = index + 1) {
@@ -172,7 +175,8 @@ public Class ReplayRun {
                 return Result<void,string>.Failure("resumed run events did not advance to the terminal cursor");
 
             var events = try json.Member(result, "events");
-            if (try reader.Count(events) != 1 || (try Text(try reader.At(events, 0), "status")) != "succeeded")
+            if (try reader.Kind(events) != JsonKind.Array || try reader.Count(events) != 1 ||
+                (try Text(try reader.At(events, 0), "status")) != "succeeded")
                 return Result<void,string>.Failure("terminal event lost the successful outcome");
 
             return Result<void,string>.Success();
@@ -242,6 +246,9 @@ public Class ReplayRun {
                 var field = try json.Member(worker, name);
                 if ((try reader.ScalarLength(field)) == 0)
                     return Result<void,string>.Failure("broker worker omitted " + name);
+                if (name == "generation" && try reader.Kind(field) == JsonKind.Number &&
+                    try reader.Int64Value(field) == 0)
+                    return Result<void,string>.Failure("broker worker generation was zero");
 
                 try json.Match(field, try json.Member(target, name), "broker worker " + name, token);
             }

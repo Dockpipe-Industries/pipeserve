@@ -22,7 +22,7 @@
     },
     {
       "path": "ClientResponseReader.pipe",
-      "sha256": "e3a887cbc55b6b00ea1c8181fcc48b4c15b41f8cc517e0d4ca5f0011dc7ee78c"
+      "sha256": "4f63a74ab5315aaf7a83f17bc85313f9330238a7bbd67f77f9a2a394a342c143"
     },
     {
       "path": "HttpClient.pipe",

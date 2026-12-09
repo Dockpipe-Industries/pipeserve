@@ -21,9 +21,11 @@ public Class FixtureRegistry {
             } else if (arguments.At(0) == "registry-git") {
                 var git = new RegistryGit(reader, wire, arguments.At(7));
                 try git.Run(token);
-            } else {
+            } else if (arguments.At(0) == "registry-controls") {
                 var controls = new RegistryControls(reader, wire);
                 try controls.Run(arguments.At(7), arguments.At(8), token);
+            } else {
+                return Result<int,string>.Failure("unknown registry scenario: " + arguments.At(0));
             }
 
             return Result<int,string>.Success(0);

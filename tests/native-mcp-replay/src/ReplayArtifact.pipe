@@ -47,7 +47,7 @@ public Class ReplayArtifact {
         try {
             var tool = try rpc.LegacyTool(mcpDocument, "dockpipe.run.artifacts.list", input, token);
             var manifest = try json.Member(tool, "result");
-            if (try reader.Count(manifest) != 1)
+            if (try reader.Kind(manifest) != JsonKind.Array || try reader.Count(manifest) != 1)
                 return Result<void,string>.Failure("fixture did not retain exactly one artifact");
 
             var file = try reader.At(manifest, 0);
