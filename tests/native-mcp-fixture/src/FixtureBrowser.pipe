@@ -40,17 +40,11 @@ public Class FixtureBrowser {
     private Result<int,string> Verify(CancellationToken token) {
         try wire.Connect(token);
         var browser = try OpenBrowser(token);
-        var primary = Interact(browser, token);
+        var captured = Capture(browser, token);
         var closed = CloseBrowser(browser, token);
-        if (!primary.IsSuccess) {
-            if (primary.IsCancelled)
-                return Result<int,string>.Cancelled(primary.Error);
-            return Result<int,string>.Failure(primary.Error);
-        }
-        if (closed.IsCancelled)
-            return Result<int,string>.Cancelled(closed.Error);
-        if (closed.IsFailure)
-            return Result<int,string>.Failure(closed.Error);
+        var capture = try captured;
+        try closed;
+        try wire.VerifyCapture(capture, token);
         return Result<int,string>.Success(0);
     }
 
@@ -77,7 +71,7 @@ public Class FixtureBrowser {
         }
     }
 
-    private Result<void,string> Interact(BrowserHandle browser, CancellationToken token) {
+    private Result<ScreenshotCapture,string> Capture(BrowserHandle browser, CancellationToken token) {
         try VerifyViewport(browser.id, token);
         try Navigate(browser.id, token);
         try wire.Connect(token);
@@ -86,7 +80,7 @@ public Class FixtureBrowser {
         try ClickFilteredControl(browser.id, token);
         try WaitForControl(browser.id, "Fixture activated", token);
         try FindAndStop(browser.id, token);
-        return wire.ValidateFullCapture(browser.id, address + "/dense", token);
+        return wire.CollectCapture(browser.id, address + "/dense", token);
     }
 
     private Result<void,string> VerifyViewport(string id, CancellationToken token) {
