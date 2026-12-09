@@ -258,14 +258,37 @@ a declarative file with one argument per line to the compiled entry and runs
 under an independent timeout. CI audits the compile and outbound test process
 tree. SDK and provider provisioning remain separate upstream build steps.
 
-For local qualification, copy the compile command and source-library reference
-definition from the workflow, using the installed SDK and link SDK from the
-same revision. Set `OUTPUT` to an absolute path outside `REPO`. Its parent
-directory must already exist, and the output path must be absent. Run the
-resulting executable with that path:
+From a Linux x86-64 PipeServe checkout, set `SDK` and `LINK_SDK` to the
+absolute paths of installed SDKs built from the same PipeLang revision. Set
+`SDK_SHA` and `LINK_SHA` to their verified manifest digests, and set `LLC`
+and `LINKER` to absolute executable paths.
 
-```text
-native-build test REPO SDK SDK_SHA LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT
+```bash
+REPO=$(pwd -P)
+references=$(mktemp)
+trap 'rm -f -- "$references"' EXIT
+
+jq -n --arg pin "$SDK_SHA" '{
+  protocol: "pipelang.source-library-references.v1",
+  libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
+    map({sdk_library: ., sdk_manifest_sha256: $pin}))
+}' > "$references"
+
+"$SDK/bin/pipelang" build \
+  --project-root "$REPO/tooling/native-build" --project-entry Entry.pipe \
+  --source-libraries "$references" \
+  --sdk-prefix "$SDK" --sdk-manifest "$SDK/share/pipelang-model/sdk-manifest.json" \
+  --sdk-manifest-sha256 "$SDK_SHA" --link-sdk "$LINK_SDK" --link-sdk-sha256 "$LINK_SHA" \
+  --llc "$LLC" --linker "$LINKER" --target linux-x64 --profile release \
+  --entry PipeServe.Build.Entry.Run --output "$REPO/native-build"
+```
+
+Set `OUTPUT` to an absolute path outside `REPO`. Its parent must already
+exist, and the output path must be absent. To qualify the OpenSSL client:
+
+```bash
+./native-build test "$REPO" "$SDK" "$SDK_SHA" "$LINK_SDK" "$LINK_SHA" \
+  "$LLC" "$LINKER" "$OPENSSL" OpenSSL "$PROVIDER_DIRECTORY" "$PROVIDER_SHA" "$OUTPUT"
 ```
 
 Use absolute paths and supply the trusted SHA-256 digests of the installed SDK
@@ -308,8 +331,9 @@ checkout with the REST runtime pinned by its `tooling/native-source.lock`
 the package archive SHA-256 before installing it through its TLS catalog.
 
 Run the compiled `mcp-build` entry against the installed SDK and provider
-inputs. [The replay parity map](mcp-replay-parity.md) lists the fixture
-arguments and checks exercised by the Linux x64 CI workflow.
+inputs. Run the resulting fixtures with the
+[scenario commands in the Linux x64 workflow](https://github.com/Dockpipe-Industries/pipeserve/blob/b4843f1173fc3b25b67259576d6981eaeeaeafab/.github/workflows/ci.yml#L356-L399).
+The [replay parity map](mcp-replay-parity.md) lists their arguments and checks.
 
 The Linux x64 native client suite passed with the pinned SDK provider and
 synthetic OpenSSL 3.0 and 3.5 peers. The 3.5 fixture proved the hybrid-only
