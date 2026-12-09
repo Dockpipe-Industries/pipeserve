@@ -156,8 +156,11 @@ public Class WirePeer {
         }
     }
 
-    private Result<void,string> Request(string identity, Array<ByteBuffer> fragments, int status, ByteBuffer expected,
-                                       CancellationToken token) {
+    private Result<void,string> Request(string identity,
+        Array<ByteBuffer> fragments,
+        int status,
+        ByteBuffer expected,
+        CancellationToken token) {
         var session = try Open(identity, 3000, token);
 
         try {

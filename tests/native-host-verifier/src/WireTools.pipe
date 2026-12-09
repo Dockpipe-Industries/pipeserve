@@ -5,8 +5,11 @@ import PipeLang.Networking;
 import PipeLang.Processes;
 
 public Class WireTools {
-    public static Result<string,string> Output(string executable, Array<string> arguments, string directory,
-                                               int milliseconds, CancellationToken token) {
+    public static Result<string,string> Output(string executable,
+        Array<string> arguments,
+        string directory,
+        int milliseconds,
+        CancellationToken token) {
         var result = Process.Run(executable, arguments, directory, milliseconds, 8192, 4096, token);
         if (result.outcome == ProcessOutcome.Cancelled)
             return Result<string,string>.Cancelled(executable + " cancelled");

@@ -15,9 +15,17 @@ public Class TlsHost {
         this.server = server;
     }
 
-    public static Result<TlsHost,string> Open(int address, int port, TlsCredentials credentials,
-            TlsKeyExchange keyExchange, IHttpApplication application, List<string> allowedFingerprints,
-            CancellationToken cancellation) {
+    /// <summary>Binds a listener and prepares the HTTP application to receive TLS connections.</summary>
+    /// <param name="port">The listening port, or zero to let the operating system choose one.</param>
+    /// <param name="allowedFingerprints">The client certificate fingerprints accepted by the HTTP server.</param>
+    /// <returns>An open host on success. The caller owns closing it.</returns>
+    public static Result<TlsHost,string> Open(int address,
+        int port,
+        TlsCredentials credentials,
+        TlsKeyExchange keyExchange,
+        IHttpApplication application,
+        List<string> allowedFingerprints,
+        CancellationToken cancellation) {
         var nativeTransport = new TlsTransport(credentials, keyExchange);
         var httpServer = new Server(nativeTransport, application, allowedFingerprints);
         var host = new TlsHost(nativeTransport, httpServer);
@@ -30,8 +38,11 @@ public Class TlsHost {
         return Result<TlsHost,string>.Success(host);
     }
 
+    /// <summary>Returns the port assigned to the listener.</summary>
     public pure int Port() => transport.Port();
 
+    /// <summary>Processes the next connection using the configured application.</summary>
+    /// <remarks>Callers must finish the active operation before processing another connection or closing the host.</remarks>
     public async Task<Result<int,string>> ProcessNext(CancellationToken cancellation) {
         if (processing)
             return Result<int,string>.Failure("tls.connection_active");
@@ -46,6 +57,7 @@ public Class TlsHost {
         }
     }
 
+    /// <summary>Stops the listener once the active connection operation has finished.</summary>
     public Result<void,string> Close() {
         if (processing)
             return Result<void,string>.Failure("tls.connection_active");

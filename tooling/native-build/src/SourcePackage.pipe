@@ -4,8 +4,10 @@ module PipeServe.Build;
 import PipeLang.Json;
 
 public Class SourcePackage {
-    public static Result<void,string> Stage(string source, string destination, string name,
-                                             CancellationToken token) {
+    public static Result<void,string> Stage(string source,
+        string destination,
+        string name,
+        CancellationToken token) {
         return StageLibrary(source, destination, name, "", token);
     }
 
@@ -13,8 +15,11 @@ public Class SourcePackage {
         return StageLibrary(repository + "/native-host", destination, "PipeServe.Host", repository, token);
     }
 
-    private static Result<void,string> StageLibrary(string source, string destination, string name,
-                                                    string hostRepository, CancellationToken token) {
+    private static Result<void,string> StageLibrary(string source,
+        string destination,
+        string name,
+        string hostRepository,
+        CancellationToken token) {
         var reader = Json.CreateReader();
 
         try {
@@ -32,9 +37,13 @@ public Class SourcePackage {
         }
     }
 
-    private static Result<void,string> CopyLibrary(Manifest manifest, JsonNode root, string source,
-                                                    string destination, string name, string hostRepository,
-                                                    CancellationToken token) {
+    private static Result<void,string> CopyLibrary(Manifest manifest,
+        JsonNode root,
+        string source,
+        string destination,
+        string name,
+        string hostRepository,
+        CancellationToken token) {
         if (try manifest.Text(root, "protocol") != "pipelang.source-library.v1"
             || try manifest.Text(root, "name") != name
             || try manifest.Text(root, "source_root") != "src")

@@ -7,8 +7,13 @@ public Class RustlsInputs {
     private const string RustCommit = "58cf8f9c35b355199727627d07ae34a4e2846d67";
     private const string Target = "x86_64-unknown-linux-gnu";
 
-    public static Result<void,string> Stage(string source, string revision, string rustup, string archiveUrl,
-                                            string work, string staged, CancellationToken token) {
+    public static Result<void,string> Stage(string source,
+        string revision,
+        string rustup,
+        string archiveUrl,
+        string work,
+        string staged,
+        CancellationToken token) {
         if (!string.StartsWith(rustup, "/"))
             return Result<void,string>.Failure("rustup must use an absolute path");
 
@@ -42,8 +47,10 @@ public Class RustlsInputs {
         return WriteChecksums(staged, token);
     }
 
-    private static Result<void,string> VerifySource(string source, string revision, string work,
-                                                     CancellationToken token) {
+    private static Result<void,string> VerifySource(string source,
+        string revision,
+        string work,
+        CancellationToken token) {
         string head = try Command.Run("/usr/bin/git", ["-C", source, "rev-parse", "HEAD"], work, 5000, token);
         if ((try Command.Line(head)) != revision)
             return Result<void,string>.Failure("incorrect PipeLang crypto source revision");

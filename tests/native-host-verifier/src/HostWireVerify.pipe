@@ -70,8 +70,13 @@ public Class HostWireVerify {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> Host(string mode, string directory, string verifier, string host,
-                                             string hybrid, string openssl, CancellationToken token) {
+    private static Result<void,string> Host(string mode,
+        string directory,
+        string verifier,
+        string host,
+        string hybrid,
+        string openssl,
+        CancellationToken token) {
         string removed = try WireTools.Output("/usr/bin/rm", ["-f", "--", "listener.port", "cancel"], directory,
             3000, token);
         try File.WriteBytesAtomic(directory + "/mode", ByteBuffer.FromUtf8(mode), 32, token);
@@ -122,8 +127,12 @@ public Class HostWireVerify {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> Peer(string verifier, string directory, string mode, string hybrid,
-                                             string openssl, CancellationToken token) {
+    private static Result<void,string> Peer(string verifier,
+        string directory,
+        string mode,
+        string hybrid,
+        string openssl,
+        CancellationToken token) {
         int port = try WireTools.ReadPort(directory, token);
         var peer = new WirePeer(directory, port);
         if (mode == "wire")
@@ -146,8 +155,10 @@ public Class HostWireVerify {
         return Result<void,string>.Failure("unknown peer mode");
     }
 
-    private static Result<void,string> EchoBatch(string directory, string portText, string startText,
-                                                  CancellationToken token) {
+    private static Result<void,string> EchoBatch(string directory,
+        string portText,
+        string startText,
+        CancellationToken token) {
         int port = try WireTools.Port(portText);
         int start = try WireTools.Port(startText);
         var peer = new WirePeer(directory, port);
@@ -163,8 +174,11 @@ public Class HostWireVerify {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> Hybrid(string directory, int port, string hybrid, string openssl,
-                                               CancellationToken token) {
+    private static Result<void,string> Hybrid(string directory,
+        int port,
+        string hybrid,
+        string openssl,
+        CancellationToken token) {
         string target = "127.0.0.1:" + string.FromInt(port);
         try RefuseClassical(directory, target, openssl, "-tls1_2", token);
         try RefuseClassical(directory, target, openssl, "-tls1_3", token);
@@ -175,8 +189,11 @@ public Class HostWireVerify {
         return Result<void,string>.Success();
     }
 
-    private static Result<void,string> RefuseClassical(string directory, string target, string openssl,
-                                                        string protocol, CancellationToken token) {
+    private static Result<void,string> RefuseClassical(string directory,
+        string target,
+        string openssl,
+        string protocol,
+        CancellationToken token) {
         var probe = Process.Run(openssl, ["s_client", "-connect", target, protocol, "-groups", "P-256",
             "-CAfile", "ca.crt", "-cert", "client.crt", "-key", "client.key", "-verify_return_error", "-brief"],
             directory, 5000, 1024, 4096, token);

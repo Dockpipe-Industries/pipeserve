@@ -2,5 +2,6 @@
 module PipeServe.Http;
 
 public source Interface IHttpApplication {
+    /// <summary>Produces an HTTP response for a request accepted by the host.</summary>
     Task<Result<HttpResponse,string>> Handle(HttpRequest request, CancellationToken cancellation);
 }

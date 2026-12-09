@@ -4,8 +4,10 @@ module PipeServe.Build;
 import PipeLang.Json;
 
 public Class Provider {
-    public static Result<void,string> Verify(string provider, string directory, string digest,
-                                              CancellationToken token) {
+    public static Result<void,string> Verify(string provider,
+        string directory,
+        string digest,
+        CancellationToken token) {
         if (provider != "OpenSSL" && provider != "Rustls")
             return Result<void,string>.Failure("select OpenSSL or Rustls explicitly");
 
@@ -28,8 +30,11 @@ public Class Provider {
         }
     }
 
-    private static Result<void,string> VerifyArchives(Manifest manifest, JsonNode root, string provider,
-                                                       string directory, CancellationToken token) {
+    private static Result<void,string> VerifyArchives(Manifest manifest,
+        JsonNode root,
+        string provider,
+        string directory,
+        CancellationToken token) {
         if (try manifest.Text(root, "abi") != "pipelang.native-dependency.v1"
             || try manifest.Text(root, "target") != "linux-x64")
             return Result<void,string>.Failure("incorrect TLS dependency manifest ABI or target");

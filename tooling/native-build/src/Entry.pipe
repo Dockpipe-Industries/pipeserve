@@ -104,8 +104,10 @@ public Class Entry {
         return Publish(relocated, inputs.output, token);
     }
 
-    private static Result<void,string> InstallHost(BuildInputs inputs, string work, string operation,
-                                                   CancellationToken token) {
+    private static Result<void,string> InstallHost(BuildInputs inputs,
+        string work,
+        string operation,
+        CancellationToken token) {
         string staged = work + "/host";
         try SourcePackage.StageHost(inputs.repository, staged + "/share/pipeserve/host", token);
         try Command.Execute("/usr/bin/install", ["-m", "0644", "--", inputs.repository + "/LICENSE",

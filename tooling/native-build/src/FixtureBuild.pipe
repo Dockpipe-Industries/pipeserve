@@ -2,9 +2,15 @@
 module PipeServe.Build;
 
 public Class FixtureBuild {
-    public static Result<void,string> CompileFixture(BuildInputs inputs, string references, string work, string project,
-                                                      string moduleName, string name, string dependencies,
-                                                      string dependencyPin, CancellationToken token) {
+    public static Result<void,string> CompileFixture(BuildInputs inputs,
+        string references,
+        string work,
+        string project,
+        string moduleName,
+        string name,
+        string dependencies,
+        string dependencyPin,
+        CancellationToken token) {
         Array<string> compile = [
             "build", "--project-root", project,
             "--project-entry", name + ".pipe", "--source-libraries", references,
