@@ -26,14 +26,18 @@ public Class CancellationDriver {
         if (client.outcome != ManagedProcessOutcome.Started)
             return Result<int,string>.Failure("could not start the cancellation client");
 
+        var stopped = client;
         try {
             try AwaitArrival(directory, token);
             try CancelAndObserve(client.handle, directory, token);
         } finally {
-            var stopped = Process.Stop(client.handle, 100, 1000);
+            stopped = Process.Stop(client.handle, 100, 1000);
             if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
                 throw Error("cancellation client cleanup failed: " + stopped.stderr.DecodeUtf8());
         }
+
+        if (stopped.exitCode != 0 || stopped.signal != 0)
+            return Result<int,string>.Failure("cancellation client returned an unsuccessful exit status");
 
         return Result<int,string>.Success(0);
     }

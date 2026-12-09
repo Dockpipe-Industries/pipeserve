@@ -24,6 +24,7 @@ public Class StreamQualification {
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start stream peer: " + mode);
 
+        bool completed = false;
         try {
             string origin = try Qualification.AwaitFile(ready, token);
             var client = Process.Run(work + "/WireRequest", ["GET", origin, "/", "stream", directory, "", "", ""],
@@ -43,8 +44,9 @@ public Class StreamQualification {
             }
 
             try Qualification.AwaitPeer(peer.handle, token);
+            completed = true;
         } finally {
-            var stopped = Qualification.Stop(peer.handle);
+            var stopped = Qualification.Stop(peer.handle, completed);
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }

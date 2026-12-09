@@ -160,13 +160,17 @@ public Class ReplayScreenshot {
                     ], token))
                 ], token))
             ], token);
-            return StoreChunk(session, origin, bearer, input, directory, manifest, offset, length, token);
+            if (offset == 0)
+                try StoreChunk(session, origin, bearer, input, directory, manifest, offset, length, true, token);
+
+            try StoreChunk(session, origin, bearer, input, directory, manifest, offset, length, false, token);
+            return Result<int,string>.Success(length);
         } finally {
             json.Close(manifestDocument);
         }
     }
 
-    private Result<int,string> StoreChunk(ReplaySession session,
+    private Result<void,string> StoreChunk(ReplaySession session,
         string origin,
         string bearer,
         string input,
@@ -174,9 +178,10 @@ public Class ReplayScreenshot {
         JsonNode manifest,
         int offset,
         int length,
+        bool mcp,
         CancellationToken token) {
         var request = new ClientRequest { method = "POST", origin = origin, target = Route };
-        if (offset == 0) {
+        if (mcp) {
             request = try session.ToolRequest(try ToolArguments(input, token), token);
         } else {
             request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer)));
@@ -188,21 +193,21 @@ public Class ReplayScreenshot {
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ReplyLimit });
 
         try {
-            var result = try ChunkResult(session, document, body, offset == 0, token);
+            var result = try ChunkResult(session, document, body, mcp, token);
             var chunk = try json.Member(result, "screenshot_chunk");
             try ExpectNumber(chunk, "offset", offset);
             try MatchMembers(manifest, chunk, token);
             var image = try json.Member(chunk, "data");
             if (try reader.Kind(image) != JsonKind.String)
-                return Result<int,string>.Failure("screenshot chunk omitted base64 data");
+                return Result<void,string>.Failure("screenshot chunk omitted base64 data");
 
             int encoded = try reader.ScalarLength(image);
             if (encoded != ((length + 2) / 3) * 4)
-                return Result<int,string>.Failure("screenshot chunk encoded byte count changed");
+                return Result<void,string>.Failure("screenshot chunk encoded byte count changed");
 
             var data = try reader.ScalarSlice(image, 0, encoded);
-            try File.WriteBytesAtomic(ChunkPath(directory, offset), data, MaximumEncodedChunkBytes, token);
-            return Result<int,string>.Success(length);
+            try File.WriteBytesAtomic(ChunkPath(directory, offset, mcp), data, MaximumEncodedChunkBytes, token);
+            return Result<void,string>.Success();
         } finally {
             json.Close(document);
         }
@@ -216,20 +221,34 @@ public Class ReplayScreenshot {
         int size,
         CancellationToken token) {
         int length = try ChunkLength(offset, size);
-        var data = try File.ReadBytes(ChunkPath(directory, offset), MaximumEncodedChunkBytes, token);
-        var decoded = try ReplayPng.DecodeEncoded(data, directory, executable, true, token);
-        if (decoded.Length != length)
-            return Result<int,string>.Failure("screenshot chunk decoded byte count changed");
+        var expected = try ReplayPng.ReadRange(directory, offset, length, token);
+        if (offset == 0)
+            try ComparePage(directory, executable, offset, true, expected, token);
 
-        var expected = try ReadRange(directory, offset, length, token);
-        if (decoded != expected)
-            return Result<int,string>.Failure("screenshot chunk differed at offset " + string.FromInt(offset));
-
+        try ComparePage(directory, executable, offset, false, expected, token);
         return Result<int,string>.Success(length);
     }
 
-    private static pure string ChunkPath(string directory, int offset)
-        => directory + "/screenshot-" + string.FromInt(offset) + ".base64";
+    private static Result<void,string> ComparePage(string directory,
+        string executable,
+        int offset,
+        bool mcp,
+        ByteBuffer expected,
+        CancellationToken token) {
+        var data = try File.ReadBytes(ChunkPath(directory, offset, mcp), MaximumEncodedChunkBytes, token);
+        var decoded = try ReplayPng.DecodeEncoded(data, directory, executable, true, token);
+        if (decoded != expected)
+            return Result<void,string>.Failure("screenshot chunk differed at offset " + string.FromInt(offset));
+
+        return Result<void,string>.Success();
+    }
+
+    private static pure string ChunkPath(string directory, int offset, bool mcp) {
+        if (mcp)
+            return directory + "/screenshot-mcp-first.base64";
+
+        return directory + "/screenshot-" + string.FromInt(offset) + ".base64";
+    }
 
     private static pure Result<int,string> ChunkLength(int offset, int size) {
         if (offset < 0 || offset % ChunkBytes != 0 || size <= offset || size > MaximumPngBytes)
@@ -344,29 +363,5 @@ public Class ReplayScreenshot {
     private Result<string,string> ToolArguments(string input, CancellationToken token) {
         var writer = new McpRequestJson(reader);
         return writer.Tool("dockpipe.browser.action", input, token);
-    }
-
-    /// <summary>Reconstructs a PNG byte range from bounded reference parts for exact
-    /// comparison.</summary>
-    private static Result<ByteBuffer,string> ReadRange(string directory,
-        int offset,
-        int length,
-        CancellationToken token) {
-        var result = ByteBuffer.Empty();
-
-        while (result.Length < length) {
-            int part = offset / ReplayPng.PartBytes;
-            int relative = offset % ReplayPng.PartBytes;
-            var bytes = try File.ReadBytes(directory + "/png-" + string.FromInt(part), ReplayPng.PartBytes, token);
-            int take = bytes.Length - relative;
-            if (take <= 0)
-                return Result<ByteBuffer,string>.Failure("screenshot range exceeded the reference PNG");
-            if (take > length - result.Length)
-                take = length - result.Length;
-            result.Append(bytes.Slice(relative, take));
-            offset = offset + take;
-        }
-
-        return Result<ByteBuffer,string>.Success(result);
     }
 }

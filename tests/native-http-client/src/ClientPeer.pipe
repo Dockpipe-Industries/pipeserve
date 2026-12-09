@@ -117,8 +117,10 @@ public Class ClientPeer {
             return Result<void,string>.Failure("echo received incorrect request bytes");
 
         var reply = ByteBuffer.FromUtf8("HTTP/1.1 103 Early Hints\r\nInterim: irrelevant\r\n\r\n"
-            + "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nRepeated: first\r\nRepeated: second\r\n\r\n3\r\n");
-        reply.Append(body);
+            + "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nRepeated: first\r\nRepeated: second\r\n\r\n1;first=one\r\n");
+        reply.Append(body.Slice(0, 1));
+        reply.Append(ByteBuffer.FromUtf8("\r\n2 \t;second=two\r\n"));
+        reply.Append(body.Slice(1, 2));
         reply.Append(ByteBuffer.FromUtf8("\r\n0\r\nTrailer-Value: end\r\n\r\n"));
         return Write(peer, deadline, reply, token);
     }

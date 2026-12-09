@@ -31,6 +31,8 @@ public Class ReplayModern {
         try {
             var discovered = try rpc.Modern(document, "server/discover", "", "{}", token);
             var versions = try json.Member(discovered, "supportedVersions");
+            if (try reader.Kind(versions) != JsonKind.Array)
+                return Result<void,string>.Failure("supportedVersions was not an array");
             int count = try reader.Count(versions);
 
             for (int index = 0; index < count; index = index + 1) {
@@ -57,6 +59,8 @@ public Class ReplayModern {
             try {
                 var result = try rpc.Modern(document, "tools/list", "", parameters, token);
                 var tools = try json.Member(result, "tools");
+                if (try reader.Kind(tools) != JsonKind.Array)
+                    return Result<void,string>.Failure("per-request tools was not an array");
                 int count = try reader.Count(tools);
 
                 for (int index = 0; index < count; index = index + 1) {

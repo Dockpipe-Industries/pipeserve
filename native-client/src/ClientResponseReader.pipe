@@ -144,8 +144,13 @@ public Class ClientResponseReader {
             int digits = line.IndexOf(semicolon, 0);
             if (digits < 0) {
                 digits = line.Length;
-            } else if (!ClientRequestHead.ValidHeaderValue(line.Slice(digits + 1, line.Length - digits - 1), true)) {
-                return Result<int,string>.Failure("http.transport_failure");
+            } else {
+                if (!ClientRequestHead.ValidHeaderValue(line.Slice(digits + 1, line.Length - digits - 1), true))
+                    return Result<int,string>.Failure("http.transport_failure");
+
+                // RFC 9112 allows SP and HTAB before a chunk extension.
+                while (digits > 0 && (line.At(digits - 1) == 32u || line.At(digits - 1) == 9u))
+                    digits = digits - 1;
             }
 
             int length = ReadNumber(line, 16, 0, digits);
