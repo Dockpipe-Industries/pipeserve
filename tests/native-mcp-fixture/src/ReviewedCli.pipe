@@ -2,6 +2,7 @@
 module PipeServe.McpCli;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Networking;
 import PipeServe.McpFixtureSupport;
 
@@ -24,7 +25,9 @@ public Class ReviewedCli {
         int document = try json.Open();
 
         try {
-            string input = "{\"arguments\":" + arguments + "}";
+            string input = try WireJson.Object([
+                WireJson.Value("arguments", arguments)
+            ], token);
             var reply = try wire.Call(document, "dockpipe.cli.prepare", input, token);
             var command = try json.Member(reply, "structuredContent");
             var revision = try ReadRevision(command);
@@ -65,7 +68,9 @@ public Class ReviewedCli {
     }
 
     /// <summary>Checks the argument list bound to the reviewed revision.</summary>
-    public Result<void,string> ExactArguments(CliRevision revision, string arguments, CancellationToken token) {
+    public Result<void,string> ExactArguments(CliRevision revision,
+        string arguments,
+        CancellationToken token) {
         int document = try json.Open();
 
         try {
@@ -86,15 +91,17 @@ public Class ReviewedCli {
     }
 
     /// <summary>Verifies the selected dependency digest recorded in the review.</summary>
-    public Result<void,string> DependencyDigest(CliRevision revision, string digest, CancellationToken token) {
+    public Result<void,string> DependencyDigest(CliRevision revision,
+        string digest,
+        CancellationToken token) {
         int document = try json.Open();
 
         try {
             var details = try Details(document, revision, token);
             var delivery = try json.Member(details, "workspace_delivery");
             var bundle = try json.Member(delivery, "bundle");
-            var pins = try json.Render(try json.Member(bundle, "package_dependency_digests"), token);
-            if (pins.DecodeUtf8() != "{\"dependency\":" + (try FixtureJson.Quote(digest)) + "}")
+            var pins = try json.Member(bundle, "package_dependency_digests");
+            if (try reader.Count(pins) != 1 || (try Text(pins, "dependency")) != digest)
                 return Result<void,string>.Failure("operator review omitted the pinned dependency archive");
 
             return Result<void,string>.Success();
@@ -104,11 +111,14 @@ public Class ReviewedCli {
     }
 
     /// <summary>Starts the approved revision and waits for its fixture result.</summary>
-    public Result<CliResult,string> Start(CliRevision revision, string tool, string idempotency, CancellationToken token) {
+    public Result<CliResult,string> Start(CliRevision revision,
+        string tool,
+        string idempotency,
+        CancellationToken token) {
         int deniedDocument = try json.Open();
 
         try {
-            var denied = try wire.RejectedTool(deniedDocument, tool, StartInput(revision, "", idempotency), token);
+            var denied = try wire.RejectedTool(deniedDocument, tool, try StartInput(revision, "", idempotency, token), token);
         } finally {
             json.Close(deniedDocument);
         }
@@ -117,8 +127,10 @@ public Class ReviewedCli {
         string approval = "";
 
         try {
-            string input = "{\"revision_id\":" + (try FixtureJson.Quote(revision.id))
-                + ",\"digest\":" + (try FixtureJson.Quote(revision.digest)) + "}";
+            string input = try WireJson.Object([
+                WireJson.Text("revision_id", revision.id),
+                WireJson.Text("digest", revision.digest)
+            ], token);
             var approved = try wire.RequestAs(approvalDocument, approver, "POST", "/api/v1/approvals", input, 201, token);
             approval = try Text(approved, "id");
         } finally {
@@ -129,7 +141,7 @@ public Class ReviewedCli {
         string id = "";
 
         try {
-            var reply = try wire.Call(runDocument, tool, StartInput(revision, approval, idempotency), token);
+            var reply = try wire.Call(runDocument, tool, try StartInput(revision, approval, idempotency, token), token);
             var run = try json.Member(reply, "structuredContent");
             id = try Text(run, "id");
         } finally {
@@ -141,7 +153,9 @@ public Class ReviewedCli {
     }
 
     private Result<CliResult,string> AwaitRun(string id, CancellationToken token) {
-        string reference = "{\"run_id\":" + (try FixtureJson.Quote(id)) + "}";
+        string reference = try WireJson.Object([
+            WireJson.Text("run_id", id)
+        ], token);
         var deadline = Tcp.DeadlineAfter(10000);
 
         while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
@@ -174,7 +188,10 @@ public Class ReviewedCli {
         int document = try json.Open();
 
         try {
-            string input = "{\"run_id\":" + (try FixtureJson.Quote(id)) + ",\"summary\":true}";
+            string input = try WireJson.Object([
+                WireJson.Text("run_id", id),
+                WireJson.Flag("summary", true)
+            ], token);
             var monitor = try wire.Tool(document, "dockpipe.run.monitor", input, token);
             if ((try Text(monitor, "id")) != id || (try Text(monitor, "status")) != "success")
                 return Result<void,string>.Failure("approved CLI run was absent from the signed monitor");
@@ -197,9 +214,17 @@ public Class ReviewedCli {
         return Result<CliRevision,string>.Success(CliRevision(id, digest));
     }
 
-    private static pure string StartInput(CliRevision revision, string approval, string idempotency)
-        => "{\"revision_id\":\"" + revision.id + "\",\"target\":\"local\",\"approval_id\":\"" + approval
-            + "\",\"idempotency_key\":\"" + idempotency + "\"}";
+    private static Result<string,string> StartInput(CliRevision revision,
+        string approval,
+        string idempotency,
+        CancellationToken token)
+        => WireJson.Object([
+            WireJson.Text("revision_id", revision.id),
+            WireJson.Text("target", "local"),
+            WireJson.Text("approval_id", approval),
+            WireJson.Text("idempotency_key", idempotency)
+        ], token);
 
-    private Result<string,string> Text(JsonNode node, string name) => json.Text(try json.Member(node, name));
+    private Result<string,string> Text(JsonNode node,
+        string name) => json.Text(try json.Member(node, name));
 }

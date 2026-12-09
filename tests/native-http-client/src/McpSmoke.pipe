@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 module NativeHttpClientProof;
 
+import PipeLang.Json;
+
 import PipeLang.Processes;
 import PipeServe.Client;
 import PipeServe.Client.Native;
@@ -152,9 +154,14 @@ public Class McpSmoke {
         request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + CallerToken)));
         request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
         request.headers.Add(ClientHeader("Accept", ByteBuffer.FromUtf8("application/json, text/event-stream")));
-        request.body = ByteBuffer.FromUtf8("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
-            + "\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
-            + "\"clientInfo\":{\"name\":\"native-pipeserve\",\"version\":\"1\"}}}");
+        var identity = new SmokeClientInfo { name = "native-pipeserve", version = "1" };
+        var parameters = new SmokeParameters {
+            protocolVersion = "2025-11-25",
+            capabilities = Dictionary<string,string>.Empty(),
+            clientInfo = identity
+        };
+        var initialize = new SmokeRequest { id = 1, method = "initialize", parameters = parameters };
+        request.body = try Encode(initialize, token);
         var initialized = try HttpClient.Send(request, token);
         var protocol = ByteBuffer.FromUtf8("2025-11-25");
         if (initialized.status != 200 || initialized.body.IndexOf(protocol, 0) < 0)
@@ -166,17 +173,36 @@ public Class McpSmoke {
         }
 
         request.headers.Add(ClientHeader("MCP-Protocol-Version", protocol));
-        request.body = ByteBuffer.FromUtf8("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+        var notification = new SmokeRequest { method = "notifications/initialized" };
+        request.body = try Encode(notification, token);
         var notified = try HttpClient.Send(request, token);
         if (notified.status != 202)
             return Result<int,string>.Failure("MCP rejected the initialized notification");
 
-        request.body = ByteBuffer.FromUtf8("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}");
+        var discovery = new SmokeRequest { id = 2, method = "tools/list", parameters = new SmokeParameters {} };
+        request.body = try Encode(discovery, token);
         var page = try HttpClient.Send(request, token);
         if (page.status != 200 || page.body.IndexOf(ByteBuffer.FromUtf8("\"tools\""), 0) < 0)
             return Result<int,string>.Failure("MCP tools discovery failed");
 
         return Result<int,string>.Success(0);
+    }
+
+    private static Result<ByteBuffer,string> Encode(SmokeRequest request, CancellationToken token) {
+        var reader = Json.CreateReader();
+
+        try {
+            var output = Json.CreateValueOutput(reader, 4096);
+
+            try {
+                var codec = new SmokeRequestJsonCodec(reader, output);
+                return codec.Encode(request, false, token);
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
     }
 
     private static Result<ByteBuffer,string> ReadCredential(string root, string name, CancellationToken token)

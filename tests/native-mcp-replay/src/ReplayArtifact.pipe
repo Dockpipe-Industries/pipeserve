@@ -2,6 +2,7 @@
 module PipeServe.McpReplay;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 
 /// <summary>Checks an artifact manifest and compares bounded reads against a deterministic fixture
 /// payload.</summary>
@@ -38,7 +39,9 @@ public Class ReplayArtifact {
     }
 
     private Result<void,string> VerifyManifest(string runId, CancellationToken token) {
-        string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + "}";
+        string input = try WireJson.Object([
+            WireJson.Text("id", runId)
+        ], token);
         int mcpDocument = try json.Open();
 
         try {
@@ -71,8 +74,12 @@ public Class ReplayArtifact {
             return Result<int,string>.Failure("invalid artifact offset");
 
         string runId = try RunId(token);
-        string input = "{\"id\":" + (try ReplayJson.Quote(runId)) + ",\"path\":\"wire.bin\",\"offset\":"
-            + string.FromInt(offset) + ",\"limit\":" + string.FromInt(PageBytes) + "}";
+        string input = try WireJson.Object([
+            WireJson.Text("id", runId),
+            WireJson.Text("path", "wire.bin"),
+            WireJson.Number("offset", offset),
+            WireJson.Number("limit", PageBytes)
+        ], token);
         int restDocument = try json.Open();
 
         try {

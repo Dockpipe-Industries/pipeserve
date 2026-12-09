@@ -46,34 +46,14 @@ public Class FixtureJson {
 
     /// <summary>Renders both parsed values through the same JSON renderer before comparing their
     /// bytes.</summary>
-    public Result<void,string> Match(JsonNode expected, JsonNode actual, string label, CancellationToken token) {
+    public Result<void,string> Match(JsonNode expected,
+        JsonNode actual,
+        string label,
+        CancellationToken token) {
         if ((try Render(expected, token)) != (try Render(actual, token)))
             return Result<void,string>.Failure("browser data disagreed on " + label);
 
         return Result<void,string>.Success();
     }
 
-    public static Result<string,string> Quote(string input) {
-        var bytes = ByteBuffer.FromUtf8(input);
-        if (bytes.Length > 4096)
-            return Result<string,string>.Failure("fixture JSON argument exceeded its limit");
-
-        var escaped = ByteBuffer.FromUtf8("\"");
-        int start = 0;
-
-        for (int offset = 0; offset < bytes.Length; offset = offset + 1) {
-            uint32 value = bytes.At(offset);
-            if (value < 32u)
-                return Result<string,string>.Failure("fixture JSON argument contained a control byte");
-            if (value == 34u || value == 92u) {
-                escaped.Append(bytes.Slice(start, offset - start));
-                escaped.Add(92u);
-                start = offset;
-            }
-        }
-
-        escaped.Append(bytes.Slice(start, bytes.Length - start));
-        escaped.Add(34u);
-        return Result<string,string>.Success(escaped.DecodeUtf8());
-    }
 }

@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+import PipeLang.Json;
+
+/// <summary>Identifies the browser executable and the local page server it may access.</summary>
+public Record FixtureBrowserDestination {
+    public string chromium;
+    public string destination;
+}

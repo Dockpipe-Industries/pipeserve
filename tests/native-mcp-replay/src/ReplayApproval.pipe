@@ -2,16 +2,14 @@
 module PipeServe.McpReplay;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 
 /// <summary>Checks the contract from source preparation and review through start of the approved
 /// workflow.</summary>
 public Class ReplayApproval {
     private const string Source = "name: transport-contract\nsteps:\n  - kind: host\n    cmd: |\n"
         + "      sleep 4\n      printf 'dockpipe-transport-contract\\n'\n";
-    private const string EncodedSource = "name: transport-contract\\nsteps:\\n  - kind: host\\n    cmd: |\\n"
-        + "      sleep 4\\n      printf 'dockpipe-transport-contract\\\\n'\\n";
     private const string ArtifactSource = "      head -c 262144 /dev/zero > \"$DOCKPIPE_ARTIFACT_ROOT/wire.bin\"\n#";
-    private const string EncodedArtifactSource = "      head -c 262144 /dev/zero > \\\"$DOCKPIPE_ARTIFACT_ROOT/wire.bin\\\"\\n#";
 
     private JsonReader reader;
     private ReplayJson json;
@@ -38,13 +36,9 @@ public Class ReplayApproval {
         try RejectInvalidSource(token);
 
         string yaml = Source;
-        string encoded = EncodedSource;
-        string suffix = "";
         if (artifact) {
             string padding = Padding(15360 - ByteBuffer.FromUtf8(Source + ArtifactSource).Length);
             yaml = Source + ArtifactSource + padding;
-            encoded = EncodedSource + EncodedArtifactSource + padding;
-            suffix = ",\"artifacts\":[\"wire.bin\"]";
         }
 
         int document = try json.Open();
@@ -52,7 +46,14 @@ public Class ReplayApproval {
         string digest = "";
 
         try {
-            var validation = try rpc.LegacyTool(document, "dockpipe.workflow.validate", "{\"yaml\":\"" + encoded + "\"" + suffix + "}", token);
+            Array<JsonField> fields = [WireJson.Text("yaml", yaml)];
+            if (artifact) {
+                string artifacts = try WireJson.ArrayValue([WireJson.Text("", "wire.bin")], token);
+                fields = [fields.At(0), WireJson.Value("artifacts", artifacts)];
+            }
+
+            string input = try WireJson.Object(fields, token);
+            var validation = try rpc.LegacyTool(document, "dockpipe.workflow.validate", input, token);
             revision = try json.Text(try json.Member(validation, "revision_id"));
             digest = try json.Text(try json.Member(validation, "digest"));
             if (revision == "" || digest == "")
@@ -61,7 +62,9 @@ public Class ReplayApproval {
             json.Close(document);
         }
 
-        string reference = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + "}";
+        string reference = try WireJson.Object([
+            WireJson.Text("revision_id", revision)
+        ], token);
         var worker = try CheckPlan(revision, reference, digest, token);
         try CheckRetainedSource(revision, reference, yaml, token);
         try CheckPending(revision, reference, digest, worker, token);
@@ -73,7 +76,9 @@ public Class ReplayApproval {
         int document = try json.Open();
 
         try {
-            var result = try rpc.LegacyTool(document, "dockpipe.workflow.validate", "{\"yaml\":\"steps: [\"}", token);
+            // The YAML value is deliberately invalid. The SDK still encodes a valid JSON envelope.
+            string input = try WireJson.Object([WireJson.Text("yaml", "steps: [")], token);
+            var result = try rpc.LegacyTool(document, "dockpipe.workflow.validate", input, token);
             var revision = try reader.FindMember(result, "revision_id");
             var diagnostics = try json.Member(result, "diagnostics");
             if (try reader.Count(diagnostics) == 0)
@@ -88,7 +93,10 @@ public Class ReplayApproval {
         }
     }
 
-    private Result<ByteBuffer,string> CheckPlan(string revision, string reference, string digest, CancellationToken token) {
+    private Result<ByteBuffer,string> CheckPlan(string revision,
+        string reference,
+        string digest,
+        CancellationToken token) {
         int restDocument = try json.Open();
 
         try {
@@ -112,7 +120,10 @@ public Class ReplayApproval {
 
     /// <summary>Checks that the source retained for review matches the original workflow
     /// input.</summary>
-    private Result<void,string> CheckRetainedSource(string revision, string reference, string yaml, CancellationToken token) {
+    private Result<void,string> CheckRetainedSource(string revision,
+        string reference,
+        string yaml,
+        CancellationToken token) {
         int restDocument = try json.Open();
 
         try {
@@ -163,9 +174,15 @@ public Class ReplayApproval {
         }
     }
 
-    private Result<string,string> IssueApproval(string revision, string digest, bool artifact, CancellationToken token) {
-        string request = try StartInput(revision, "", artifact);
-        string input = "{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"digest\":" + (try ReplayJson.Quote(digest)) + "}";
+    private Result<string,string> IssueApproval(string revision,
+        string digest,
+        bool artifact,
+        CancellationToken token) {
+        string request = try StartInput(revision, "", artifact, token);
+        string input = try WireJson.Object([
+            WireJson.Text("revision_id", revision),
+            WireJson.Text("digest", digest)
+        ], token);
         int deniedDocument = try json.Open();
 
         try {
@@ -220,7 +237,7 @@ public Class ReplayApproval {
         int document = try json.Open();
 
         try {
-            string input = try StartInput(revision, approval, artifact);
+            string input = try StartInput(revision, approval, artifact, token);
             var started = try rpc.LegacyTool(document, "dockpipe.workflow.run", input, token);
             string runId = try json.Text(try json.Member(started, "id"));
             if (runId == "" || (try json.Text(try json.Member(started, "status"))) != "running")
@@ -232,12 +249,19 @@ public Class ReplayApproval {
         }
     }
 
-    private static Result<string,string> StartInput(string revision, string approval, bool artifact) {
+    private static Result<string,string> StartInput(string revision,
+        string approval,
+        bool artifact,
+        CancellationToken token) {
         string suffix = "full";
         if (artifact)
             suffix = "preview";
-        return Result<string,string>.Success("{\"revision_id\":" + (try ReplayJson.Quote(revision)) + ",\"target\":\"local\","
-            + "\"approval_id\":" + (try ReplayJson.Quote(approval)) + ",\"idempotency_key\":\"pipeserve-native-approved-" + suffix + "\"}");
+        return Result<string,string>.Success((try WireJson.Object([
+            WireJson.Text("revision_id", revision),
+            WireJson.Text("target", "local"),
+            WireJson.Text("approval_id", approval),
+            WireJson.Text("idempotency_key", "pipeserve-native-approved-" + suffix)
+        ], token)));
     }
 
     private static pure string Padding(int count) {

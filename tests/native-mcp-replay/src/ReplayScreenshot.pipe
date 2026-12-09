@@ -3,6 +3,7 @@ module PipeServe.McpReplay;
 
 import PipeLang.Crypto;
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeServe.Client;
 import PipeServe.Client.Native;
 
@@ -30,8 +31,13 @@ public Class ReplayScreenshot {
         string sessionId,
         string directory,
         CancellationToken token) {
-        string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-export\"}}";
-        var body = try Send(session.ToolRequest(ToolArguments(input)), "screenshot export", token);
+        string input = try WireJson.Object([
+            WireJson.Text("id", sessionId),
+            WireJson.Value("command", try WireJson.Object([
+                WireJson.Text("kind", "capture-export")
+            ], token))
+        ], token);
+        var body = try Send(try session.ToolRequest(try ToolArguments(input, token), token), "screenshot export", token);
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ReplyLimit });
 
         try {
@@ -81,7 +87,9 @@ public Class ReplayScreenshot {
     }
 
     /// <summary>Hashes the saved PNG parts in order while counting their total bytes.</summary>
-    private static Result<ReferencePng,string> HashReference(string directory, int parts, CancellationToken token) {
+    private static Result<ReferencePng,string> HashReference(string directory,
+        int parts,
+        CancellationToken token) {
         var hashed = Sha256.Begin(ImageJsonSink.MaximumBodyBytes, token);
         if (hashed.IsCancelled)
             return Result<ReferencePng,string>.Cancelled(hashed.Error.code);
@@ -107,7 +115,10 @@ public Class ReplayScreenshot {
         return Result<ReferencePng,string>.Success(ReferencePng(result.Value, ReplayDigest.Hex(completed.Value)));
     }
 
-    private static Result<int,string> UpdateHash(Sha256 sha, string directory, int parts, CancellationToken token) {
+    private static Result<int,string> UpdateHash(Sha256 sha,
+        string directory,
+        int parts,
+        CancellationToken token) {
         int size = 0;
 
         for (int index = 0; index < parts; index = index + 1) {
@@ -139,8 +150,16 @@ public Class ReplayScreenshot {
         try {
             var manifest = try ReadManifest(manifestDocument, directory, token);
             string digest = try json.Text(try json.Member(manifest, "sha256"));
-            string input = "{\"id\":" + (try ReplayJson.Quote(sessionId)) + ",\"command\":{\"kind\":\"capture-read\","
-                + "\"read_screenshot\":{\"sha256\":" + (try ReplayJson.Quote(digest)) + ",\"offset\":" + string.FromInt(offset) + "}}}";
+            string input = try WireJson.Object([
+                WireJson.Text("id", sessionId),
+                WireJson.Value("command", try WireJson.Object([
+                    WireJson.Text("kind", "capture-read"),
+                    WireJson.Value("read_screenshot", try WireJson.Object([
+                        WireJson.Text("sha256", digest),
+                        WireJson.Number("offset", offset)
+                    ], token))
+                ], token))
+            ], token);
             return StoreChunk(session, origin, bearer, input, directory, manifest, offset, length, token);
         } finally {
             json.Close(manifestDocument);
@@ -158,7 +177,7 @@ public Class ReplayScreenshot {
         CancellationToken token) {
         var request = new ClientRequest { method = "POST", origin = origin, target = Route };
         if (offset == 0) {
-            request = session.ToolRequest(ToolArguments(input));
+            request = try session.ToolRequest(try ToolArguments(input, token), token);
         } else {
             request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + bearer)));
             request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
@@ -222,7 +241,9 @@ public Class ReplayScreenshot {
         return Result<int,string>.Success(length);
     }
 
-    private Result<JsonNode,string> ReadManifest(int document, string directory, CancellationToken token) {
+    private Result<JsonNode,string> ReadManifest(int document,
+        string directory,
+        CancellationToken token) {
         var bytes = try File.ReadBytes(directory + "/screenshot-manifest.json", ManifestLimit, token);
         return json.Read(document, bytes, token);
     }
@@ -238,7 +259,9 @@ public Class ReplayScreenshot {
         return json.Read(document, body, token);
     }
 
-    private Result<void,string> VerifyDimensions(JsonNode manifest, string directory, CancellationToken token) {
+    private Result<void,string> VerifyDimensions(JsonNode manifest,
+        string directory,
+        CancellationToken token) {
         int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = ImageJsonSink.MaximumMetadataBytes });
 
         try {
@@ -252,7 +275,9 @@ public Class ReplayScreenshot {
         }
     }
 
-    private Result<void,string> MatchMembers(JsonNode expected, JsonNode received, CancellationToken token) {
+    private Result<void,string> MatchMembers(JsonNode expected,
+        JsonNode received,
+        CancellationToken token) {
         int count = try reader.Count(expected);
 
         for (int index = 0; index < count; index = index + 1) {
@@ -264,7 +289,10 @@ public Class ReplayScreenshot {
         return Result<void,string>.Success();
     }
 
-    private Result<void,string> MatchMember(JsonNode expected, JsonNode received, string name, CancellationToken token) {
+    private Result<void,string> MatchMember(JsonNode expected,
+        JsonNode received,
+        string name,
+        CancellationToken token) {
         var options = new JsonRenderOptions { maximumBytes = 4096, ascii = true };
         var left = try Json.RenderValue(reader, try json.Member(expected, name), options, token);
         var right = try Json.RenderValue(reader, try json.Member(received, name), options, token);
@@ -286,7 +314,10 @@ public Class ReplayScreenshot {
         return Result<void,string>.Success();
     }
 
-    private Result<JsonNode,string> ToolResult(ReplaySession session, int document, ByteBuffer body, CancellationToken token) {
+    private Result<JsonNode,string> ToolResult(ReplaySession session,
+        int document,
+        ByteBuffer body,
+        CancellationToken token) {
         var result = try session.ReadResult(document, body, "1", token);
         var failure = try reader.FindMember(result, "isError");
         if (failure.HasValue && try reader.BoolValue(failure.Value))
@@ -295,7 +326,9 @@ public Class ReplayScreenshot {
         return json.Member(try json.Member(result, "structuredContent"), "result");
     }
 
-    private static Result<ByteBuffer,string> Send(ClientRequest request, string operation, CancellationToken token) {
+    private static Result<ByteBuffer,string> Send(ClientRequest request,
+        string operation,
+        CancellationToken token) {
         var response = try HttpClient.Send(request, token);
         if (response.status != 200)
             return Result<ByteBuffer,string>.Failure(operation + " returned HTTP " + string.FromInt(response.status));
@@ -308,12 +341,17 @@ public Class ReplayScreenshot {
         return Result<ByteBuffer,string>.Failure(operation + " did not return JSON");
     }
 
-    private static pure string ToolArguments(string input)
-        => "{\"name\":\"dockpipe.browser.action\",\"arguments\":" + input + "}";
+    private Result<string,string> ToolArguments(string input, CancellationToken token) {
+        var writer = new McpRequestJson(reader);
+        return writer.Tool("dockpipe.browser.action", input, token);
+    }
 
     /// <summary>Reconstructs a PNG byte range from bounded reference parts for exact
     /// comparison.</summary>
-    private static Result<ByteBuffer,string> ReadRange(string directory, int offset, int length, CancellationToken token) {
+    private static Result<ByteBuffer,string> ReadRange(string directory,
+        int offset,
+        int length,
+        CancellationToken token) {
         var result = ByteBuffer.Empty();
 
         while (result.Length < length) {

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Json;
+
+/// <summary>Defines the JSON-RPC envelope for the fixed MCP smoke operations.</summary>
+public json(identity) Record SmokeRequest {
+    public string jsonrpc = "2.0";
+    public int? id;
+    public string method;
+    public SmokeParameters? parameters json("params");
+}

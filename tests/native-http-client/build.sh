@@ -25,7 +25,7 @@ jq -n --arg sdk "$PIPELANG_SDK_SHA256" \
     {
         protocol: "pipelang.source-library-references.v1",
         libraries: (
-            (["PipeLang.Native", "PipeLang.Networking", "PipeLang.Tls", "PipeLang.Processes"] |
+            (["PipeLang.Native", "PipeLang.Networking", "PipeLang.Tls", "PipeLang.Processes", "PipeLang.Json"] |
                 map({sdk_library: ., sdk_manifest_sha256: $sdk})) +
             [{root: $common, descriptor: "library.json", sha256: $common_pin},
              {root: $native, descriptor: "library.json", sha256: $native_pin}]
@@ -89,11 +89,13 @@ if [ "${1:-replay}" = mcp-replay ]; then
     ' "$PIPELANG_TLS_DEPENDENCIES" "$PIPELANG_CRYPTO_DEPENDENCIES" > "$provider/native.json"
 
     replay_references="$PIPESERVE_NATIVE_PROOF/replay-references.json"
+    json_library=$(CDPATH='' cd -- "$root/../native-mcp-json" && pwd)
     jq --arg sdk "$PIPELANG_SDK_SHA256" --arg crypto "$PIPELANG_CRYPTO_LIBRARY" \
-        --arg crypto_pin "$PIPELANG_CRYPTO_LIBRARY_SHA256" '
+        --arg crypto_pin "$PIPELANG_CRYPTO_LIBRARY_SHA256" --arg json "$json_library" \
+        --arg json_pin "$(digest "$json_library/library.json")" '
         .libraries += [
-            {sdk_library: "PipeLang.Json", sdk_manifest_sha256: $sdk},
-            {root: $crypto, descriptor: "library.json", sha256: $crypto_pin}
+            {root: $crypto, descriptor: "library.json", sha256: $crypto_pin},
+            {root: $json, descriptor: "library.json", sha256: $json_pin}
         ]
     ' "$references" > "$replay_references"
 

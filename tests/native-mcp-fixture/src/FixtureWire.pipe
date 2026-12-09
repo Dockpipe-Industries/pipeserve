@@ -2,6 +2,7 @@
 module PipeServe.McpFixtureSupport;
 
 import PipeLang.Json;
+import PipeServe.ReplayJson;
 import PipeLang.Processes;
 
 /// <summary>Shares the installed client across MCP and REST fixture calls and interprets their
@@ -30,13 +31,19 @@ public Class FixtureWire {
     }
 
     /// <summary>Invokes an MCP tool and requires a successful tool result.</summary>
-    public Result<JsonNode,string> Call(int document, string name, string arguments, CancellationToken token) {
+    public Result<JsonNode,string> Call(int document,
+        string name,
+        string arguments,
+        CancellationToken token) {
         return CallTool(document, name, arguments, false, token);
     }
 
     /// <summary>Invokes an MCP tool through the same wire path and requires its rejection
     /// result.</summary>
-    public Result<JsonNode,string> RejectedTool(int document, string name, string arguments, CancellationToken token) {
+    public Result<JsonNode,string> RejectedTool(int document,
+        string name,
+        string arguments,
+        CancellationToken token) {
         return CallTool(document, name, arguments, true, token);
     }
 
@@ -47,7 +54,8 @@ public Class FixtureWire {
         CancellationToken token) {
         string input = directory + "/browser-request.json";
         string output = directory + "/browser-response.json";
-        string parameters = "{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}";
+        var writer = new McpRequestJson(reader);
+        string parameters = try writer.Tool(name, arguments, token);
         try File.WriteBytesAtomic(input, ByteBuffer.FromUtf8(parameters), 16384, token);
         try Run(["legacy-rpc", origin, bearer, credentials, input, output], "0", 10000, token);
 
@@ -67,12 +75,18 @@ public Class FixtureWire {
         return Result<JsonNode,string>.Success(result);
     }
 
-    public Result<JsonNode,string> Tool(int document, string name, string arguments, CancellationToken token) {
+    public Result<JsonNode,string> Tool(int document,
+        string name,
+        string arguments,
+        CancellationToken token) {
         var result = try Call(document, name, arguments, token);
         return json.Member(try json.Member(result, "structuredContent"), "result");
     }
 
-    public Result<JsonNode,string> Rest(int document, string tool, string arguments, CancellationToken token) {
+    public Result<JsonNode,string> Rest(int document,
+        string tool,
+        string arguments,
+        CancellationToken token) {
         return Request(document, "POST", Prefix + tool, arguments, 200, token);
     }
 
@@ -161,7 +175,9 @@ public Class FixtureWire {
 
     /// <summary>Saves live screenshot responses while the browser target is still
     /// available.</summary>
-    public Result<ScreenshotCapture,string> CollectCapture(string id, string address, CancellationToken token) {
+    public Result<ScreenshotCapture,string> CollectCapture(string id,
+        string address,
+        CancellationToken token) {
         string navigation = try Workspace.CreateDirectory(directory, "navigation", token);
         var navigated = try Number(["navigate-rest", restOrigin, bearer, credentials, id, navigation, address], 10000, token);
         if (navigated <= 0)
@@ -206,7 +222,9 @@ public Class FixtureWire {
         return Result<void,string>.Success();
     }
 
-    private Result<void,string> VerifyRejections(string exchange, string extent, CancellationToken token) {
+    private Result<void,string> VerifyRejections(string exchange,
+        string extent,
+        CancellationToken token) {
         string invalid = exchange + "/invalid-base64";
         string rejected = exchange + "/rejected-bytes";
         try File.WriteBytesAtomic(invalid, ByteBuffer.FromUtf8("abc"), 16, token);
@@ -225,7 +243,9 @@ public Class FixtureWire {
         return different;
     }
 
-    private Result<void,string> ExpectFailure(Array<string> arguments, string error, CancellationToken token) {
+    private Result<void,string> ExpectFailure(Array<string> arguments,
+        string error,
+        CancellationToken token) {
         var result = Process.Run(executable, arguments, directory, 15000, 16, 4096, token);
         if (result.outcome == ProcessOutcome.Cancelled)
             return Result<void,string>.Cancelled("browser rejection check cancelled");
@@ -265,7 +285,10 @@ public Class FixtureWire {
         return Result<int,string>.Success(count);
     }
 
-    private Result<void,string> Run(Array<string> arguments, string expected, int timeout, CancellationToken token) {
+    private Result<void,string> Run(Array<string> arguments,
+        string expected,
+        int timeout,
+        CancellationToken token) {
         var response = try Invoke(arguments, timeout, token);
         if (response.DecodeUtf8() != expected + "\n")
             return Result<void,string>.Failure("browser replay worker reported an unexpected count");
@@ -273,7 +296,9 @@ public Class FixtureWire {
         return Result<void,string>.Success();
     }
 
-    private Result<ByteBuffer,string> Invoke(Array<string> arguments, int timeout, CancellationToken token) {
+    private Result<ByteBuffer,string> Invoke(Array<string> arguments,
+        int timeout,
+        CancellationToken token) {
         var result = Process.Run(executable, arguments, directory, timeout, 16, 4096, token);
         if (result.outcome == ProcessOutcome.Cancelled)
             return Result<ByteBuffer,string>.Cancelled("browser replay worker cancelled");
