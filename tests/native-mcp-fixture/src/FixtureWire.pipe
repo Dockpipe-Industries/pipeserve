@@ -130,11 +130,11 @@ public Class FixtureWire {
         return Result<void,string>.Success();
     }
 
-    public Result<void,string> ValidateFullCapture(string id, string address, CancellationToken token) {
+    public Result<ScreenshotCapture,string> CollectCapture(string id, string address, CancellationToken token) {
         string navigation = try Workspace.CreateDirectory(directory, "navigation", token);
         var navigated = try Number(["navigate-rest", restOrigin, bearer, credentials, id, navigation, address], 10000, token);
         if (navigated <= 0)
-            return Result<void,string>.Failure("dense navigation yielded no image");
+            return Result<ScreenshotCapture,string>.Failure("dense navigation yielded no image");
         string exchange = try Workspace.CreateDirectory(directory, "capture", token);
         int parts = try Number(["capture-rest", restOrigin, bearer, credentials, id, exchange], 10000, token);
         // Collect the live responses before launching the per-part base64 workers.
@@ -147,10 +147,17 @@ public Class FixtureWire {
             try Run(["screenshot-fetch", origin, bearer, credentials, id, exchange, restOrigin,
                 string.FromInt(offset), extent], string.FromInt(length), 15000, token);
         }
-        try Run(["decode-image", exchange, executable, string.FromInt(parts)], extent, 85000, token);
-        try Run(["screenshot-verify-export", exchange, string.FromInt(parts)], extent, 10000, token);
-        for (int offset = 0; offset < size; offset = offset + 16384) {
-            int length = size - offset;
+        return Result<ScreenshotCapture,string>.Success(ScreenshotCapture(exchange, parts, size));
+    }
+
+    public Result<void,string> VerifyCapture(ScreenshotCapture capture, CancellationToken token) {
+        string exchange = capture.directory;
+        string extent = string.FromInt(capture.size);
+        string parts = string.FromInt(capture.referenceParts);
+        try Run(["decode-image", exchange, executable, parts], extent, 85000, token);
+        try Run(["screenshot-verify-export", exchange, parts], extent, 10000, token);
+        for (int offset = 0; offset < capture.size; offset = offset + 16384) {
+            int length = capture.size - offset;
             if (length > 16384)
                 length = 16384;
             try Run(["screenshot-compare", exchange, executable, string.FromInt(offset), extent],
