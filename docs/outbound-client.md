@@ -285,8 +285,9 @@ checkout with the REST runtime pinned by its `tooling/native-source.lock`
 (`1aaf129c141723d63542455075aeb19dfba967b3`). The native fixture verifies
 the package archive SHA-256 before installing it through its TLS catalog.
 
-Run `sh tests/native-http-client/build.sh mcp-replay` against the installed
-SDK and provider inputs. [The replay parity map](mcp-replay-parity.md) lists
+Set `PIPESERVE_NATIVE_PROOF` to a fresh path that does not exist, with an
+existing parent directory. Run `sh tests/native-http-client/build.sh mcp-replay`
+against the installed SDK and provider inputs. [The replay parity map](mcp-replay-parity.md) lists
 the fixture arguments and checks exercised by the Linux x64 CI workflow.
 
 The Linux x64 native client suite passed with the pinned SDK provider and
