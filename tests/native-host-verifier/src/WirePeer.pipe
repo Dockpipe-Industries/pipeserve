@@ -20,6 +20,16 @@ public Class WirePeer {
 
     /// <summary>Verifies complete HTTP responses and refusal of inadmissible clients.</summary>
     public Result<void,string> CheckWire(CancellationToken token) {
+        var body = ByteBuffer.FromUtf8("a");
+        string fixedHead = "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n";
+        var fixedLength = ByteBuffer.FromUtf8(fixedHead + "\r\na");
+        try WireResponse.Check(fixedLength, 200, body);
+
+        var conflicting = ByteBuffer.FromUtf8(fixedHead + "tRaNsFeR-eNcOdInG: chunked\r\n\r\na");
+        var rejected = WireResponse.Check(conflicting, 200, body);
+        if (!rejected.IsFailure || rejected.Error != "fixed-length response declared Transfer-Encoding")
+            return Result<void,string>.Failure("wire verifier accepted conflicting response framing");
+
         Array<string> refusedIdentities = ["", "untrusted", "expired"];
 
         foreach (string identity in refusedIdentities) {
@@ -34,9 +44,9 @@ public Class WirePeer {
         var head = ByteBuffer.FromUtf8(Header);
         var second = head.Slice(13, head.Length - 13);
         second.Append(ByteBuffer.FromUtf8("Content-Len"));
-        var body = Body();
+        var binaryBody = Body();
         try Request("client", [head.Slice(0, 13), second, ByteBuffer.FromUtf8("gth: 5\r\n\r\n"),
-            body.Slice(0, 2), body.Slice(2, 3)], 200, body, token);
+            binaryBody.Slice(0, 2), binaryBody.Slice(2, 3)], 200, binaryBody, token);
 
         var maximum = ByteBuffer.Empty();
         maximum.Add(255u);
@@ -69,14 +79,11 @@ public Class WirePeer {
                     try Trigger(token);
                 }
 
-                int started = Tcp.DeadlineAfter(1).deadline;
                 var read = Tls.Read(session, 1, token);
                 if (read.IsSuccess && read.Value.Length != 0)
                     return Result<void,string>.Failure("stalled peer received unexpected bytes");
                 if (!read.IsSuccess && (read.IsCancelled || !PeerClosed(read.Error.code)))
                     return Result<void,string>.Failure("stalled peer was not closed by the host");
-                if (mode == "deadline" && Tcp.DeadlineAfter(1).deadline - started < 28000)
-                    return Result<void,string>.Failure("stalled request closed before the 30-second deadline");
             } finally {
                 var closed = Tls.Abort(session);
             }

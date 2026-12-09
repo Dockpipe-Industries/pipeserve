@@ -59,14 +59,16 @@ public Class TlsQualification {
         if (peer.outcome != ManagedProcessOutcome.Started)
             return Result<void,string>.Failure("could not start stalled TLS peer");
 
+        bool completed = false;
         try {
             string port = try Qualification.AwaitFile(directory + "/port", token);
             try Qualification.Expect(work, ["handshake-timeout", "https://127.0.0.1:" + port, "/",
                 credentials + "/ca.crt", credentials + "/client.crt", credentials + "/client.key"], "0\n", 750, token);
             try Qualification.ObserveClosure(directory, token);
             try Qualification.AwaitPeer(peer.handle, token);
+            completed = true;
         } finally {
-            var stopped = Qualification.Stop(peer.handle);
+            var stopped = Qualification.Stop(peer.handle, completed);
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
@@ -105,7 +107,7 @@ public Class TlsQualification {
                 try Secure(work, credentials, origin, "identity", "ca", "client", "200\n", token);
             }
         } finally {
-            var stopped = Qualification.Stop(peer.handle);
+            var stopped = Qualification.Stop(peer.handle, false);
             if (!stopped.IsSuccess)
                 throw Error(stopped.Error);
         }
