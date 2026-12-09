@@ -25,7 +25,7 @@ jq -n --arg sdk "$PIPELANG_SDK_SHA256" \
     {
         protocol: "pipelang.source-library-references.v1",
         libraries: (
-            (["PipeLang.Native", "PipeLang.Networking", "PipeLang.Tls", "PipeLang.Processes"] |
+            (["PipeLang.Native", "PipeLang.Networking", "PipeLang.Tls", "PipeLang.Processes", "PipeLang.Json"] |
                 map({sdk_library: ., sdk_manifest_sha256: $sdk})) +
             [{root: $common, descriptor: "library.json", sha256: $common_pin},
              {root: $native, descriptor: "library.json", sha256: $native_pin}]
