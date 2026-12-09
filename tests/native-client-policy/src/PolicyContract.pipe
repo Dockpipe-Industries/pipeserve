@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module ClientPolicyTests;
+
 import PipeServe.Client;
 
 public Class PolicyContract {
@@ -8,17 +9,20 @@ public Class PolicyContract {
         if (origins.Classify("https://127.255.255.255:65535") != ClientOrigin.Https ||
             origins.Classify("http://127.0.0.1:1") != ClientOrigin.Http)
             return 1;
+
         if (origins.Classify("http://127.0.0.1") != ClientOrigin.Invalid ||
             origins.Classify("https://127.0.0.1:0001") != ClientOrigin.Invalid ||
             origins.Classify("https://127.0.0.1:65536") != ClientOrigin.Invalid ||
             origins.Classify("https://127.0.0.1:0") != ClientOrigin.Invalid)
             return 2;
+
         if (origins.Classify("http://127.01.0.1:80") != ClientOrigin.Invalid ||
             origins.Classify("http://127.0.0.256:80") != ClientOrigin.Invalid ||
             origins.Classify("http://127.0.1:80") != ClientOrigin.Invalid ||
             origins.Classify("http://127.0.0.1.2:80") != ClientOrigin.Invalid ||
             origins.Classify("http://127..0.1:80") != ClientOrigin.Invalid)
             return 3;
+
         if (origins.Classify("http://127.0.0.1:80/") != ClientOrigin.Invalid ||
             origins.Classify("http://127.0.0.1:80@127.0.0.1:81") != ClientOrigin.Invalid ||
             origins.Classify("http://127.0.0.é:80") != ClientOrigin.Invalid ||
@@ -32,20 +36,24 @@ public Class PolicyContract {
             requests.ValidateBody("HEAD", 0, 0, 0, 1) != "" ||
             requests.ValidateBody("POST", 2, 1, 0, 1) != "http.request_body_limit")
             return 5;
+
         if (requests.ValidateBody("HEAD", 1, 1, 1, 1) != "http.invalid_request" ||
             requests.ValidateBody("CONNECT", 0, 0, 0, 1) != "http.invalid_request" ||
             requests.ValidateBody("POST", 0, 0, 1048577, 1) != "http.invalid_request" ||
             requests.ValidateBody("GET", 0, 0, 0, 0) != "http.invalid_request")
             return 6;
+
         if (!requests.AllowsIdentity(true, true, 262144, 1, 1) ||
             !requests.AllowsIdentity(true, false, 1, 0, 0) ||
             !requests.AllowsIdentity(false, false, 0, 0, 0))
             return 7;
+
         if (requests.AllowsIdentity(true, true, 262145, 1, 1) ||
             requests.AllowsIdentity(true, true, 1, 0, 1) ||
             requests.AllowsIdentity(false, true, 0, 0, 0) ||
             requests.AllowsIdentity(true, false, 0, 0, 0))
             return 8;
+
         if (!requests.AllowsHeader("authorization") || !requests.AllowsHeader("mcp-session-id") ||
             requests.AllowsHeader("host") || requests.AllowsHeader("transfer-encoding") ||
             requests.AllowsHeader("proxy-authorization"))

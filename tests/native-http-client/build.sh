@@ -95,6 +95,7 @@ if [ "${1:-replay}" = mcp-replay ]; then
             {root: $crypto, descriptor: "library.json", sha256: $crypto_pin}
         ]
     ' "$references" > "$replay_references"
+
     replay_project=$(CDPATH='' cd -- "$root/../native-mcp-replay" && pwd)
 
     for name in CatalogPeer BrowserPeer; do
@@ -134,6 +135,7 @@ fi
 
 descriptor_project=$(CDPATH='' cd -- "$root/../native-mcp-descriptors" && pwd)
 descriptor_references="$PIPESERVE_NATIVE_PROOF/descriptor-references.json"
+
 jq -n --arg sdk "$PIPELANG_SDK_SHA256" \
     --arg crypto "$PIPELANG_CRYPTO_LIBRARY" --arg crypto_pin "$PIPELANG_CRYPTO_LIBRARY_SHA256" '
     {

@@ -6,6 +6,7 @@ import PipeServe.Client;
 public Record ClientResponseHead {
     public int status;
     public List<ClientHeader> headers;
+
     public int length;
     public bool chunked;
 }

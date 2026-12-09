@@ -18,7 +18,7 @@
     },
     {
       "path": "ClientResponseHead.pipe",
-      "sha256": "2cd9497944f3295b245169b1facbf765b20e84bd472ba64330d2e1abfc6a8fc7"
+      "sha256": "0ffd4fc08b4dcebe9835f02b04b424e2d5b086d3aa4925cec50b54c003e5ba4a"
     },
     {
       "path": "ClientResponseReader.pipe",
