@@ -90,7 +90,10 @@ jobs:
         run: sh workflows/test/assets/scripts/ci.sh Rustls
       - name: Provision pinned Rustls native binding
         run: |
-          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          digest() {
+              sha256sum "$1" | cut -d ' ' -f 1;
+          }
+
           release="$RUNNER_TEMP/rustls-ffi"
           rustls="$RUNNER_TEMP/pipelang-native-rustls-input"
           crypto="$RUNNER_TEMP/pipelang-native-rustls-crypto"
@@ -119,7 +122,10 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Provision pinned OpenSSL native binding
         run: |
-          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          digest() {
+              sha256sum "$1" | cut -d ' ' -f 1;
+          }
+
           export PIPELANG_TLS_OPENSSL_ARCHIVE="$RUNNER_TEMP/openssl-3.5.10.tar.gz"
           curl --fail --show-error --silent --location --retry 3 \
             https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
@@ -249,7 +255,10 @@ jobs:
         run: ${{ github.workspace }}/.ci-pipeserve-native.exec
       - name: Provision the pinned SHA-256 binding
         run: |
-          digest() { sha256sum "$1" | cut -d " " -f 1; }
+          digest() {
+              sha256sum "$1" | cut -d " " -f 1;
+          }
+
           crypto_source="$PWD/.ci-pipelang/modules/crypto"
           crypto_provider="$RUNNER_TEMP/pipelang-replay-crypto-provider"
           crypto_install="$RUNNER_TEMP/pipelang-replay-crypto-install"
