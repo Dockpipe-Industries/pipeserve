@@ -39,6 +39,10 @@ compile() {
     dependency_digest=$4
     project=$5
     entry_module=${6:-NativeHttpClientProof}
+    set --
+    if [ "$name" = McpReplay ]; then
+        set -- --resource-budget "$project/compiler-budget.json"
+    fi
     "$PIPELANG_PREFIX/bin/pipelang" build \
         --project-root "$project" --project-entry "$name.pipe" --source-libraries "$libraries" \
         --sdk-prefix "$PIPELANG_PREFIX" --sdk-manifest "$PIPELANG_PREFIX/share/pipelang-model/sdk-manifest.json" \
@@ -46,7 +50,7 @@ compile() {
         --native-dependencies-sha256 "$dependency_digest" --link-sdk "$PIPELANG_LINK_SDK" \
         --link-sdk-sha256 "$PIPELANG_LINK_SDK_SHA256" --llc "$PIPELANG_LLC" --linker "$linker" \
         --entry "$entry_module.$name.Run" --profile release --target linux-x64 \
-        --output "$PIPESERVE_NATIVE_PROOF/$name"
+        --output "$PIPESERVE_NATIVE_PROOF/$name" "$@"
 }
 
 if [ "${1:-replay}" = mcp-replay ]; then
