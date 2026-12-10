@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      PIPELANG_CI_REVISION: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
       PIPELANG_DEV_SDK_MODE: ${{ inputs.sdk_mode || 'prebuilt' }}
     strategy:
       fail-fast: false
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
+          ref: ${{ env.PIPELANG_CI_REVISION }}
           path: .ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -219,7 +220,7 @@ jobs:
         run: |
           rustls-inputs
           ${{ github.workspace }}/.ci-pipelang
-          ${{ matrix.sdk }}
+          ${{ env.PIPELANG_CI_REVISION }}
           ${{ env.PIPE_SERVE_RUSTUP }}
           https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip
           ${{ runner.temp }}/pipeserve-provider-inputs
@@ -407,7 +408,7 @@ jobs:
         if: ${{ matrix.lane == 'outbound' }}
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
+          ref: ${{ env.PIPELANG_CI_REVISION }}
           path: .ci-mcp/.ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
