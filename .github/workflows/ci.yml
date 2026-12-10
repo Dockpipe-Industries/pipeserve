@@ -10,7 +10,14 @@ on:
       - codex/pipeserve-outbound-http
       - codex/pipeserve-native-mcp-replay
       - codex/pipeserve-native-replay-entry
+      - codex/pipeserve-inbound-tooling-preview
   workflow_dispatch:
+    inputs:
+      sdk_mode:
+        description: Use the prebuilt SDK or rebuild that same revision as a timing control
+        type: choice
+        options: [prebuilt, source]
+        default: prebuilt
 permissions:
   contents: read
 jobs:
@@ -18,16 +25,17 @@ jobs:
     name: Linux x86-64 (${{ matrix.title }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      PIPELANG_CI_REVISION: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
+      PIPELANG_DEV_SDK_MODE: ${{ inputs.sdk_mode || 'prebuilt' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - lane: outbound
             title: OpenSSL and Rustls
-            sdk: 5be0b5d59d0799b09f84085012d623233a4d64ea
           - lane: inbound
             title: inbound OpenSSL and Rustls
-            sdk: 5a3f1965c4b19e761be651d1f6a66f564814fac1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -35,13 +43,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: ${{ matrix.sdk }}
+          ref: ${{ env.PIPELANG_CI_REVISION }}
           path: .ci-pipelang
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Dockpipe-Industries/dockpipe-mcp
+          ref: 7851019058f46efceea4ff7519f911127949a262
+          path: .ci-mcp
           persist-credentials: false
       - name: Prepare native containment and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ iproute2 libcurl4-openssl-dev libssl-dev lld llvm openssl python3 ripgrep socat strace unzip
+          sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ iproute2 jq libcurl4-openssl-dev libssl-dev lld llvm openssl python3 ripgrep socat strace unzip
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
@@ -76,17 +90,31 @@ jobs:
             sudo apparmor_parser -r /etc/apparmor.d/chrome
             browser_isolation
           fi
-      - name: Build the pinned PipeLang SDK
+      - name: Provision the pinned PipeLang SDK
         working-directory: .ci-pipelang
         run: |
-          export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
-          sh workflows/build/assets/scripts/build.sh
-          sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
+          proof="$RUNNER_TEMP/pipelang-native"
+          case "$PIPELANG_DEV_SDK_MODE" in
+            prebuilt)
+              mcp="$GITHUB_WORKSPACE/.ci-mcp"
+              test "$(git rev-parse HEAD)" = "$(sed -n 's/^PIPELANG=//p' "$mcp/tooling/native-source.lock")"
+              sh "$mcp/workflows/ci/dependencies/assets/scripts/restore-sdk.sh" "$proof"
+              compiler_record="$RUNNER_TEMP/native-app-runtime-compiler"
+              command -v c++ > "$compiler_record"
+              ;;
+            source)
+              export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$proof"
+              sh workflows/build/assets/scripts/build.sh
+              compiler_record="$proof/build/native-app-runtime-compiler"
+              ;;
+            *) echo 'Choose source or prebuilt for the PipeLang SDK' >&2; exit 1 ;;
+          esac
+          sdk="$proof/sdk"
           link_sdk="$RUNNER_TEMP/pipelang-policy-link-sdk"
           native_application="$sdk/share/pipelang-model/native-application"
           bash workflows/native.debug/assets/scripts/stage-runtime-sdk.sh \
             "$native_application/pipelang-objectc" "$native_application/libpipelang_native_app_runtime.a" \
-            "$link_sdk" "$PIPELANG_NATIVE_TOOLCHAIN_PROOF/build/native-app-runtime-compiler" "$sdk/bin/pipelang-sdk-tool"
+            "$link_sdk" "$compiler_record" "$sdk/bin/pipelang-sdk-tool"
           sdk_hashes="$RUNNER_TEMP/pipelang-sdk.sha256"
           (
             cd "$sdk"
@@ -192,7 +220,7 @@ jobs:
         run: |
           rustls-inputs
           ${{ github.workspace }}/.ci-pipelang
-          ${{ matrix.sdk }}
+          ${{ env.PIPELANG_CI_REVISION }}
           ${{ env.PIPE_SERVE_RUSTUP }}
           https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip
           ${{ runner.temp }}/pipeserve-provider-inputs
@@ -379,15 +407,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ matrix.lane == 'outbound' }}
         with:
-          repository: Dockpipe-Industries/dockpipe-mcp
-          ref: 658fc0bb46310b4a6f9ab809d8ae5a9e80a29227
-          path: .ci-mcp
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: ${{ matrix.lane == 'outbound' }}
-        with:
           repository: Dockpipe-Industries/pipelang
-          ref: 186b2d9ea37767d1b1b10d7afa29631f171417e3
+          ref: ${{ env.PIPELANG_CI_REVISION }}
           path: .ci-mcp/.ci-pipelang
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -413,6 +434,9 @@ jobs:
         if: ${{ matrix.lane == 'outbound' }}
         working-directory: .ci-mcp
         run: |
+          if [ "$PIPELANG_DEV_SDK_MODE" = prebuilt ]; then
+            export PIPELANG_SHARED_SDK_PROOF="$RUNNER_TEMP/pipelang-native"
+          fi
           export RUNNER_TEMP="$RUNNER_TEMP/mcp-acceptance"
           mkdir "$RUNNER_TEMP"
           cmake -DOUTPUT_DIRECTORY="$RUNNER_TEMP/dockpipe" -P tooling/bootstrap-dockpipe.cmake
