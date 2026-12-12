@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Reads bounded JSON manifests and reports invalid structure at the build-tool
+/// boundary.</summary>
+public Class Manifest {
+    private JsonReader reader;
+
+    public Manifest(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    public Result<int,string> Count(JsonNode node) {
+        return reader.Count(node);
+    }
+
+    public Result<JsonNode,string> At(JsonNode node, int index) {
+        return reader.At(node, index);
+    }
+
+    public Result<JsonNode,string> Member(JsonNode parent, string name) {
+        var member = try reader.FindMember(parent, name);
+        if (!member.HasValue)
+            return Result<JsonNode,string>.Failure("missing manifest member: " + name);
+
+        return Result<JsonNode,string>.Success(member.Value);
+    }
+
+    public Result<string,string> Text(JsonNode parent, string name) {
+        var node = try Member(parent, name);
+        if (try reader.Kind(node) != JsonKind.String)
+            return Result<string,string>.Failure("expected a manifest string: " + name);
+
+        int length = try reader.ScalarLength(node);
+        var bytes = try reader.ScalarSlice(node, 0, length);
+        return Result<string,string>.Success(bytes.DecodeUtf8());
+    }
+
+    /// <summary>Reads a manifest into the supplied parser document for validation during
+    /// staging.</summary>
+    public Result<JsonNode,string> Read(int document,
+        string path,
+        CancellationToken token) {
+        var bytes = try File.ReadBytes(path, 65536, token);
+        try reader.AppendDocument(document, bytes);
+        return reader.CompleteDocument(document, token);
+    }
+}

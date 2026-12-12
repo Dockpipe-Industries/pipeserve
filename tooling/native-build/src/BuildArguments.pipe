@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+/// <summary>Checks the build tool's command line before it can invoke compilers or publish to an
+/// output directory.</summary>
+public Class BuildArguments {
+    /// <summary>Copies bounded command-line arguments into the representation used by the command
+    /// parser.</summary>
+    public static Result<List<string>,string> Read(Array<string> arguments, CancellationToken token) {
+        var values = List<string>.Empty();
+        if (arguments.Length != 2 || arguments.At(0) != "config") {
+            foreach (string value in arguments)
+                values.Add(value);
+            return Result<List<string>,string>.Success(values);
+        }
+
+        var config = try File.ReadBytes(arguments.At(1), 16384, token);
+        var separator = ByteBuffer.FromUtf8("\n");
+        int start = 0;
+
+        while (start < config.Length) {
+            int end = config.IndexOf(separator, start);
+            if (end < 0)
+                end = config.Length;
+            int length = end - start;
+            if (length > 0 && config.At(end - 1) == 13u)
+                length = length - 1;
+            values.Add(config.Slice(start, length).DecodeUtf8());
+            start = end + 1;
+        }
+
+        return Result<List<string>,string>.Success(values);
+    }
+
+    /// <summary>Builds the normalized SDK, provider, and output configuration from the selected
+    /// operation's arguments.</summary>
+    public static Result<BuildInputs,string> Parse(List<string> values, CancellationToken token) {
+        var inputs = new BuildInputs {
+            repository = try Absolute(values.At(1), token),
+            sdk = try Absolute(values.At(2), token),
+            sdkDigest = values.At(3),
+            linkSdk = try Absolute(values.At(4), token),
+            linkDigest = values.At(5),
+            llvm = try Absolute(values.At(6), token),
+            linker = try Executable(values.At(7), token),
+            openssl = try Absolute(values.At(8), token),
+            provider = values.At(9),
+            providerDirectory = try Absolute(values.At(10), token),
+            providerDigest = values.At(11),
+            output = try Destination(values.At(12), token)
+        };
+        if (inputs.output == inputs.repository || string.StartsWith(inputs.output, inputs.repository + "/"))
+            return Result<BuildInputs,string>.Failure("output must be outside the source checkout");
+
+        return Result<BuildInputs,string>.Success(inputs);
+    }
+
+    /// <summary>Resolves a path for native tooling that requires absolute input paths.</summary>
+    private static Result<string,string> Absolute(string path, CancellationToken token) {
+        if (!string.StartsWith(path, "/"))
+            return Result<string,string>.Failure("expected an absolute path: " + path);
+
+        string resolved = try Command.Run("/usr/bin/realpath", ["-e", "--", path], "/", 3000, token);
+        return Command.Line(resolved);
+    }
+
+    private static Result<string,string> Executable(string path, CancellationToken token) {
+        if (!string.StartsWith(path, "/"))
+            return Result<string,string>.Failure("expected an absolute executable path: " + path);
+
+        try Command.Execute("/usr/bin/test", ["-x", path], "/", 3000, token);
+        return Result<string,string>.Success(path);
+    }
+
+    private static Result<string,string> Destination(string path, CancellationToken token) {
+        if (!string.StartsWith(path, "/"))
+            return Result<string,string>.Failure("output must be an absolute path");
+
+        string nameLine = try Command.Run("/usr/bin/basename", ["--", path], "/", 3000, token);
+        string name = try Command.Line(nameLine);
+        if (name == "/" || name == "." || name == "..")
+            return Result<string,string>.Failure("expected an install directory name");
+
+        string parentLine = try Command.Run("/usr/bin/dirname", ["--", path], "/", 3000, token);
+        string parent = try Absolute(try Command.Line(parentLine), token);
+        if (parent == "/")
+            return Result<string,string>.Success(parent + name);
+
+        return Result<string,string>.Success(parent + "/" + name);
+    }
+}

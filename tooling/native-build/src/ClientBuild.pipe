@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+/// <summary>Compiles fixture clients against a staged or installed PipeServe package and its
+/// pinned SDK.</summary>
+public Class ClientBuild {
+    /// <summary>Builds the native client fixtures and runs the requested qualification against the
+    /// package directory.</summary>
+    public static Result<void,string> Compile(BuildInputs inputs,
+        string packageRoot,
+        string work,
+        string operation,
+        CancellationToken token) {
+        string references = try WriteReferences(inputs, packageRoot, work + "/references.json", token);
+        try CompileClientFixture(inputs, references, work, "ClientContract", token);
+        if (operation != "install") {
+            Array<string> fixtures = ["ClientPeer", "CancelledClient", "CancellationDriver", "StreamingPeer", "WireRequest"];
+
+            foreach (string name in fixtures)
+                try CompileClientFixture(inputs, references, work, name, token);
+            try Qualify(inputs, work, operation, token);
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    /// <summary>Selects the installed-client checks associated with the requested
+    /// operation.</summary>
+    private static Result<void,string> Qualify(BuildInputs inputs,
+        string work,
+        string operation,
+        CancellationToken token) {
+        string references = work + "/qualification-references.json";
+        try SourceReferenceFile.Write(references, [
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Json", inputs.sdkDigest)
+        ], token);
+        try CompileFixture(inputs, references, work, inputs.repository + "/tooling/native-build",
+            "PipeServe.Build", "ClientQualification", inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
+
+        string executable = work + "/ClientQualification";
+        string tls = operation == "test-hybrid" ? "hybrid" : "tls";
+        try Command.Execute(executable, ["plain", work], work, 60000, token);
+        try Command.Execute(executable, [tls, work, inputs.openssl], work, 60000, token);
+        Array<string> modes = ["length", "chunked", "close", "over"];
+
+        foreach (string mode in modes)
+            try Command.Execute(executable, ["stream", work, mode], work, 20000, token);
+        return Result<void,string>.Success();
+    }
+
+    /// <summary>Writes checksum-pinned source references pointing at the installed client
+    /// libraries.</summary>
+    public static Result<string,string> WriteReferences(BuildInputs inputs,
+        string packageRoot,
+        string references,
+        CancellationToken token) {
+        try CheckDescriptor(inputs.repository + "/src/Client", packageRoot + "/share/pipeserve/client", token);
+        try CheckDescriptor(inputs.repository + "/native-client/src", packageRoot + "/share/pipeserve/client-native", token);
+        var libraries = try References(inputs, packageRoot, token);
+        try SourceReferenceFile.Write(references, libraries, token);
+        return Result<string,string>.Success(references);
+    }
+
+    public static Result<void,string> CompileClientFixture(BuildInputs inputs,
+        string references,
+        string work,
+        string name,
+        CancellationToken token) {
+        return CompileFixture(inputs, references, work, inputs.repository + "/tests/native-http-client",
+            "NativeHttpClientProof", name, inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
+    }
+
+    public static Result<void,string> CompileFixture(BuildInputs inputs,
+        string references,
+        string work,
+        string project,
+        string moduleName,
+        string name,
+        string dependencies,
+        string dependencyPin,
+        CancellationToken token) {
+        Array<string> compile = [
+            "build", "--project-root", project,
+            "--project-entry", name + ".pipe", "--source-libraries", references,
+            "--sdk-prefix", inputs.sdk, "--sdk-manifest", inputs.sdk + "/share/pipelang-model/sdk-manifest.json",
+            "--sdk-manifest-sha256", inputs.sdkDigest, "--native-dependencies", dependencies,
+            "--native-dependencies-sha256", dependencyPin, "--link-sdk", inputs.linkSdk,
+            "--link-sdk-sha256", inputs.linkDigest, "--llc", inputs.llvm, "--linker", inputs.linker,
+            "--entry", moduleName + "." + name + ".Run", "--profile", "release", "--target", "linux-x64",
+            "--output", work + "/" + name
+        ];
+        if (moduleName != "PipeServe.McpReplay")
+            return Command.Execute(inputs.sdk + "/bin/pipelang", compile, work, 90000, token);
+
+        var arguments = Array<string>.Create(compile.Length + 2, "");
+
+        for (int index = 0; index < compile.Length; index = index + 1)
+            arguments.Set(index, compile.At(index));
+        arguments.Set(compile.Length, "--resource-budget");
+        arguments.Set(compile.Length + 1, project + "/compiler-budget.json");
+        return Command.Execute(inputs.sdk + "/bin/pipelang", arguments, work, 90000, token);
+    }
+
+    private static Result<void,string> CheckDescriptor(string source, string installed, CancellationToken token) {
+        string pin = try Command.Digest(source + "/library.json", token);
+        return Command.VerifyDigest(installed + "/library.json", pin, token);
+    }
+
+    private static Result<SourceReference,string> LibraryReference(string root, CancellationToken token) {
+        string digest = try Command.Digest(root + "/library.json", token);
+        return Result<SourceReference,string>.Success(SourceReferenceFile.Installed(root, digest));
+    }
+
+    /// <summary>Builds the source references shared by client qualification and MCP replay.</summary>
+    public static Result<List<SourceReference>,string> References(BuildInputs inputs,
+        string packageRoot,
+        CancellationToken token) {
+        SourceReference common = try LibraryReference(packageRoot + "/share/pipeserve/client", token);
+        SourceReference nativeClient = try LibraryReference(packageRoot + "/share/pipeserve/client-native", token);
+        return Result<List<SourceReference>,string>.Success([
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            common,
+            nativeClient
+        ]);
+    }
+}
