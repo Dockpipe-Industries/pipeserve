@@ -56,7 +56,7 @@ public Class BuildArguments {
     }
 
     /// <summary>Resolves a path for native tooling that requires absolute input paths.</summary>
-    private static Result<string,string> Absolute(string path, CancellationToken token) {
+    public static Result<string,string> Absolute(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("expected an absolute path: " + path);
 
@@ -72,7 +72,7 @@ public Class BuildArguments {
         return Result<string,string>.Success(path);
     }
 
-    private static Result<string,string> Destination(string path, CancellationToken token) {
+    public static Result<string,string> Destination(string path, CancellationToken token) {
         if (!string.StartsWith(path, "/"))
             return Result<string,string>.Failure("output must be an absolute path");
 

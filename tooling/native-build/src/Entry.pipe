@@ -6,12 +6,16 @@ public Class Entry {
     /// <summary>Validates the operation and the SDK or provider inputs before invoking the
     /// selected build path.</summary>
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
-        if (arguments.Length == 2 && arguments.At(0) == "audit")
-            return ExecutionAudit.Run(arguments.At(1), token);
+        if (arguments.Length == 2 && (arguments.At(0) == "audit" || arguments.At(0) == "audit-host"))
+            return ExecutionAudit.Run(arguments.At(1), arguments.At(0) == "audit-host", token);
 
         var values = try BuildArguments.Read(arguments, token);
         if (values.Count > 0 && values.At(0) == "mcp")
             return McpQualification.Run(values, token);
+        if (values.Count > 0 && values.At(0) == "host-verify")
+            return HostBuild.Verify(values, token);
+        if (values.Count > 0 && values.At(0) == "rustls-inputs")
+            return PrepareRustls(values, token);
         if (values.Count == 0)
             return Usage();
 
@@ -19,11 +23,16 @@ public Class Entry {
         if (operation == "mcp-build") {
             if (values.Count != 18)
                 return Result<int,string>.Failure("mcp-build requires the installed client prefix and crypto paths and pins");
+        } else if (operation == "host-build") {
+            if (values.Count != 14)
+                return Result<int,string>.Failure("host-build requires the installed host prefix");
         } else if (values.Count != 13) {
             return Usage();
         }
 
-        if (operation != "install" && operation != "test" && operation != "test-hybrid" && operation != "test-installed" && operation != "mcp-build")
+        if (operation != "install" && operation != "test" && operation != "test-hybrid"
+            && operation != "test-installed" && operation != "mcp-build" && operation != "host-build"
+            && operation != "host-install" && operation != "host-test")
             return Usage();
 
         var inputs = try BuildArguments.Parse(values, token);
@@ -37,11 +46,16 @@ public Class Entry {
         try {
             if (operation == "test-installed") {
                 try ClientBuild.Compile(inputs, inputs.output, work, operation, token);
-            } else if (operation == "mcp-build") {
+            } else if (operation == "mcp-build" || operation == "host-build") {
                 string staged = work + "/bin";
                 try Command.Execute("/usr/bin/mkdir", ["--", staged], "/", 3000, token);
-                try ReplayBuild.Compile(inputs, values, work, staged, token);
+                if (operation == "mcp-build")
+                    try ReplayBuild.Compile(inputs, values, work, staged, token);
+                else
+                    try HostBuild.Compile(inputs, values.At(13), work, staged, token);
                 try Publish(staged, inputs.output, token);
+            } else if (operation == "host-install" || operation == "host-test") {
+                try InstallHost(inputs, work, operation, token);
             } else {
                 try Install(inputs, work, operation, token);
             }
@@ -59,6 +73,32 @@ public Class Entry {
             + " LINK_SDK LINK_SHA LLC LINKER OPENSSL OpenSSL|Rustls PROVIDER_DIRECTORY PROVIDER_SHA OUTPUT");
     }
 
+    private static Result<int,string> PrepareRustls(List<string> values, CancellationToken token) {
+        if (values.Count != 6)
+            return Result<int,string>.Failure("rustls-inputs requires PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT");
+
+        string source = try BuildArguments.Absolute(values.At(1), token);
+        string output = try BuildArguments.Destination(values.At(5), token);
+        if (source == output || string.StartsWith(output, source + "/"))
+            return Result<int,string>.Failure("output must be outside the PipeLang source checkout");
+
+        string temporary = try Command.Run("/usr/bin/mktemp", ["-d", "--", output + ".stage.XXXXXXXX"],
+            "/", 3000, token);
+        string work = try Command.Line(temporary);
+
+        try {
+            string staged = work + "/inputs";
+            try RustlsInputs.Stage(source, values.At(2), values.At(3), values.At(4), work, staged, token);
+            try Publish(staged, output, token);
+        } finally {
+            var cleaned = Command.Run("/usr/bin/rm", ["-rf", "--", work], "/", 15000, CancellationToken.None);
+            if (!cleaned.IsSuccess)
+                throw Error(cleaned.Error);
+        }
+
+        return Result<int,string>.Success(0);
+    }
+
     /// <summary>Stages the client libraries and qualifies the staged package for the selected
     /// operation before publication.</summary>
     private static Result<void,string> Install(BuildInputs inputs, string work, string operation, CancellationToken token) {
@@ -74,6 +114,25 @@ public Class Entry {
         try Command.Execute("/usr/bin/mv", ["-T", "--", staging, relocated], "/", 3000, token);
         try ClientBuild.Compile(inputs, relocated, work, operation, token);
 
+        return Publish(relocated, inputs.output, token);
+    }
+
+    /// <summary>Stages the native host library and qualifies its installed contents for the
+    /// selected operation.</summary>
+    private static Result<void,string> InstallHost(BuildInputs inputs,
+        string work,
+        string operation,
+        CancellationToken token) {
+        string staged = work + "/host";
+        try SourcePackage.StageHost(inputs.repository, staged + "/share/pipeserve/host", token);
+        try Command.Execute("/usr/bin/install", ["-m", "0644", "--", inputs.repository + "/LICENSE",
+            staged + "/share/pipeserve/LICENSE"], "/", 3000, token);
+
+        string relocated = work + "/relocated host";
+        try Command.Execute("/usr/bin/mv", ["-T", "--", staged, relocated], "/", 3000, token);
+        try HostBuild.Compile(inputs, relocated, work, work, token);
+        if (operation == "host-test")
+            try HostBuild.Qualify("suite", work, inputs.openssl, work, token);
         return Publish(relocated, inputs.output, token);
     }
 

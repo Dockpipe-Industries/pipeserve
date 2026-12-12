@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Http;
+
+/// <summary>Owns application dispatch after the host has parsed and admitted the incoming
+/// request.</summary>
+public source Interface IHttpApplication {
+    /// <summary>Produces an HTTP response for a request accepted by the host.</summary>
+    Task<Result<HttpResponse,string>> Handle(HttpRequest request, CancellationToken cancellation);
+}

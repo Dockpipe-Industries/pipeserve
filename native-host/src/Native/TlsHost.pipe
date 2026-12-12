@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Hosting.Native;
+
+import PipeLang.Tls;
+import PipeServe.Hosting;
+import PipeServe.Http;
+
+/// <summary>Owns the listener and HTTP dispatch loop for a source-native TLS host.</summary>
+public Class TlsHost {
+    private TlsTransport transport;
+    private Server server;
+    private bool processing = false;
+
+    private TlsHost(TlsTransport transport, Server server) {
+        this.transport = transport;
+        this.server = server;
+    }
+
+    /// <summary>Binds a listener and prepares the HTTP application to receive TLS connections.</summary>
+    /// <param name="port">The listening port, or zero to let the operating system choose one.</param>
+    /// <param name="allowedFingerprints">The client certificate fingerprints accepted by the HTTP server.</param>
+    /// <returns>An open host on success. The caller owns closing it.</returns>
+    public static Result<TlsHost,string> Open(int address,
+        int port,
+        TlsCredentials credentials,
+        TlsKeyExchange keyExchange,
+        IHttpApplication application,
+        List<string> allowedFingerprints,
+        CancellationToken cancellation) {
+        var nativeTransport = new TlsTransport(credentials, keyExchange);
+        var httpServer = new Server(nativeTransport, application, allowedFingerprints);
+        var host = new TlsHost(nativeTransport, httpServer);
+        var bound = nativeTransport.Listen(address, port, cancellation);
+        if (bound.IsCancelled)
+            return Result<TlsHost,string>.Cancelled(bound.Error);
+        if (bound.IsFailure)
+            return Result<TlsHost,string>.Failure(bound.Error);
+
+        return Result<TlsHost,string>.Success(host);
+    }
+
+    /// <summary>Returns the port assigned to the listener.</summary>
+    public pure int Port() => transport.Port();
+
+    /// <summary>Processes the next connection using the configured application.</summary>
+    /// <remarks>Callers must finish the active operation before processing another connection or closing the host.</remarks>
+    public async Task<Result<int,string>> ProcessNext(CancellationToken cancellation) {
+        if (processing)
+            return Result<int,string>.Failure("tls.connection_active");
+
+        processing = true;
+
+        try {
+            var response = await server.ProcessNext(cancellation);
+            return response;
+        } finally {
+            processing = false;
+        }
+    }
+
+    /// <summary>Stops the listener once the active connection operation has finished.</summary>
+    public Result<void,string> Close() {
+        if (processing)
+            return Result<void,string>.Failure("tls.connection_active");
+
+        return transport.Stop();
+    }
+}

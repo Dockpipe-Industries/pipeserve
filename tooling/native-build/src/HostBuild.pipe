@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+/// <summary>Compiles and qualifies the installed inbound host through dispatch fixtures and real
+/// wire peers.</summary>
+public Class HostBuild {
+    public static Result<int,string> Verify(List<string> arguments, CancellationToken token) {
+        if (arguments.Count != 5)
+            return Result<int,string>.Failure("host-verify requires suite|same-listener FIXTURES OPENSSL SCRATCH");
+
+        string mode = arguments.At(1);
+        string fixtures = arguments.At(2);
+        string openssl = arguments.At(3);
+        string scratch = arguments.At(4);
+        if ((mode != "suite" && mode != "same-listener") || !string.StartsWith(fixtures, "/")
+            || !string.StartsWith(openssl, "/") || !string.StartsWith(scratch, "/"))
+            return Result<int,string>.Failure("expected a host verification mode and absolute paths");
+
+        try Qualify(mode, fixtures, openssl, scratch, token);
+        return Result<int,string>.Success(0);
+    }
+
+    /// <summary>Runs the wire suite for the selected provider mode using the already-built fixture
+    /// executables.</summary>
+    public static Result<void,string> Qualify(string mode,
+        string fixtures,
+        string openssl,
+        string scratch,
+        CancellationToken token) {
+        string verifier = fixtures + "/HostWireVerify";
+        string output = try Command.Run(verifier, [mode, verifier, fixtures + "/WireHost", fixtures + "/HybridPeer",
+            openssl, scratch], scratch, 65000, token);
+        if (output != "0\n")
+            return Result<void,string>.Failure("unexpected host verifier result: " + output);
+
+        return Result<void,string>.Success();
+    }
+
+    /// <summary>Builds the dispatch fixture, listener, and independent verifier against the
+    /// installed host libraries.</summary>
+    public static Result<void,string> Compile(BuildInputs inputs,
+        string packageRoot,
+        string work,
+        string staged,
+        CancellationToken token) {
+        if (!string.StartsWith(packageRoot, "/"))
+            return Result<void,string>.Failure("the installed host prefix must be absolute");
+
+        string host = packageRoot + "/share/pipeserve/host";
+        SourceReference library = try FixtureBuild.LibraryReference(inputs.repository + "/native-host", host, token);
+        SourceReference nativeLibrary = SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest);
+        string dispatchReferences = work + "/host-dispatch.json";
+        try SourceReferenceFile.Write(dispatchReferences, [nativeLibrary, library], token);
+
+        string project = inputs.repository + "/tests/native-host";
+        try FixtureBuild.CompileFixture(inputs, dispatchReferences, staged, project,
+            "NativeHostProof", "HostContract", "", "", token);
+        try Command.Execute(staged + "/HostContract", [], work, 10000, token);
+
+        string wireReferences = work + "/host-wire.json";
+        SourceReference networking = SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest);
+        SourceReference tls = SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest);
+        try SourceReferenceFile.Write(wireReferences, [nativeLibrary, networking, tls, library], token);
+        string dependencies = inputs.providerDirectory + "/native.json";
+        try FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
+            "NativeHostWire", "WireHost", dependencies, inputs.providerDigest, token);
+        try FixtureBuild.CompileFixture(inputs, wireReferences, staged, project,
+            "NativeHostWire", "HybridPeer", dependencies, inputs.providerDigest, token);
+
+        string verifierReferences = work + "/host-verifier.json";
+        SourceReference processes = SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest);
+        try SourceReferenceFile.Write(verifierReferences, [nativeLibrary, networking, tls, processes], token);
+        return FixtureBuild.CompileFixture(inputs, verifierReferences, staged,
+            inputs.repository + "/tests/native-host-verifier", "NativeHostVerification", "HostWireVerify",
+            dependencies, inputs.providerDigest, token);
+    }
+}
