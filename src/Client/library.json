@@ -1,0 +1,40 @@
+{
+  "protocol": "pipelang.source-library.v1",
+  "name": "PipeServe.Client",
+  "version": "0.1.0",
+  "source_root": "src",
+  "sources": [
+    {
+      "path": "ClientHeader.pipe",
+      "sha256": "43e5518fb4495c946b4a458690d2e2227b4049c1409928d1d1b1e72fdb8fc5b3"
+    },
+    {
+      "path": "ClientOrigin.pipe",
+      "sha256": "a1bfb07fccff83c6c5d718afb0f0c19f83953dbf70d8b1296fac0900140adc90"
+    },
+    {
+      "path": "ClientOriginPolicy.pipe",
+      "sha256": "3b7175ebcf93d8335506f5ebf06d39bece7c3d88109bc52b03933c324c2e7fc1"
+    },
+    {
+      "path": "ClientRequest.pipe",
+      "sha256": "1220ab09c5df17d8ba94f46a2ef83ff5b28e7cc212c1f23677a88a3685f1b23e"
+    },
+    {
+      "path": "ClientRequestPolicy.pipe",
+      "sha256": "87129830e2c23c7e17fdad15a276a278067d0cfff489814f280c1aa87d54b8f2"
+    },
+    {
+      "path": "ClientResponse.pipe",
+      "sha256": "d69406a51372feeddad32d74831782a7828c509011b3849d70d51346ab0147d4"
+    },
+    {
+      "path": "ClientTlsIdentity.pipe",
+      "sha256": "28b351ebafcf152649fa47f9446948875b3ad90a5579c3e988bb45f31dac5f49"
+    },
+    {
+      "path": "IHttpClient.pipe",
+      "sha256": "2321b1634d92c6ba6c334c20617b62c0fa66cc66e536f4b4e5dcf567479818d6"
+    }
+  ]
+}

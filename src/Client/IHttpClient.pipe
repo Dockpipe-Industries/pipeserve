@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+/// <summary>Defines the buffered outbound request contract for PipeServe clients.</summary>
+public Interface IHttpClient {
+    /// <summary>Sends a request and returns the response with its buffered body.</summary>
+    /// <param name="cancellation">Cancels an in-flight request.</param>
+    Task<Result<ClientResponse,string>> Send(ClientRequest request, CancellationToken cancellation);
+}

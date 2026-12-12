@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+
+/// <summary>Serves deterministic HTTP framing, timeout, and cancellation cases to the outbound
+/// client.</summary>
+public Class ClientPeer {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 2)
+            return Result<int,string>.Failure("expected scenario and fixture directory");
+
+        string mode = arguments.At(0);
+        string directory = arguments.At(1);
+        var deadline = Tcp.DeadlineAfter(5000);
+        var listener = Tcp.Listen(2130706433, 0, deadline.deadline, token);
+        if (listener.outcome != TcpOutcome.Success)
+            return Result<int,string>.Failure("client fixture could not bind IPv4 loopback");
+
+        try {
+            var port = ByteBuffer.FromUtf8(string.FromInt(listener.port));
+            try File.WriteBytesAtomic(directory + "/port", port, 5, token);
+            try Serve(mode, directory, listener.handle, deadline.deadline, token);
+            if (mode == "timeout" || mode == "cancel")
+                try Serve("missing", directory, listener.handle, deadline.deadline, token);
+        } finally {
+            var closed = Tcp.Close(listener.handle);
+        }
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> Serve(string mode,
+        string directory,
+        int listener,
+        int deadline,
+        CancellationToken token) {
+        var peer = Tcp.Accept(listener, deadline, token);
+        if (peer.outcome != TcpOutcome.Success)
+            return Result<void,string>.Failure("client fixture could not accept a connection");
+
+        try {
+            return Respond(mode, directory, peer.handle, deadline, token);
+        } finally {
+            var closed = Tcp.Close(peer.handle);
+        }
+    }
+
+    private static Result<void,string> Respond(string mode,
+        string directory,
+        int peer,
+        int deadline,
+        CancellationToken token) {
+        if (mode == "handshake")
+            return ObserveClosure(peer, deadline, directory, token);
+
+        var separator = ByteBuffer.FromUtf8("\r\n\r\n");
+        var request = ByteBuffer.Empty();
+        int headerEnd = -1;
+
+        while (headerEnd < 0 || (mode == "echo" && request.Length < headerEnd + 7)) {
+            var read = Tcp.Read(peer, 4096, deadline, token);
+            if (read.outcome != TcpOutcome.Success || request.Length > 16384 - read.count)
+                return Result<void,string>.Failure("client fixture request incomplete or too large");
+
+            request.Append(read.bytes);
+            headerEnd = request.IndexOf(separator, 0);
+        }
+
+        if (mode == "timeout" || mode == "cancel") {
+            try Write(peer, deadline, ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na"), token);
+            try File.WriteBytesAtomic(directory + "/arrived", ByteBuffer.FromUtf8("1"), 1, token);
+            return ObserveClosure(peer, deadline, directory, token);
+        }
+
+        if (mode == "echo")
+            return Echo(peer, deadline, request, headerEnd, token);
+
+        var response = ByteBuffer.FromUtf8("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        if (mode == "redirect")
+            response = ByteBuffer.FromUtf8("HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\n\r\n");
+        if (mode == "large-header") {
+            response = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nLarge: ");
+            var field = ByteBuffer.FromUtf8("x");
+
+            while (field.Length < 32768) {
+                var previous = field;
+                field.Append(previous);
+            }
+
+            response.Append(field);
+            response.Append(ByteBuffer.FromUtf8("\r\nContent-Length: 0\r\n\r\n"));
+        }
+
+        return Write(peer, deadline, response, token);
+    }
+
+    /// <summary>Checks the incoming headers and binary body before writing an informational
+    /// response and a chunked final response.</summary>
+    private static Result<void,string> Echo(int peer,
+        int deadline,
+        ByteBuffer request,
+        int headerEnd,
+        CancellationToken token) {
+        if (request.IndexOf(ByteBuffer.FromUtf8("POST /echo HTTP/1.1\r\n"), 0) != 0)
+            return Result<void,string>.Failure("unexpected echo route");
+
+        var head = request.Slice(0, headerEnd + 4);
+        if (head.IndexOf(ByteBuffer.FromUtf8("\r\nAuthorization: Bearer synthetic-fixture\r\n"), 0) < 0 ||
+            head.IndexOf(ByteBuffer.FromUtf8("\r\nContent-Type: application/octet-stream\r\n"), 0) < 0 ||
+            head.IndexOf(ByteBuffer.FromUtf8("\r\nMcp-Session-Id: session-value\r\n"), 0) < 0 ||
+            head.IndexOf(ByteBuffer.FromUtf8("\r\nMCP-Protocol-Version: 2025-11-25\r\n"), 0) < 0)
+            return Result<void,string>.Failure("echo lost a request header");
+
+        var body = request.Slice(headerEnd + 4, request.Length - headerEnd - 4);
+        if (body.Length != 3 || body.At(0) != 0u || body.At(1) != 255u || body.At(2) != 195u)
+            return Result<void,string>.Failure("echo received incorrect request bytes");
+
+        var reply = ByteBuffer.FromUtf8("HTTP/1.1 103 Early Hints\r\nInterim: irrelevant\r\n\r\n"
+            + "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nRepeated: first\r\nRepeated: second\r\n\r\n1;first=one\r\n");
+        reply.Append(body.Slice(0, 1));
+        reply.Append(ByteBuffer.FromUtf8("\r\n2 \t;second=two\r\n"));
+        reply.Append(body.Slice(1, 2));
+        reply.Append(ByteBuffer.FromUtf8("\r\n0\r\nTrailer-Value: end\r\n\r\n"));
+        return Write(peer, deadline, reply, token);
+    }
+
+    /// <summary>Waits for the client to close the socket, then writes the closed marker.</summary>
+    /// <param name="deadline">The absolute deadline shared by all socket reads.</param>
+    /// <param name="directory">The fixture directory that receives the marker.</param>
+    private static Result<void,string> ObserveClosure(int peer,
+        int deadline,
+        string directory,
+        CancellationToken token) {
+        while (true) {
+            var read = Tcp.Read(peer, 4096, deadline, token);
+            if (read.outcome == TcpOutcome.EndOfStream) {
+                try File.WriteBytesAtomic(directory + "/closed", ByteBuffer.FromUtf8("1"), 1, token);
+                return Result<void,string>.Success();
+            }
+
+            if (read.outcome != TcpOutcome.Success)
+                return Result<void,string>.Failure("fixture did not observe client socket closure");
+        }
+    }
+
+    private static Result<void,string> Write(int peer, int deadline, ByteBuffer bytes, CancellationToken token) {
+        int offset = 0;
+
+        while (offset < bytes.Length) {
+            var sent = Tcp.Write(peer, bytes, offset, bytes.Length - offset, deadline, token);
+            if (sent.outcome != TcpOutcome.Success || sent.count == 0)
+                return Result<void,string>.Failure("client fixture response write failed");
+
+            offset = offset + sent.count;
+        }
+
+        return Result<void,string>.Success();
+    }
+}

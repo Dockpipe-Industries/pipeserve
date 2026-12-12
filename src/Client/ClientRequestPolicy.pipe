@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+/// <summary>Defines wire limits and ownership of caller-supplied request headers for both client
+/// entry points.</summary>
+public model Class ClientRequestPolicy {
+    public const int MaximumBodyBytes = 1048576;
+    public const int MaximumPemBytes = 262144;
+    public const int MaximumHeaderCount = 128;
+    public const int MaximumHeaderBytes = 32768;
+    public const int MaximumMethodBytes = 32;
+    public const int MaximumTargetBytes = 8192;
+
+    /// <summary>Returns the stable request error code for invalid method, body, limits, or
+    /// timeout. An empty string means validation succeeded.</summary>
+    public pure string ValidateBody(string method, int bodyBytes, int requestLimit, int responseLimit, int timeout) {
+        if (method == "CONNECT" || (method == "HEAD" && bodyBytes != 0) || timeout < 1 || timeout > 60000 ||
+            requestLimit < 0 || requestLimit > MaximumBodyBytes || responseLimit < 0 || responseLimit > MaximumBodyBytes)
+            return "http.invalid_request";
+        if (bodyBytes > requestLimit)
+            return "http.request_body_limit";
+
+        return "";
+    }
+
+    /// <summary>Requires a trust root for HTTPS and a complete certificate and key pair when a
+    /// client identity is supplied.</summary>
+    public pure bool AllowsIdentity(bool https, bool requireHybrid, int authorityBytes, int certificateBytes, int keyBytes) {
+        bool hasAuthority = authorityBytes != 0;
+        bool hasCertificate = certificateBytes != 0;
+        bool hasKey = keyBytes != 0;
+        return hasAuthority == https && hasCertificate == hasKey && (https || (!hasCertificate && !requireHybrid)) &&
+            authorityBytes <= MaximumPemBytes && certificateBytes <= MaximumPemBytes && keyBytes <= MaximumPemBytes;
+    }
+
+    /// <summary>Checks a lowercase field name. Framing, connection, and proxy fields remain under
+    /// transport control.</summary>
+    public pure bool AllowsHeader(string name)
+        => name != "host" && name != "content-length" && name != "transfer-encoding" && name != "connection" &&
+            name != "upgrade" && name != "expect" && name != "te" && name != "trailer" &&
+            !string.StartsWith(name, "proxy-");
+}

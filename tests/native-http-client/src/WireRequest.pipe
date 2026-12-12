@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+/// <summary>Invokes the installed outbound client from a fixture directory and records the
+/// response as binary artifacts.</summary>
+public Class WireRequest {
+    /// <summary>Loads request headers, body, and optional TLS identity files, then writes buffered
+    /// or streamed output according to the selected mode.</summary>
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 8)
+            return Result<int,string>.Failure("invalid fixture request");
+
+        var request = new ClientRequest {
+            method = arguments.At(0),
+            origin = arguments.At(1),
+            target = arguments.At(2)
+        };
+        string bounds = arguments.At(3);
+        if (bounds == "full" || bounds == "stream") {
+            request.maxRequestBytes = ClientRequestPolicy.MaximumBodyBytes;
+            request.maxResponseBytes = ClientRequestPolicy.MaximumBodyBytes;
+        } else if (bounds != "preview") {
+            return Result<int,string>.Failure("invalid fixture bounds");
+        }
+
+        if (arguments.At(5) != "") {
+            var trust = try File.ReadBytes(arguments.At(5), ClientRequestPolicy.MaximumPemBytes, token);
+            var certificate = try ReadOptionalPem(arguments.At(6), token);
+            var key = try ReadOptionalPem(arguments.At(7), token);
+            request.tls = ClientTlsIdentity(false, trust, certificate, key);
+        }
+
+        string directory = arguments.At(4);
+        var wireHeaders = try File.ReadBytes(directory + "/request.headers", ClientRequestPolicy.MaximumHeaderBytes, token);
+        request.headers = try ReadHeaders(wireHeaders);
+        request.body = try File.ReadBytes(directory + "/request.body", request.maxRequestBytes, token);
+
+        if (bounds == "stream") {
+            var sink = new FileBodySink(directory);
+            var streamed = try HttpClient.SendStream(request, HttpClient.MaximumStreamBytes, sink, token);
+            try sink.Finish(token);
+            try WriteHeaders(directory, streamed.headers, token);
+            return Result<int,string>.Success(streamed.status);
+        }
+
+        var response = try HttpClient.Send(request, token);
+        try WriteHeaders(directory, response.headers, token);
+        try File.WriteBytesAtomic(directory + "/response.body", response.body, request.maxResponseBytes, token);
+        return Result<int,string>.Success(response.status);
+    }
+
+    private static Result<void,string> WriteHeaders(string directory, List<ClientHeader> fields, CancellationToken token) {
+        var headers = ByteBuffer.Empty();
+
+        foreach (ClientHeader field in fields) {
+            headers.Append(ByteBuffer.FromUtf8(field.name + ":"));
+            headers.Append(field.value);
+            headers.Append(ByteBuffer.FromUtf8("\r\n"));
+        }
+
+        return File.WriteBytesAtomic(directory + "/response.headers", headers, ClientRequestPolicy.MaximumHeaderBytes, token);
+    }
+
+    private static Result<ByteBuffer,string> ReadOptionalPem(string path, CancellationToken token) {
+        if (path == "")
+            return Result<ByteBuffer,string>.Success(ByteBuffer.Empty());
+
+        return File.ReadBytes(path, ClientRequestPolicy.MaximumPemBytes, token);
+    }
+
+    /// <summary>Parses the fixture header file into ordered fields so repeated headers can cross
+    /// the wire independently.</summary>
+    private static Result<List<ClientHeader>,string> ReadHeaders(ByteBuffer input) {
+        var headers = List<ClientHeader>.Empty();
+        var newline = ByteBuffer.FromUtf8("\n");
+        var colon = ByteBuffer.FromUtf8(":");
+        int start = 0;
+
+        while (start < input.Length) {
+            int end = input.IndexOf(newline, start);
+            int separator = input.IndexOf(colon, start);
+            if (end < 0 || separator <= start || separator >= end ||
+                headers.Count == ClientRequestPolicy.MaximumHeaderCount)
+                return Result<List<ClientHeader>,string>.Failure("invalid fixture headers");
+
+            string name = input.Slice(start, separator - start).DecodeUtf8();
+            headers.Add(ClientHeader(name, input.Slice(separator + 1, end - separator - 1)));
+            start = end + 1;
+        }
+
+        return Result<List<ClientHeader>,string>.Success(headers);
+    }
+}

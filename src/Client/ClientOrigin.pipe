@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+/// <summary>Distinguishes an admitted loopback origin by transport scheme. Invalid covers
+/// unsupported or malformed origins.</summary>
+public Enum ClientOrigin {
+    Invalid,
+    Http,
+    Https
+}

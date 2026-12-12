@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeServe.Client;
+
+/// <summary>Serializes the HTTP/1.1 request head after validating fields that affect wire
+/// framing.</summary>
+public Class ClientRequestHead {
+    /// <summary>Parses an origin already admitted by ClientOriginPolicy. The TLS flag selects the
+    /// scheme prefix length.</summary>
+    public static pure ClientEndpoint Endpoint(string origin, bool tls) {
+        int start = 7;
+        if (tls)
+            start = 8;
+
+        int separator = string.Utf8IndexOf(origin, ":", start);
+        int size = string.Utf8Length(origin);
+        string authority = string.Utf8Slice(origin, start, size - start);
+        string ip = string.Utf8Slice(origin, start, separator - start);
+        var bytes = ByteBuffer.FromUtf8(origin);
+        int address = 0;
+        int octet = 0;
+
+        for (int index = start; index < separator; index = index + 1) {
+            uint32 value = bytes.At(index);
+            if (value == 46u) {
+                address = address * 256 + octet;
+                octet = 0;
+            } else {
+                octet = octet * 10 + int.FromUInt32(value) - 48;
+            }
+        }
+
+        int port = 0;
+
+        for (int index = separator + 1; index < size; index = index + 1)
+            port = port * 10 + int.FromUInt32(bytes.At(index)) - 48;
+        return ClientEndpoint(authority, ip, address * 256 + octet, port);
+    }
+
+    /// <summary>Returns the validated start line and headers, including transport-owned framing
+    /// fields.</summary>
+    public static Result<ByteBuffer,string> Build(ClientRequest request, ClientEndpoint endpoint) {
+        if (string.Utf8Length(request.method) > ClientRequestPolicy.MaximumMethodBytes || !IsToken(request.method) ||
+            !ValidTarget(request.target))
+            return Result<ByteBuffer,string>.Failure("http.invalid_request");
+
+        var policy = new ClientRequestPolicy();
+        string failure = policy.ValidateBody(request.method, request.body.Length, request.maxRequestBytes,
+                                             request.maxResponseBytes, request.timeoutMilliseconds);
+        if (failure != "")
+            return Result<ByteBuffer,string>.Failure(failure);
+        if (request.headers.Count > ClientRequestPolicy.MaximumHeaderCount)
+            return Result<ByteBuffer,string>.Failure("http.request_header_limit");
+
+        var bytes = ByteBuffer.FromUtf8(request.method + " " + request.target +
+            " HTTP/1.1\r\nHost: " + endpoint.authority + "\r\nConnection: close\r\n");
+        int headerBytes = 0;
+
+        foreach (ClientHeader field in request.headers) {
+            headerBytes = headerBytes + string.Utf8Length(field.name) + field.value.Length + 4;
+            if (headerBytes > ClientRequestPolicy.MaximumHeaderBytes)
+                return Result<ByteBuffer,string>.Failure("http.request_header_limit");
+            if (!IsToken(field.name) || !policy.AllowsHeader(LowerAscii(field.name)) || !ValidHeaderValue(field.value, true))
+                return Result<ByteBuffer,string>.Failure("http.invalid_header");
+
+            bytes.Append(ByteBuffer.FromUtf8(field.name + ": "));
+            bytes.Append(field.value);
+            bytes.Append(ByteBuffer.FromUtf8("\r\n"));
+        }
+
+        if (request.body.Length != 0 || request.method == "POST" || request.method == "PUT" || request.method == "PATCH")
+            bytes.Append(ByteBuffer.FromUtf8("Content-Length: " + string.FromInt(request.body.Length) + "\r\n"));
+        bytes.Append(ByteBuffer.FromUtf8("\r\n"));
+        return Result<ByteBuffer,string>.Success(bytes);
+    }
+
+    private static pure bool ValidTarget(string text) {
+        if (!string.StartsWith(text, "/") || string.Utf8Length(text) > ClientRequestPolicy.MaximumTargetBytes)
+            return false;
+
+        foreach (uint32 byte in ByteBuffer.FromUtf8(text)) {
+            if (byte < 33u || byte > 126u || byte == 35u || byte == 92u)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Checks whether a nonempty string is an HTTP token suitable for a method or header
+    /// name.</summary>
+    public static pure bool IsToken(string text) {
+        var bytes = ByteBuffer.FromUtf8(text);
+        if (bytes.Length == 0)
+            return false;
+
+        var punctuation = ByteBuffer.FromUtf8("!#$%&'*+-.^_`|~");
+
+        foreach (uint32 byte in bytes) {
+            if ((byte >= 48u && byte <= 57u) || (byte >= 65u && byte <= 90u) || (byte >= 97u && byte <= 122u))
+                continue;
+
+            bool present = false;
+
+            foreach (uint32 allowed in punctuation) {
+                if (allowed == byte) {
+                    present = true;
+                    break;
+                }
+            }
+
+            if (!present)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Folds ASCII letters for case-insensitive header comparisons while preserving other
+    /// bytes.</summary>
+    public static pure string LowerAscii(string text) {
+        var lower = ByteBuffer.Empty();
+
+        foreach (uint32 byte in ByteBuffer.FromUtf8(text)) {
+            if (byte >= 65u && byte <= 90u)
+                lower.Add(byte + 32u);
+            else
+                lower.Add(byte);
+        }
+
+        return lower.DecodeUtf8();
+    }
+
+    /// <summary>Accepts horizontal tabs and visible bytes. ASCII-only callers also reject bytes
+    /// outside ASCII.</summary>
+    public static pure bool ValidHeaderValue(ByteBuffer bytes, bool asciiOnly) {
+        foreach (uint32 byte in bytes) {
+            if (byte != 9u && (byte < 32u || byte == 127u || (asciiOnly && byte > 127u)))
+                return false;
+        }
+
+        return true;
+    }
+}

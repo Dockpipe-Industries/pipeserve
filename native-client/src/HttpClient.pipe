@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeLang.Networking;
+import PipeLang.Tls;
+import PipeServe.Client;
+
+/// <summary>Makes bounded HTTP requests to validated loopback origins over TCP or TLS.</summary>
+public Class HttpClient {
+    public const int MaximumStreamBytes = 10485760;
+
+    /// <summary>Sends a request and buffers the response body up to the request limit.</summary>
+    /// <remarks>The request timeout covers connect, TLS negotiation, request writes, and response reads.</remarks>
+    public static Result<ClientResponse,string> Send(ClientRequest request, CancellationToken token) {
+        var sink = new MemoryBodySink();
+        var response = SendStream(request, request.maxResponseBytes, sink, token);
+        if (response.IsCancelled)
+            return Result<ClientResponse,string>.Cancelled(response.Error);
+        if (response.IsFailure)
+            return Result<ClientResponse,string>.Failure(response.Error);
+
+        return Result<ClientResponse,string>.Success(ClientResponse(response.Value.status, response.Value.headers, sink.Bytes()));
+    }
+
+    /// <summary>Sends a request and delivers the response body to the sink in order.</summary>
+    /// <param name="limit">The maximum response body size in bytes, up to MaximumStreamBytes.</param>
+    /// <param name="sink">The consumer of response body chunks.</param>
+    /// <returns>The response status, headers, and body byte count on success.</returns>
+    /// <remarks>The request timeout covers the network exchange. The sink may have consumed part of the body if a later read or write fails or is cancelled.</remarks>
+    public static Result<StreamedResponse,string> SendStream(ClientRequest request,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        if (limit < 0 || limit > MaximumStreamBytes)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+        if (token.IsCancellationRequested)
+            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
+
+        var origins = new ClientOriginPolicy();
+        var scheme = origins.Classify(request.origin);
+        if (scheme == ClientOrigin.Invalid)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+
+        bool encrypted = scheme == ClientOrigin.Https;
+        var endpoint = ClientRequestHead.Endpoint(request.origin, encrypted);
+        var head = ClientRequestHead.Build(request, endpoint);
+        if (head.IsFailure)
+            return Result<StreamedResponse,string>.Failure(head.Error);
+
+        var policy = new ClientRequestPolicy();
+        var tls = request.tls;
+        if (!policy.AllowsIdentity(encrypted, tls.requireHybridKeyExchange, tls.authorityPem.Length,
+                                   tls.certificatePem.Length, tls.privateKeyPem.Length))
+            return Result<StreamedResponse,string>.Failure("http.invalid_tls_configuration");
+
+        var deadline = Tcp.DeadlineAfter(request.timeoutMilliseconds);
+        if (deadline.outcome != TcpOutcome.Success)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+
+        var opened = Tcp.Connect(endpoint.address, endpoint.port, deadline.deadline, token);
+        if (opened.outcome == TcpOutcome.Cancelled)
+            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
+        if (opened.outcome == TcpOutcome.TimedOut)
+            return Result<StreamedResponse,string>.Failure("http.timeout");
+        if (opened.outcome != TcpOutcome.Success)
+            return Result<StreamedResponse,string>.Failure("http.transport_failure");
+
+        var stream = new ClientConnection(opened.handle, deadline.deadline);
+
+        try {
+            if (encrypted) {
+                var exchange = TlsKeyExchange.Compatible;
+                if (tls.requireHybridKeyExchange)
+                    exchange = TlsKeyExchange.RequireX25519MLKEM768;
+                var secured = stream.Upgrade(endpoint.ip, TlsCredentials(tls.authorityPem, tls.certificatePem, tls.privateKeyPem),
+                                             exchange, token);
+                if (secured.IsCancelled)
+                    return Result<StreamedResponse,string>.Cancelled(secured.Error);
+                if (secured.IsFailure)
+                    return Result<StreamedResponse,string>.Failure(secured.Error);
+            }
+
+            var sent = stream.Write(head.Value, token);
+            if (sent.IsSuccess && request.body.Length != 0)
+                sent = stream.Write(request.body, token);
+            if (sent.IsCancelled)
+                return Result<StreamedResponse,string>.Cancelled(sent.Error);
+            if (sent.IsFailure)
+                return Result<StreamedResponse,string>.Failure(sent.Error);
+
+            var receiver = new ClientResponseReader(stream);
+            return receiver.Receive(request.method, limit, sink, token);
+        } finally {
+            stream.Release();
+        }
+    }
+}

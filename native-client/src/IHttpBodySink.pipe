@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+/// <summary>Receives ordered body bytes while the client still owns the HTTP connection.</summary>
+public source Interface IHttpBodySink {
+    /// <summary>Consumes the next chunk of a response body.</summary>
+    /// <returns>A failure or cancellation stops the response transfer.</returns>
+    Result<void,string> Write(ByteBuffer bytes, CancellationToken token);
+}

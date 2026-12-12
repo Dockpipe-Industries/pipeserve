@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+/// <summary>Checks public client outcomes against scripted responses from the qualification
+/// peers.</summary>
+public Class ClientContract {
+    /// <summary>Runs the selected success or failure scenario and checks the public status, body,
+    /// or stable error code.</summary>
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length < 3)
+            return Result<int,string>.Failure("expected scenario, origin and target");
+
+        string action = arguments.At(0);
+        string origin = arguments.At(1);
+        var request = new ClientRequest { origin = origin, target = arguments.At(2) };
+        if (action == "echo" || action == "limit" || action == "request-limit" || action == "invalid-header") {
+            request.method = "POST";
+            request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer synthetic-fixture")));
+            request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/octet-stream")));
+            request.headers.Add(ClientHeader("Mcp-Session-Id", ByteBuffer.FromUtf8("session-value")));
+            request.headers.Add(ClientHeader("MCP-Protocol-Version", ByteBuffer.FromUtf8("2025-11-25")));
+            var body = ByteBuffer.Empty();
+            body.Add(0u);
+            body.Add(255u);
+            body.Add(195u);
+            request.body = body;
+            request.maxRequestBytes = 3;
+            request.maxResponseBytes = 3;
+            if (action == "request-limit")
+                request.maxRequestBytes = 2;
+            if (action == "invalid-header")
+                request.headers.Add(ClientHeader("Mcp-Session-Id", ByteBuffer.FromUtf8("line\r\ninjected: x")));
+            if (action == "limit")
+                request.maxResponseBytes = 2;
+        }
+
+        if (action == "timeout" || action == "handshake-timeout")
+            request.timeoutMilliseconds = 150;
+        if (action == "empty")
+            request.maxResponseBytes = 0;
+        if (arguments.Length == 6) {
+            var trust = try File.ReadBytes(arguments.At(3), 262144, token);
+            var certificate = try File.ReadBytes(arguments.At(4), 262144, token);
+            var key = try File.ReadBytes(arguments.At(5), 262144, token);
+            request.tls = ClientTlsIdentity(action == "hybrid" || action == "downgrade", trust, certificate, key);
+        }
+
+        if (action == "missing-certificate") {
+            var trust = try File.ReadBytes(arguments.At(3), 262144, token);
+            request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
+        }
+
+        int sockets = Tcp.OpenCount().count;
+        var result = HttpClient.Send(request, token);
+        if (Tcp.OpenCount().count != sockets)
+            return Result<int,string>.Failure("HTTP request retained an owned socket");
+
+        string expected = ExpectedFailure(action);
+        if (expected != "") {
+            if (!result.IsFailure)
+                return Result<int,string>.Failure("expected transport failure: " + expected);
+            if (action == "missing-certificate" &&
+                (result.Error == "http.transport_failure" || result.Error == "http.tls_handshake"))
+                return Result<int,string>.Success(0);
+            if (action == "downgrade" && result.Error == "http.hybrid_key_exchange_unavailable")
+                return Result<int,string>.Success(0);
+            if (result.Error != expected)
+                return Result<int,string>.Failure("unexpected error: " + result.Error);
+            if (action == "timeout") {
+                var recovery = new ClientRequest { origin = origin, target = "/missing" };
+                var recovered = HttpClient.Send(recovery, token);
+                if (!recovered.IsSuccess || recovered.Value.status != 404 || Tcp.OpenCount().count != sockets)
+                    return Result<int,string>.Failure("HTTP client did not recover after its response deadline");
+            }
+
+            return Result<int,string>.Success(0);
+        }
+
+        if (!result.IsSuccess)
+            return Result<int,string>.Failure(result.Error);
+
+        var response = result.Value;
+        if (action == "echo") {
+            if (response.status != 200 || response.body.Length != 3 || response.body.At(0) != 0u ||
+                response.body.At(1) != 255u || response.body.At(2) != 195u)
+                return Result<int,string>.Failure("chunked binary response mismatch");
+
+            int repeated = 0;
+
+            foreach (ClientHeader field in response.headers) {
+                if (field.name == "interim" || field.name == "trailer-value")
+                    return Result<int,string>.Failure("non-final response headers escaped");
+                if (field.name == "repeated")
+                    repeated = repeated + 1;
+            }
+
+            if (repeated != 2)
+                return Result<int,string>.Failure("response lost a repeated header");
+        }
+
+        if (action == "empty" && response.body.Length != 0)
+            return Result<int,string>.Failure("zero cap did not admit an empty response");
+        if (action == "hybrid" && response.body.DecodeUtf8() != "hybrid fixture")
+            return Result<int,string>.Failure("hybrid peer returned unexpected response bytes");
+
+        return Result<int,string>.Success(response.status);
+    }
+
+    private static pure string ExpectedFailure(string action) {
+        if (action == "limit")
+            return "http.response_body_limit";
+        if (action == "request-limit")
+            return "http.request_body_limit";
+        if (action == "invalid-header")
+            return "http.invalid_header";
+        if (action == "invalid-origin")
+            return "http.invalid_request";
+        if (action == "large-header")
+            return "http.response_header_limit";
+        if (action == "timeout" || action == "handshake-timeout")
+            return "http.timeout";
+        if (action == "missing-certificate" || action == "untrusted")
+            return "http.tls_peer_verification";
+        if (action == "mismatched-key")
+            return "http.invalid_tls_configuration";
+        if (action == "downgrade")
+            return "http.tls_handshake";
+
+        return "";
+    }
+}

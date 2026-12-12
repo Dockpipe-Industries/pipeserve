@@ -1,0 +1,44 @@
+{
+  "protocol": "pipelang.source-library.v1",
+  "name": "PipeServe.Client.Native",
+  "version": "0.1.0",
+  "source_root": "src",
+  "sources": [
+    {
+      "path": "ClientConnection.pipe",
+      "sha256": "7c4ee04e629b5643a8dd128f858fc46ec8323460ec7087765306be224ff9d403"
+    },
+    {
+      "path": "ClientEndpoint.pipe",
+      "sha256": "48904171eeefa98559f3e2b34681ed2ba4a5c138a4d6fb3f25b3b9e6508a69a1"
+    },
+    {
+      "path": "ClientRequestHead.pipe",
+      "sha256": "e865f3e8269cc76e3383f1ba044ed5e1b50b2376b39c9810213688f3b267214a"
+    },
+    {
+      "path": "ClientResponseHead.pipe",
+      "sha256": "1bb8a3dc4325aa4989fdf0440e0bf49792ec051d88af0505853d286c3f131b02"
+    },
+    {
+      "path": "ClientResponseReader.pipe",
+      "sha256": "4f63a74ab5315aaf7a83f17bc85313f9330238a7bbd67f77f9a2a394a342c143"
+    },
+    {
+      "path": "HttpClient.pipe",
+      "sha256": "ec3e743ded53ca04cc75b1b8db669ea781709ffef280482120e4d14db8f51c0c"
+    },
+    {
+      "path": "IHttpBodySink.pipe",
+      "sha256": "cf23d1127d25cd2cafaf27ee4b4dba4e3f384762bc8164dc597296353a9fd809"
+    },
+    {
+      "path": "MemoryBodySink.pipe",
+      "sha256": "7cbe1082af7498a6fb58eea837f4b1169f0626f9e15af7f3765dd5b5d77d03f1"
+    },
+    {
+      "path": "StreamedResponse.pipe",
+      "sha256": "7058a65222d4819ff654516a6463bf1ace8912d4b8e868e3c17bc34c670148d7"
+    }
+  ]
+}
