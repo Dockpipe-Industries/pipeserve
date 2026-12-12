@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Json;
+
+/// <summary>Owns the bounded JSON parsing and comparison conventions shared by replay
+/// scenarios.</summary>
+public Class ReplayJson {
+    private JsonReader reader;
+
+    public ReplayJson(JsonReader reader) {
+        this.reader = reader;
+    }
+
+    /// <summary>Parses response bytes into the supplied open reader document.</summary>
+    public Result<JsonNode,string> Read(int document, ByteBuffer body, CancellationToken token) {
+        try reader.AppendDocument(document, body);
+        return reader.CompleteDocument(document, token);
+    }
+
+    public Result<JsonNode,string> Member(JsonNode object, string name) {
+        var member = try reader.FindMember(object, name);
+        if (!member.HasValue)
+            return Result<JsonNode,string>.Failure("missing JSON member " + name);
+
+        return Result<JsonNode,string>.Success(member.Value);
+    }
+
+    public Result<string,string> Text(JsonNode value) {
+        if (try reader.Kind(value) != JsonKind.String)
+            return Result<string,string>.Failure("expected JSON string");
+
+        var bytes = try reader.ScalarSlice(value, 0, try reader.ScalarLength(value));
+        return Result<string,string>.Success(bytes.DecodeUtf8());
+    }
+
+    public void Close(int document) {
+        var closed = reader.CloseDocument(document);
+        if (!closed.IsSuccess)
+            throw Error(closed.Error);
+    }
+
+    public Result<int,string> Open() => reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
+    public Result<ByteBuffer,string> Render(JsonNode value, CancellationToken token)
+        => Json.RenderValue(reader, value, new JsonRenderOptions { maximumBytes = 65536, ascii = true }, token);
+
+    /// <summary>Checks equality by rendering both parsed values using the same JSON
+    /// settings.</summary>
+    public Result<void,string> Match(JsonNode left,
+        JsonNode right,
+        string label,
+        CancellationToken token) {
+        var expected = try Render(left, token);
+        var actual = try Render(right, token);
+        if (expected != actual)
+            return Result<void,string>.Failure("MCP and REST disagreed on " + label);
+
+        return Result<void,string>.Success();
+    }
+
+}

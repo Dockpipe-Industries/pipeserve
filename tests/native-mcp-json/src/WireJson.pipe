@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.ReplayJson;
+
+import PipeLang.Json;
+
+/// <summary>Writes dynamic fixture JSON through the bounded SDK value writer.</summary>
+public Class WireJson {
+    public const int MaximumBytes = 16384;
+
+    public static JsonField Text(string name, string text) {
+        return new JsonField { kind = JsonPart.Text, name = name, text = text };
+    }
+
+    public static JsonField Number(string name, int number) {
+        return new JsonField { kind = JsonPart.Integer, name = name, number = number };
+    }
+
+    public static JsonField Flag(string name, bool flag) {
+        return new JsonField { kind = JsonPart.Boolean, name = name, flag = flag };
+    }
+
+    public static JsonField Value(string name, string json) {
+        return new JsonField { kind = JsonPart.Embedded, name = name, text = json };
+    }
+
+    public static Result<string,string> Object(Array<JsonField> fields, CancellationToken token) {
+        return Encode(fields, true, token);
+    }
+
+    public static Result<string,string> ArrayValue(Array<JsonField> items, CancellationToken token) {
+        return Encode(items, false, token);
+    }
+
+    /// <summary>Adds a field to an already encoded object through the SDK reader and writer.</summary>
+    public static Result<string,string> WithField(string objectJson,
+        string name,
+        string valueJson,
+        CancellationToken token) {
+        var reader = Json.CreateReader();
+
+        try {
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = MaximumBytes });
+            try reader.AppendDocument(document, ByteBuffer.FromUtf8(objectJson));
+            var root = try reader.CompleteDocument(document, token);
+            var output = Json.CreateValueOutput(reader, MaximumBytes);
+
+            try {
+                try output.BeginObject();
+                int count = try reader.Count(root);
+                for (int index = 0; index < count; index = index + 1) {
+                    var member = try reader.At(root, index);
+                    var key = try reader.NameSlice(member, 0, try reader.NameLength(member));
+                    try output.Name(key.DecodeUtf8());
+                    try output.WriteValue(member, token);
+                }
+
+                try output.Name(name);
+                var writer = new JsonFieldWriter(reader, output);
+                try writer.Write(Value(name, valueJson), token);
+                try output.EndObject();
+                var bytes = try output.Finish(token);
+                return Result<string,string>.Success(bytes.DecodeUtf8());
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+
+    private static Result<string,string> Encode(Array<JsonField> fields,
+        bool objectValue,
+        CancellationToken token) {
+        var reader = Json.CreateReader();
+
+        try {
+            var output = Json.CreateValueOutput(reader, MaximumBytes);
+
+            try {
+                if (objectValue)
+                    try output.BeginObject();
+                else
+                    try output.BeginArray();
+
+                var writer = new JsonFieldWriter(reader, output);
+                foreach (JsonField field in fields) {
+                    if (objectValue)
+                        try output.Name(field.name);
+                    try writer.Write(field, token);
+                }
+
+                if (objectValue)
+                    try output.EndObject();
+                else
+                    try output.EndArray();
+
+                var bytes = try output.Finish(token);
+                return Result<string,string>.Success(bytes.DecodeUtf8());
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+}

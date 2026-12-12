@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpCli;
+
+import PipeLang.Json;
+import PipeServe.ReplayJson;
+import PipeLang.Networking;
+import PipeServe.McpFixtureSupport;
+
+/// <summary>Exercises preparation, review, and execution of CLI requests with the fixture approver
+/// identity.</summary>
+public Class ReviewedCli {
+    private JsonReader reader;
+    private FixtureJson json;
+    private FixtureWire wire;
+    private string approver;
+
+    public ReviewedCli(JsonReader reader, FixtureWire wire, string approver) {
+        this.reader = reader;
+        this.json = new FixtureJson(reader);
+        this.wire = wire;
+        this.approver = approver;
+    }
+
+    public Result<CliRevision,string> Prepare(string arguments, CancellationToken token) {
+        int document = try json.Open();
+
+        try {
+            string input = try WireJson.Object([
+                WireJson.Value("arguments", arguments)
+            ], token);
+            var reply = try wire.Call(document, "dockpipe.cli.prepare", input, token);
+            var command = try json.Member(reply, "structuredContent");
+            var revision = try ReadRevision(command);
+            int restDocument = try json.Open();
+
+            try {
+                var rest = try wire.Request(restDocument, "POST", "/api/v1/command-revisions", input, 200, token);
+                var other = try ReadRevision(rest);
+                if (revision.id != other.id || revision.digest != other.digest)
+                    return Result<CliRevision,string>.Failure("MCP and REST prepared different CLI revisions");
+
+                return Result<CliRevision,string>.Success(revision);
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    public Result<CliRevision,string> PackageReview(string tool, string input, CancellationToken token) {
+        int document = try json.Open();
+
+        try {
+            var prepared = try wire.Tool(document, tool, input, token);
+            int restDocument = try json.Open();
+
+            try {
+                var rest = try wire.Rest(restDocument, tool, input, token);
+                try json.Match(prepared, rest, "package review", token);
+                return ReadRevision(prepared);
+            } finally {
+                json.Close(restDocument);
+            }
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    /// <summary>Checks the argument list bound to the reviewed revision.</summary>
+    public Result<void,string> ExactArguments(CliRevision revision,
+        string arguments,
+        CancellationToken token) {
+        int document = try json.Open();
+
+        try {
+            var details = try Details(document, revision, token);
+            var command = try json.Member(details, "command");
+            var stored = try json.Member(command, "arguments");
+            int expectedDocument = try json.Open();
+
+            try {
+                var expected = try json.Read(expectedDocument, ByteBuffer.FromUtf8(arguments), token);
+                return json.Match(expected, stored, "reviewed CLI arguments", token);
+            } finally {
+                json.Close(expectedDocument);
+            }
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    /// <summary>Verifies the selected dependency digest recorded in the review.</summary>
+    public Result<void,string> DependencyDigest(CliRevision revision,
+        string digest,
+        CancellationToken token) {
+        int document = try json.Open();
+
+        try {
+            var details = try Details(document, revision, token);
+            var delivery = try json.Member(details, "workspace_delivery");
+            var bundle = try json.Member(delivery, "bundle");
+            var pins = try json.Member(bundle, "package_dependency_digests");
+            if (try reader.Count(pins) != 1 || (try Text(pins, "dependency")) != digest)
+                return Result<void,string>.Failure("operator review omitted the pinned dependency archive");
+
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    /// <summary>Starts the approved revision and waits for its fixture result.</summary>
+    public Result<CliResult,string> Start(CliRevision revision,
+        string tool,
+        string idempotency,
+        CancellationToken token) {
+        int deniedDocument = try json.Open();
+
+        try {
+            var denied = try wire.RejectedTool(deniedDocument, tool, try StartInput(revision, "", idempotency, token), token);
+        } finally {
+            json.Close(deniedDocument);
+        }
+
+        int approvalDocument = try json.Open();
+        string approval = "";
+
+        try {
+            string input = try WireJson.Object([
+                WireJson.Text("revision_id", revision.id),
+                WireJson.Text("digest", revision.digest)
+            ], token);
+            var approved = try wire.RequestAs(approvalDocument, approver, "POST", "/api/v1/approvals", input, 201, token);
+            approval = try Text(approved, "id");
+        } finally {
+            json.Close(approvalDocument);
+        }
+
+        int runDocument = try json.Open();
+        string id = "";
+
+        try {
+            var reply = try wire.Call(runDocument, tool, try StartInput(revision, approval, idempotency, token), token);
+            var run = try json.Member(reply, "structuredContent");
+            id = try Text(run, "id");
+        } finally {
+            json.Close(runDocument);
+        }
+
+        try wire.Connect(token);
+        return AwaitRun(id, token);
+    }
+
+    private Result<CliResult,string> AwaitRun(string id, CancellationToken token) {
+        string reference = try WireJson.Object([
+            WireJson.Text("run_id", id)
+        ], token);
+        var deadline = Tcp.DeadlineAfter(10000);
+
+        while (Tcp.DeadlineAfter(1).deadline < deadline.deadline) {
+            int document = try json.Open();
+
+            try {
+                var reply = try wire.Call(document, "dockpipe.run.get", reference, token);
+                var run = try json.Member(reply, "structuredContent");
+                string status = try Text(run, "status");
+                if (status != "running") {
+                    string output = try Text(run, "output");
+                    var exitCode = try json.Render(try json.Member(run, "exit_code"), token);
+                    if (status != "succeeded" || exitCode.DecodeUtf8() != "0" || output == "" || (try Text(run, "id")) != id)
+                        return Result<CliResult,string>.Failure("approved CLI run did not retain its successful result");
+
+                    try VerifyMonitor(id, token);
+                    return Result<CliResult,string>.Success(CliResult(id, output));
+                }
+            } finally {
+                json.Close(document);
+            }
+
+            try wire.Wait(token);
+        }
+
+        return Result<CliResult,string>.Failure("approved CLI run did not finish");
+    }
+
+    private Result<void,string> VerifyMonitor(string id, CancellationToken token) {
+        int document = try json.Open();
+
+        try {
+            string input = try WireJson.Object([
+                WireJson.Text("run_id", id),
+                WireJson.Flag("summary", true)
+            ], token);
+            var monitor = try wire.Tool(document, "dockpipe.run.monitor", input, token);
+            if ((try Text(monitor, "id")) != id || (try Text(monitor, "status")) != "success")
+                return Result<void,string>.Failure("approved CLI run was absent from the signed monitor");
+
+            return Result<void,string>.Success();
+        } finally {
+            json.Close(document);
+        }
+    }
+
+    private Result<JsonNode,string> Details(int document, CliRevision revision, CancellationToken token)
+        => wire.RequestAs(document, approver, "GET", "/api/v1/workflow-revisions/" + revision.id, "", 200, token);
+
+    private Result<CliRevision,string> ReadRevision(JsonNode object) {
+        string id = try Text(object, "revision_id");
+        string digest = try Text(object, "digest");
+        if (id == "" || digest == "")
+            return Result<CliRevision,string>.Failure("CLI review omitted the revision or digest");
+
+        return Result<CliRevision,string>.Success(CliRevision(id, digest));
+    }
+
+    private static Result<string,string> StartInput(CliRevision revision,
+        string approval,
+        string idempotency,
+        CancellationToken token)
+        => WireJson.Object([
+            WireJson.Text("revision_id", revision.id),
+            WireJson.Text("target", "local"),
+            WireJson.Text("approval_id", approval),
+            WireJson.Text("idempotency_key", idempotency)
+        ], token);
+
+    private Result<string,string> Text(JsonNode node,
+        string name) => json.Text(try json.Member(node, name));
+}
