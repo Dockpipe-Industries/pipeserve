@@ -1,9 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-module PipeServe.McpRegistry;
-
-import PipeLang.Json;
-
-/// <summary>Identifies the policy definition to inspect.</summary>
-public json(identity) Record AccessReference {
-    public string path;
-}

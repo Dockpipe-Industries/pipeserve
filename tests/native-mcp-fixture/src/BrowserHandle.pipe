@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-module PipeServe.McpFixture;
-
-/// <summary>Identifies the open browser session and the grant used to open it.</summary>
-public Record BrowserHandle {
-    public string id;
-    public string target;
-}

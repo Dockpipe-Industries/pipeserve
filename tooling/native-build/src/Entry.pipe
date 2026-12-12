@@ -10,8 +10,6 @@ public Class Entry {
             return ExecutionAudit.Run(arguments.At(1), arguments.At(0) == "audit-host", token);
 
         var values = try BuildArguments.Read(arguments, token);
-        if (values.Count > 0 && values.At(0) == "mcp")
-            return McpQualification.Run(values, token);
         if (values.Count > 0 && values.At(0) == "host-verify")
             return HostBuild.Verify(values, token);
         if (values.Count > 0 && values.At(0) == "rustls-inputs")
@@ -20,10 +18,7 @@ public Class Entry {
             return Usage();
 
         string operation = values.At(0);
-        if (operation == "mcp-build") {
-            if (values.Count != 18)
-                return Result<int,string>.Failure("mcp-build requires the installed client prefix and crypto paths and pins");
-        } else if (operation == "host-build") {
+        if (operation == "host-build") {
             if (values.Count != 14)
                 return Result<int,string>.Failure("host-build requires the installed host prefix");
         } else if (values.Count != 13) {
@@ -31,7 +26,7 @@ public Class Entry {
         }
 
         if (operation != "install" && operation != "test" && operation != "test-hybrid"
-            && operation != "test-installed" && operation != "mcp-build" && operation != "host-build"
+            && operation != "test-installed" && operation != "host-build"
             && operation != "host-install" && operation != "host-test")
             return Usage();
 
@@ -46,13 +41,10 @@ public Class Entry {
         try {
             if (operation == "test-installed") {
                 try ClientBuild.Compile(inputs, inputs.output, work, operation, token);
-            } else if (operation == "mcp-build" || operation == "host-build") {
+            } else if (operation == "host-build") {
                 string staged = work + "/bin";
                 try Command.Execute("/usr/bin/mkdir", ["--", staged], "/", 3000, token);
-                if (operation == "mcp-build")
-                    try ReplayBuild.Compile(inputs, values, work, staged, token);
-                else
-                    try HostBuild.Compile(inputs, values.At(13), work, staged, token);
+                try HostBuild.Compile(inputs, values.At(13), work, staged, token);
                 try Publish(staged, inputs.output, token);
             } else if (operation == "host-install" || operation == "host-test") {
                 try InstallHost(inputs, work, operation, token);

@@ -87,11 +87,10 @@ native-build host-verify same-listener FIXTURES OPENSSL SCRATCH
 ```
 
 The check requires 1,024 authenticated echo requests on one listener in one
-native invocation. The pinned SDK fails on request 819 because request-local
-byte buffers accumulate in the native invocation.
-[PipeLang #185](https://github.com/Dockpipe-Industries/pipelang/issues/185)
-tracks reclamation. Keep the existing CMake host available until both
-providers pass this check and the real MCP replay.
+native invocation. The older preview SDK reaches the byte-buffer block limit
+at request 819. With the installed Linux x64 SDK from
+[PipeLang #188](https://github.com/Dockpipe-Industries/pipelang/pull/188),
+the check completed for both providers.
 
 Run `host-verify` under an independent outer timeout. The Linux verifier uses
 `socat` to supply the cancellation descriptor and `ss` to confirm the host
@@ -107,7 +106,8 @@ The `PipeServe::PipeServe` CMake export and its inbound adapters remain
 available throughout [DockPipe MCP #7](https://github.com/Dockpipe-Industries/dockpipe-mcp/issues/7).
 The install stages the source-owned transport port and awaited application
 dispatch. The CMake emitter consumes the original interfaces and synchronous
-application dispatch for its C++ adapters.
+application dispatch for its C++ adapters. The DockPipe MCP repository
+owns the full consumer replay and will record the cutover receipt there.
 [PipeServe #21](https://github.com/Dockpipe-Industries/pipeserve/issues/21)
 tracks the build and packaging cutover.
 
