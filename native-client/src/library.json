@@ -14,7 +14,7 @@
     },
     {
       "path": "ClientRequestHead.pipe",
-      "sha256": "e865f3e8269cc76e3383f1ba044ed5e1b50b2376b39c9810213688f3b267214a"
+      "sha256": "eb46c8452d2a6764cfb0c6ff7a5d865e8dce545b3d6bfb6598a9b40e379d8eb3"
     },
     {
       "path": "ClientResponseHead.pipe",
@@ -22,11 +22,11 @@
     },
     {
       "path": "ClientResponseReader.pipe",
-      "sha256": "4f63a74ab5315aaf7a83f17bc85313f9330238a7bbd67f77f9a2a394a342c143"
+      "sha256": "9a8c7a6b5dad00781a0fb34f6dd9c29700f5ee3761c6e2acefcdfa44a1b473b4"
     },
     {
       "path": "HttpClient.pipe",
-      "sha256": "ec3e743ded53ca04cc75b1b8db669ea781709ffef280482120e4d14db8f51c0c"
+      "sha256": "57acb3913913c3878a64f94dac51d589188e9c4e93161b3da2c5f85be60b2af8"
     },
     {
       "path": "IHttpBodySink.pipe",

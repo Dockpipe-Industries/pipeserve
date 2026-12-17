@@ -10,12 +10,17 @@ public Class Qualification {
     /// installed fixture executables.</summary>
     public static Result<void,string> Run(string work, CancellationToken token) {
         try Plain(work, "missing", "plain", "404\n", token);
+        try Plain(work, "bad-reason", "bad-reason", "0\n", token);
+        try Plain(work, "reset-empty", "reset-empty", "205\n", token);
+        try Plain(work, "reset-truncated", "reset-truncated", "0\n", token);
+        try Plain(work, "reset-body", "reset-body", "0\n", token);
         try Plain(work, "redirect", "empty", "302\n", token);
         try Plain(work, "echo", "echo", "200\n", token);
         try Plain(work, "echo", "limit", "0\n", token);
         try Plain(work, "large-header", "large-header", "0\n", token);
         try Plain(work, "timeout", "timeout", "0\n", token);
         try Cancellation(work, token);
+        try Expect(work, ["buffer-limit", "http://127.0.0.1:1", "/"], "0\n", 8000, token);
         try Expect(work, ["request-limit", "http://127.0.0.1:1", "/echo"], "0\n", 8000, token);
         try Expect(work, ["invalid-header", "http://127.0.0.1:1", "/echo"], "0\n", 8000, token);
         try Expect(work, ["invalid-origin", "http://127.0.0.1:80@127.0.0.1:80", "/"], "0\n", 8000, token);

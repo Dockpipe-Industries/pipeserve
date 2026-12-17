@@ -35,8 +35,12 @@ public Class ClientResponseReader {
             return Result<StreamedResponse,string>.Failure(head.Error);
 
         int status = head.Value.status;
-        if (method == "HEAD" || status == 204 || status == 205 || status == 304)
+        if (method == "HEAD" || status == 204 || status == 304)
             return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, 0));
+
+        // A 205 carries no content, but its framing and trailers still have to complete.
+        if (status == 205)
+            limit = 0;
 
         var body = TransferBody(head.Value, limit, sink, token);
         if (body.IsCancelled)
@@ -243,8 +247,9 @@ public Class ClientResponseReader {
     /// <summary>Consumes one CRLF-terminated line and leaves subsequent bytes available to the
     /// next parser step.</summary>
     private Result<ByteBuffer,string> ReadLine(int budget, CancellationToken token) {
+        int searchStart = 0;
         while (true) {
-            int end = buffered.IndexOf(delimiter, 0);
+            int end = buffered.IndexOf(delimiter, searchStart);
             if (end >= 0 && end + 2 <= budget) {
                 var line = buffered.Slice(0, end);
                 buffered = buffered.Slice(end + 2, buffered.Length - end - 2);
@@ -253,6 +258,10 @@ public Class ClientResponseReader {
 
             if (end >= 0 || buffered.Length >= budget)
                 return Result<ByteBuffer,string>.Failure("http.response_header_limit");
+
+            // Retain a possible CR at the end of the previous read.
+            if (buffered.Length > 0)
+                searchStart = buffered.Length - 1;
 
             var data = connection.Read(4096, token);
             if (!data.IsSuccess)
@@ -270,7 +279,8 @@ public Class ClientResponseReader {
     }
 
     private static pure int ParseStatus(ByteBuffer line) {
-        if (line.Length < 12 || !ClientRequestHead.ValidHeaderValue(line.Slice(0, 12), true))
+        if (line.Length < 12 || !ClientRequestHead.ValidHeaderValue(line.Slice(0, 12), true) ||
+            !ClientRequestHead.ValidHeaderValue(line, false))
             return -1;
 
         string prefix = line.Slice(0, 9).DecodeUtf8();

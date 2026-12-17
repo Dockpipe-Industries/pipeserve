@@ -46,8 +46,8 @@ public Class ClientRequestHead {
             return Result<ByteBuffer,string>.Failure("http.invalid_request");
 
         var policy = new ClientRequestPolicy();
-        string failure = policy.ValidateBody(request.method, request.body.Length, request.maxRequestBytes,
-                                             request.maxResponseBytes, request.timeoutMilliseconds);
+        string failure = policy.ValidateRequest(request.method, request.body.Length,
+            request.maxRequestBytes, request.timeoutMilliseconds);
         if (failure != "")
             return Result<ByteBuffer,string>.Failure(failure);
         if (request.headers.Count > ClientRequestPolicy.MaximumHeaderCount)
