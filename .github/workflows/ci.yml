@@ -13,7 +13,14 @@ on:
       - codex/pipeserve-native-mcp-replay
       - codex/pipeserve-native-replay-entry
       - codex/pipeserve-inbound-tooling-preview
+      - codex/pipeserve-transport-qualification
   workflow_dispatch:
+    inputs:
+      sdk_mode:
+        description: Use the prebuilt SDK or rebuild that same revision as a timing control
+        type: choice
+        options: [prebuilt, source]
+        default: prebuilt
 permissions:
   contents: read
 jobs:
@@ -21,16 +28,17 @@ jobs:
     name: Linux x86-64 (${{ matrix.title }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      PIPELANG_CI_REVISION: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
+      PIPELANG_DEV_SDK_MODE: ${{ inputs.sdk_mode || 'prebuilt' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - lane: outbound
             title: OpenSSL and Rustls
-            sdk: 5be0b5d59d0799b09f84085012d623233a4d64ea
           - lane: inbound
             title: inbound OpenSSL and Rustls
-            sdk: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -38,24 +46,55 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Dockpipe-Industries/pipelang
-          ref: ${{ matrix.sdk }}
+          ref: ${{ env.PIPELANG_CI_REVISION }}
           path: .ci-pipelang
           persist-credentials: false
       - name: Prepare SDK and native test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends bubblewrap cmake curl g++ iproute2 libcurl4-openssl-dev libssl-dev lld llvm openssl python3 ripgrep socat strace unzip
-      - name: Build the pinned PipeLang SDK
+      - name: Provision the pinned PipeLang SDK
         working-directory: .ci-pipelang
         run: |
-          export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$RUNNER_TEMP/pipelang-native"
-          sh workflows/build/assets/scripts/build.sh
-          sdk="$PIPELANG_NATIVE_TOOLCHAIN_PROOF/sdk"
+          proof="$RUNNER_TEMP/pipelang-native"
+          case "$PIPELANG_DEV_SDK_MODE" in
+            prebuilt)
+              test "$(git rev-parse HEAD)" = "$PIPELANG_CI_REVISION"
+              release="https://github.com/Dockpipe-Industries/pipelang/releases/download/sdk-dev-$PIPELANG_CI_REVISION"
+              archive="$RUNNER_TEMP/pipelang-sdk-linux-x64.tar.gz"
+              archive_hash=2e7728e686779b647a5f5681a3633f5b23c627eefde06d7e8029c8cd50461f60
+              manifest_hash=7c6c5742b9e8b8b684d286702741a99ca656d4ea4405e0238493398bad9f89af
+
+              curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+                "$release/pipelang-sdk-linux-x64.tar.gz" --output "$archive"
+              printf '%s  %s\n' "$archive_hash" "$archive" | sha256sum --check
+              mkdir "$proof"
+              tar -xzf "$archive" -C "$proof"
+
+              sdk="$proof/sdk"
+              manifest="$sdk/share/pipelang-model/sdk-manifest.json"
+              "$sdk/bin/pipelang-sdk-tool" verify \
+                --prefix "$sdk" --manifest "$manifest" --sha256 "$manifest_hash"
+
+              compiler_record="$RUNNER_TEMP/native-app-runtime-compiler"
+              command -v c++ > "$compiler_record"
+              ;;
+            source)
+              export PIPELANG_NATIVE_TOOLCHAIN_PROOF="$proof"
+              sh workflows/build/assets/scripts/build.sh
+              compiler_record="$proof/build/native-app-runtime-compiler"
+              ;;
+            *)
+              echo 'Choose source or prebuilt for the PipeLang SDK' >&2
+              exit 1
+              ;;
+          esac
+          sdk="$proof/sdk"
           link_sdk="$RUNNER_TEMP/pipelang-policy-link-sdk"
           native_application="$sdk/share/pipelang-model/native-application"
           bash workflows/native.debug/assets/scripts/stage-runtime-sdk.sh \
             "$native_application/pipelang-objectc" "$native_application/libpipelang_native_app_runtime.a" \
-            "$link_sdk" "$PIPELANG_NATIVE_TOOLCHAIN_PROOF/build/native-app-runtime-compiler" "$sdk/bin/pipelang-sdk-tool"
+            "$link_sdk" "$compiler_record" "$sdk/bin/pipelang-sdk-tool"
           sdk_hashes="$RUNNER_TEMP/pipelang-sdk.sha256"
           (
             cd "$sdk"
@@ -161,7 +200,7 @@ jobs:
         run: |
           rustls-inputs
           ${{ github.workspace }}/.ci-pipelang
-          ${{ matrix.sdk }}
+          ${{ env.PIPELANG_CI_REVISION }}
           ${{ env.PIPE_SERVE_RUSTUP }}
           https://github.com/rustls/rustls-ffi/releases/download/v0.15.7/rustls-ffi-x86_64-linux-gnu.zip
           ${{ runner.temp }}/pipeserve-provider-inputs
