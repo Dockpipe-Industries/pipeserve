@@ -5,19 +5,32 @@ public Class ClientIdentityPolicy {
     private List<string> fingerprints;
 
     public ClientIdentityPolicy(List<string> allowedFingerprints) {
+        string failure = Validate(allowedFingerprints);
+        if (failure != "")
+            throw Error(failure);
+
+        fingerprints = allowedFingerprints;
+    }
+
+    /// <summary>Returns the allowlist validation error, or an empty string for a valid list.</summary>
+    public static pure string Validate(List<string> allowedFingerprints) {
         if (allowedFingerprints.Count > 16)
-            throw Error("at most 16 client identities are admitted");
+            return "at most 16 client identities are admitted";
+
         foreach (string fingerprint in allowedFingerprints) {
-            if (string.Utf8Length(fingerprint) != 64)
-                throw Error("client identities require lowercase SHA256 fingerprints");
-            int digitIndex = 0;
-            while (digitIndex < 64) {
-                if (string.Utf8IndexOf("0123456789abcdef", string.Utf8Slice(fingerprint, digitIndex, 1), 0) < 0)
-                    throw Error("client identities require lowercase SHA256 fingerprints");
-                digitIndex = digitIndex + 1;
+            var bytes = ByteBuffer.FromUtf8(fingerprint);
+            if (bytes.Length != 64)
+                return "client identities require lowercase SHA256 fingerprints";
+
+            foreach (uint32 digit in bytes) {
+                bool decimalDigit = digit >= 48u && digit <= 57u;
+                bool lowerHex = digit >= 97u && digit <= 102u;
+                if (!decimalDigit && !lowerHex)
+                    return "client identities require lowercase SHA256 fingerprints";
             }
         }
-        fingerprints = allowedFingerprints;
+
+        return "";
     }
 
     public pure bool Authorized(string fingerprint) {

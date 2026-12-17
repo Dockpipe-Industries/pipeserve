@@ -230,6 +230,9 @@ jobs:
             echo "PIPE_SERVE_NATIVE_RUSTLS_PROVIDER=$provider"
             echo "PIPE_SERVE_NATIVE_RUSTLS_SHA256=$(digest "$provider/native.json")"
           } >> "$GITHUB_ENV"
+      - name: Build the hybrid TLS test peer
+        if: ${{ matrix.lane == 'outbound' }}
+        run: sh workflows/test/assets/scripts/build-hybrid-peer.sh
       - name: Qualify the installed native outbound client
         if: ${{ matrix.lane == 'outbound' }}
         id: native_outbound_openssl
@@ -239,7 +242,7 @@ jobs:
           NO_PROXY: ''
         shell: /usr/bin/timeout --kill-after=5s 420s /usr/bin/strace -A -f -qq -s 4096 -e trace=execve,execveat -o .ci-pipeserve-native.exec ./.ci-pipeserve-build config {0}
         run: |
-          test
+          test-hybrid
           ${{ github.workspace }}
           ${{ env.PIPE_SERVE_SDK_PREFIX }}
           ${{ env.PIPE_SERVE_SDK_MANIFEST_SHA256 }}
@@ -247,7 +250,7 @@ jobs:
           ${{ env.PIPE_SERVE_LINK_SHA256 }}
           ${{ env.PIPE_SERVE_POLICY_LLC }}
           /usr/bin/ld
-          /usr/bin/openssl
+          ${{ runner.temp }}/hybrid-peer/apps/openssl
           OpenSSL
           ${{ env.PIPE_SERVE_NATIVE_PROVIDER }}
           ${{ env.PIPE_SERVE_NATIVE_PROVIDER_SHA256 }}
