@@ -123,8 +123,11 @@ public Class Entry {
         string relocated = work + "/relocated host";
         try Command.Execute("/usr/bin/mv", ["-T", "--", staged, relocated], "/", 3000, token);
         try HostBuild.Compile(inputs, relocated, work, work, token);
-        if (operation == "host-test")
+        if (operation == "host-test") {
             try HostBuild.Qualify("suite", work, inputs.openssl, work, token);
+            try HostBuild.Qualify("same-listener", work, inputs.openssl, work, token);
+        }
+
         return Publish(relocated, inputs.output, token);
     }
 

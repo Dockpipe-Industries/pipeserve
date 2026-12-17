@@ -50,6 +50,8 @@ public Class HostContract {
         var cancelledTransport = new FixtureTransport(fingerprint, cancelledRequest);
         var cancelledServer = new Server(cancelledTransport, application, [fingerprint]);
         var cancelled = await cancelledServer.ProcessNext(cancellation);
+        if (application.requests != 2)
+            return Result<int,string>.Failure("cancelled request did not dispatch exactly once");
         if (!cancelled.IsCancelled || cancelledTransport.closes != 1 || cancelledTransport.response.Length != 0)
             return Result<int,string>.Failure("cancelled application response performed I/O or failed cleanup");
 

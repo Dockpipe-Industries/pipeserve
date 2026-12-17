@@ -9,7 +9,11 @@ public Class EchoApplication : IHttpApplication {
     public int requests = 0;
     public string expectedFingerprint = "";
 
-    public async Task<Result<HttpResponse,string>> Handle(HttpRequest request, CancellationToken cancellation) {
+    /// <summary>Counts every dispatch, including failed and cancelled application calls.</summary>
+    public async Task<Result<HttpResponse,string>> Handle(HttpRequest request,
+        CancellationToken cancellation) {
+        requests = requests + 1;
+
         if (request.peerFingerprint != expectedFingerprint)
             return Result<HttpResponse,string>.Failure("verified peer identity did not reach the application");
         if (request.method == "GET" && request.path == "/maximum-response") {
@@ -21,12 +25,10 @@ public Class EchoApplication : IHttpApplication {
                 body.Append(previous);
             }
 
-            requests = requests + 1;
             return Result<HttpResponse,string>.Success(new HttpResponse { body = body });
         }
 
         if (request.method == "GET" && request.path == "/hybrid") {
-            requests = requests + 1;
             return Result<HttpResponse,string>.Success(new HttpResponse { body = ByteBuffer.FromUtf8("hybrid fixture") });
         }
 
@@ -35,7 +37,6 @@ public Class EchoApplication : IHttpApplication {
         if (request.method != "POST" || request.path != "/echo")
             return Result<HttpResponse,string>.Failure("unexpected request");
 
-        requests = requests + 1;
         return Result<HttpResponse,string>.Success(new HttpResponse { body = request.body });
     }
 }

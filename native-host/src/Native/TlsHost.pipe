@@ -4,6 +4,7 @@ module PipeServe.Hosting.Native;
 import PipeLang.Tls;
 import PipeServe.Hosting;
 import PipeServe.Http;
+import PipeServe.Tls;
 
 /// <summary>Owns the listener and HTTP dispatch loop for a source-native TLS host.</summary>
 public Class TlsHost {
@@ -19,6 +20,7 @@ public Class TlsHost {
     /// <summary>Binds a listener and prepares the HTTP application to receive TLS connections.</summary>
     /// <param name="port">The listening port, or zero to let the operating system choose one.</param>
     /// <param name="allowedFingerprints">The client certificate fingerprints accepted by the HTTP server.</param>
+    /// <remarks>Invalid client fingerprints return a failure before the listener is bound.</remarks>
     /// <returns>An open host on success. The caller owns closing it.</returns>
     public static Result<TlsHost,string> Open(int address,
         int port,
@@ -27,6 +29,10 @@ public Class TlsHost {
         IHttpApplication application,
         List<string> allowedFingerprints,
         CancellationToken cancellation) {
+        string failure = ClientIdentityPolicy.Validate(allowedFingerprints);
+        if (failure != "")
+            return Result<TlsHost,string>.Failure(failure);
+
         var nativeTransport = new TlsTransport(credentials, keyExchange);
         var httpServer = new Server(nativeTransport, application, allowedFingerprints);
         var host = new TlsHost(nativeTransport, httpServer);
