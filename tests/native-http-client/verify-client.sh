@@ -48,6 +48,23 @@ create_identity() {
 ) > "$scratch/credentials.log" 2>&1 || { cat "$scratch/credentials.log" >&2; exit 1; }
 
 export http_proxy=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 NO_PROXY= no_proxy=
+# Error messages may contain both strings that the old smoke assertions searched for.
+smoke="$PIPESERVE_NATIVE_PROOF/McpSmoke"
+initialized=$(jq -cn '{jsonrpc:"2.0", id:1, result:{protocolVersion:"2025-11-25"}}')
+discovery=$(jq -cn '{jsonrpc:"2.0", id:2, result:{tools:[]}}')
+failure=$(jq -cn '{jsonrpc:"2.0", id:1, error:{code:-32603, message:"2025-11-25", data:{tools:[]}}}')
+test "$("$smoke" check-responses "$initialized" "$discovery")" = 0
+if "$smoke" check-responses "$failure" "$discovery" 2>"$scratch/initialize.err"; then
+    exit 1
+fi
+grep -Fxq 'MCP returned a JSON-RPC error' "$scratch/initialize.err"
+
+failed_page=$(printf '%s' "$failure" | jq -c '.id = 2')
+if "$smoke" check-responses "$initialized" "$failed_page" 2>"$scratch/discovery.err"; then
+    exit 1
+fi
+grep -Fxq 'MCP returned a JSON-RPC error' "$scratch/discovery.err"
+
 binary="$PIPESERVE_NATIVE_PROOF/ClientContract"
 
 run_contract() {
