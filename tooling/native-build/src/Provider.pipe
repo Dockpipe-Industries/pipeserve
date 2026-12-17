@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Admits the TLS provider manifest and the native archives used by the linker.</summary>
+public Class Provider {
+    /// <summary>Verifies the pinned descriptor and native inputs for the selected TLS
+    /// provider.</summary>
+    public static Result<void,string> Verify(string provider,
+        string directory,
+        string digest,
+        CancellationToken token) {
+        if (provider != "OpenSSL" && provider != "Rustls")
+            return Result<void,string>.Failure("select OpenSSL or Rustls explicitly");
+
+        string path = directory + "/native.json";
+        try Command.VerifyDigest(path, digest, token);
+        var reader = Json.CreateReader();
+
+        try {
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
+            try {
+                var manifest = new Manifest(reader);
+                var root = try manifest.Read(document, path, token);
+                return VerifyArchives(manifest, root, provider, directory, token);
+            } finally {
+                var closed = reader.CloseDocument(document);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+
+    /// <summary>Checks archive entries and file digests before the provider is used by
+    /// compilation.</summary>
+    private static Result<void,string> VerifyArchives(Manifest manifest,
+        JsonNode root,
+        string provider,
+        string directory,
+        CancellationToken token) {
+        if (try manifest.Text(root, "abi") != "pipelang.native-dependency.v1"
+            || try manifest.Text(root, "target") != "linux-x64")
+            return Result<void,string>.Failure("incorrect TLS dependency manifest ABI or target");
+
+        var archives = try manifest.Member(root, "archives");
+        int count = try manifest.Count(archives);
+        if (count < 2 || count > 12)
+            return Result<void,string>.Failure("invalid TLS dependency archive count");
+
+        bool openssl = false;
+        bool rustls = false;
+
+        for (int index = 0; index < count; index = index + 1) {
+            var entry = try manifest.At(archives, index);
+            string path = try manifest.Text(entry, "path");
+            var bytes = ByteBuffer.FromUtf8(path);
+            if (bytes.Length <= 2 || bytes.IndexOf(ByteBuffer.FromUtf8(".a"), bytes.Length - 2) < 0
+                || bytes.IndexOf(ByteBuffer.FromUtf8("/"), 0) >= 0)
+                return Result<void,string>.Failure("invalid TLS archive path: " + path);
+
+            string expected = try manifest.Text(entry, "sha256");
+            openssl = openssl || path == "libssl.a";
+            rustls = rustls || path == "librustls_ffi.a" || path == ("rustls-" + expected + ".a");
+            try Command.VerifyDigest(directory + "/" + path, expected, token);
+        }
+
+        if ((provider == "OpenSSL" && (!openssl || rustls)) || (provider == "Rustls" && (!rustls || openssl)))
+            return Result<void,string>.Failure("TLS dependency manifest does not match " + provider);
+
+        return Result<void,string>.Success();
+    }
+}

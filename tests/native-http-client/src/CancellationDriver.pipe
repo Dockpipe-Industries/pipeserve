@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+import PipeLang.Processes;
+
+/// <summary>Synchronizes request cancellation with a live peer and checks that the peer observes
+/// socket closure.</summary>
+public Class CancellationDriver {
+    private const int CompletionMilliseconds = 750;
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 1 || !string.StartsWith(arguments.At(0), "/"))
+            return Result<int,string>.Failure("expected an absolute cancellation fixture directory");
+
+        string directory = arguments.At(0);
+        try Execute("/usr/bin/mkfifo", ["-m", "0600", "--", "cancel"], directory, 1000, token);
+        try File.WriteBytesAtomic(directory + "/cancel-byte", ByteBuffer.FromUtf8("x"), 1, token);
+
+        // The managed launcher closes inherited descriptors. Socat opens the
+        // private FIFO and passes it to the client as descriptor 3 without forking.
+        var client = Process.Start("/usr/bin/socat", ["-u", "OPEN:cancel,rdwr",
+            "EXEC:../CancelledClient --cancel-body-on-readable-fd=3,nofork,fdin=3"], directory, [], 8192, token);
+        if (client.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<int,string>.Cancelled("cancellation client launch cancelled");
+        if (client.outcome != ManagedProcessOutcome.Started)
+            return Result<int,string>.Failure("could not start the cancellation client");
+
+        var stopped = client;
+        try {
+            try AwaitArrival(directory, token);
+            try CancelAndObserve(client.handle, directory, token);
+        } finally {
+            stopped = Process.Stop(client.handle, 100, 1000);
+            if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
+                throw Error("cancellation client cleanup failed: " + stopped.stderr.DecodeUtf8());
+        }
+
+        if (stopped.exitCode != 0 || stopped.signal != 0)
+            return Result<int,string>.Failure("cancellation client returned an unsuccessful exit status");
+
+        return Result<int,string>.Success(0);
+    }
+
+    /// <summary>Waits for the peer's request marker before cancellation so the test covers an
+    /// in-flight exchange.</summary>
+    private static Result<void,string> AwaitArrival(string directory, CancellationToken token) {
+        for (int attempt = 0; attempt < 100; attempt = attempt + 1) {
+            var marker = File.ReadBytes(directory + "/arrived", 1, token);
+            if (marker.IsCancelled)
+                return Result<void,string>.Cancelled("arrival observation cancelled");
+            if (marker.IsSuccess) {
+                if (marker.Value.Length == 1 && marker.Value.At(0) == 49u)
+                    return Result<void,string>.Success();
+
+                return Result<void,string>.Failure("invalid arrival marker");
+            }
+
+            try Execute("/usr/bin/sleep", ["0.02"], directory, 500, token);
+        }
+
+        return Result<void,string>.Failure("client did not reach the in-flight body read");
+    }
+
+    private static Result<void,string> CancelAndObserve(int client, string directory, CancellationToken token) {
+        var deadline = Tcp.DeadlineAfter(CompletionMilliseconds);
+        if (deadline.outcome != TcpOutcome.Success)
+            return Result<void,string>.Failure("could not start the cancellation deadline");
+
+        try Execute("/usr/bin/dd", ["if=cancel-byte", "of=cancel", "bs=1", "count=1", "status=none"],
+            directory, CompletionMilliseconds, token);
+        var now = Tcp.DeadlineAfter(1);
+        if (now.outcome != TcpOutcome.Success || now.deadline >= deadline.deadline)
+            return Result<void,string>.Failure("cancellation exceeded its completion bound");
+
+        var completed = Process.ReadReady(client, 128, deadline.deadline - now.deadline, token);
+        if (completed.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("cancellation contract observation cancelled");
+        if (completed.outcome != ManagedProcessOutcome.Ready || completed.line.DecodeUtf8() != "0")
+            return Result<void,string>.Failure("cancellation client did not complete: " + completed.stderr.DecodeUtf8());
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Execute(string executable,
+        Array<string> arguments,
+        string directory,
+        int milliseconds,
+        CancellationToken token) {
+        var result = Process.Run(executable, arguments, directory, milliseconds, 0, 2048, token);
+        if (result.outcome == ProcessOutcome.Cancelled && result.cleanupError == 0)
+            return Result<void,string>.Cancelled(executable + " cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<void,string>.Failure(executable + " failed: " + result.stderr.DecodeUtf8());
+
+        return Result<void,string>.Success();
+    }
+}

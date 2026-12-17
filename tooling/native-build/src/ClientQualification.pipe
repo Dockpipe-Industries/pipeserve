@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+/// <summary>Provides the installed-client qualification command over the native wire and policy
+/// fixtures.</summary>
+public Class ClientQualification {
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length < 2 || !string.StartsWith(arguments.At(1), "/"))
+            return Result<int,string>.Failure("expected a client qualification group and an absolute work directory");
+
+        string group = arguments.At(0);
+        string work = arguments.At(1);
+        if (arguments.Length == 2 && group == "plain") {
+            try Qualification.Run(work, token);
+        } else if (arguments.Length == 3 && group == "stream") {
+            try StreamQualification.Run(work, arguments.At(2), token);
+        } else if (arguments.Length == 3 && (group == "tls" || group == "hybrid")
+            && string.StartsWith(arguments.At(2), "/")) {
+            try TlsQualification.Run(work, arguments.At(2), group == "hybrid", token);
+        } else {
+            return Result<int,string>.Failure("expected plain WORK, stream WORK MODE, or tls|hybrid WORK OPENSSL");
+        }
+
+        return Result<int,string>.Success(0);
+    }
+}

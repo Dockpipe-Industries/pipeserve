@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+import PipeLang.Json;
+
+/// <summary>Identifies either a library in the pinned SDK or a checked installed source descriptor.</summary>
+public Record SourceReference {
+    public string? sdk_library;
+    public string? sdk_manifest_sha256;
+    public string? root;
+    public string? descriptor;
+    public string? sha256;
+}

@@ -36,7 +36,8 @@ requests from metadata checks, and verifies eight descriptors per hashing
 worker. Browser decoding uses workers with at most 1,024 encoded bytes per
 invocation. Each worker has an independent deadline and output limit.
 
-The build entry is `tests/native-http-client/build.sh mcp-replay`. It compiles
+The canonical CI build entry is the compiled PipeServe runner’s `mcp-build`
+operation. It reads the pinned inputs from a declarative argument file and compiles
 `PipeServe.McpReplay.McpReplay.Run` with installed PipeLang Native, Networking,
 TLS, Processes and JSON, installed PipeServe common and native client
 libraries, and the standalone PipeLang SHA-256 binding. The build also compiles

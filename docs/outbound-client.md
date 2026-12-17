@@ -72,32 +72,25 @@ The installed client supports PipeLang dev at
 `78a046634b3c1f25b9b7ab407e922cc9a90788a6` and qualified descendants.
 Build the OpenSSL TLS provider for the selected SDK using the
 [PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
-Set the artifact variables checked by `tests/native-http-client/build.sh`
-to compile the installed-source HTTP contract, cancellation test, two-service
-MCP smoke, wire helper, browser peer, HTTPS catalog peer, and descriptor
-verifier. For these replay builds, use the SDK built from
-`5be0b5d59d0799b09f84085012d623233a4d64ea` or a qualified descendant. PipeServe
-CI pins this revision. The replay uses its standalone JSON services and
-generated codecs, server-only TLS, and the matching standalone crypto package.
+The compiled runner builds the installed-source HTTP and cancellation
+contracts with `test`. It builds the MCP fixture, browser peer, and HTTPS
+catalog peer with `mcp-build`. Use an SDK with standalone JSON and server-only TLS from PipeLang
+PRs #174 and #175, plus the standalone crypto package from PR #181.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.
 The PipeLang client returns `http.tls_peer_verification` when it receives
 that result. The pinned MCP adapter also closes an unauthenticated TLS
 connection abruptly, which can surface as `http.transport_failure`. The
-smoke pairs the rejection with an authenticated request to the same peer.
+inventory check pairs the rejection with an authenticated request to the same adapter.
 Transport timeouts, cancellations, and body limits retain separate outcomes.
 
-To run the direct MCP smoke, supply the pinned runtime and adapter paths
-described below and run `tests/native-http-client/verify-mcp.sh`. The PipeLang
-test creates private workspaces, launches both services with separate explicit
-environments, reads both startup origins, verifies the runtime’s 404 and the
-adapter’s certificate requirement, and exercises MCP initialization and tool
-discovery. It stops and reaps the children before disposing of its workspace.
-Set `DOCKPIPE_MCP_WORKFLOW_WORKDIR` to a prepared package consumer workspace to
-repeat the smoke through the installed workflow. The launcher uses the caller's
-DockPipe global package root. Set `DOCKPIPE_GLOBAL_ROOT` if the package was
-installed into a custom root.
+The compiled `mcp` inventory group qualifies both direct and installed MCP
+paths from the pinned workflow archive. Its managed fixture starts both
+services in private workspaces, checks the REST runtime’s 404 and rejects a
+request without a client certificate at each adapter. The replay negotiates
+the MCP session and verifies all 129 descriptors. The fixture reaps the
+services before disposing of the workspace.
 
 ### Linux x64 native client qualification
 
@@ -193,10 +186,8 @@ with `--c-interop-cxx /usr/bin/c++ --c-interop-symbol probe
 --c-interop-include "$INCLUDE" --output probe.o`.
 
 This compiler probe describes the SDK before the installed native binding,
-TCP, TLS and managed-process stories merged. The native implementation uses
-those SDK contracts. The original acceptance runner still hosts the full
-workflow, browser, cancellation and descriptor assertions in Python. It
-invokes an ordinary PipeLang executable for its bounded and streamed wire requests.
+TCP, TLS and managed-process stories merged. The compiled replay uses those
+installed contracts for its fixtures and wire requests.
 
 ## Streaming responses and replay parity
 
@@ -216,11 +207,9 @@ evaluation budget. The repeated-stream qualification used 1,048,576 steps
 per segment in its test launcher to verify four sequential 10 MiB responses.
 That workload reaches the stock launcher's 65,536-step limit.
 
-Run `tests/native-http-client/verify-stream.sh` with the compiled native test
-directory in `PIPESERVE_NATIVE_PROOF`. The PipeLang peers exercise fixed-length,
-chunked and close-delimited 10 MiB bodies and one excess byte after the limit.
-A checksum derived from the independent zero-byte source verifies the accepted
-body. The pinned MCP replay uses the native browser page server and streams
+The compiled qualification below exercises fixed-length, chunked and
+close-delimited 10 MiB bodies and one excess byte after the limit. It verifies
+each accepted byte against the synthetic zero-byte source. The pinned MCP replay uses the native browser page server and streams
 the large REST reference through the same client.
 
 The pinned replay serves the package catalog and workflow archive through a
@@ -233,23 +222,13 @@ Build the HTTPS catalog with an installed SDK containing
 It provides the explicit server-only `Tls.AcceptServerOnly` used by
 `CatalogPeer`. Use the matching checksum-pinned link SDK and TLS provider.
 
-The installed inventory replay passes raw MCP discovery pages to
-`McpDescriptors`. PipeLang checks descriptor structure, renders canonical
-JSON and hashes those bytes with the installed standalone SHA-256 provider
-from [PipeLang PR #181](https://github.com/Dockpipe-Industries/pipelang/pull/181).
-The replay compares the returned digests with all 129 pinned values. Python
-still drives the replay and checks the remaining workflow and browser
-assertions.
-
-For the descriptor verifier, set `PIPELANG_CRYPTO_LIBRARY` to the installed
-`share/pipelang-crypto-stream/standalone` directory and
-`PIPELANG_CRYPTO_LIBRARY_SHA256` to its `library.json` digest. Set
-`PIPELANG_CRYPTO_DEPENDENCIES` to the installed
-`lib/pipelang-crypto-native.json` and `PIPELANG_CRYPTO_SHA256` to its digest.
-The descriptor verifier and network fixtures use separate pinned dependency
-manifests. Set `PIPELANG_LINKER` to the linker qualified for the chosen
-provider when it differs from `/usr/bin/ld`. The native Rustls SDK proof uses
-LLD.
+The installed inventory replay validates and renders each discovery
+descriptor through PipeLang JSON and hashes the canonical bytes with the
+installed standalone SHA-256 provider from
+[PipeLang PR #181](https://github.com/Dockpipe-Industries/pipelang/pull/181).
+It compares all 129 digests on both the direct and installed paths. The
+canonical CI arguments pin the SHA-256 source descriptor and native archive
+manifest alongside the selected TLS provider.
 
 The native request policy test compiles directly with `pipelang build` in the
 OpenSSL test workflow. The full pinned replay remains a separate
@@ -269,23 +248,86 @@ tracks the async I/O and consumer compatibility requirements for this port.
 
 ## Linux x64 qualification
 
-Point the fixture at the installed PipeServe prefix and the pinned PipeLang
-SDK, link SDK, and TLS native provider. Run the outbound and streaming
-contracts independently of the MCP replay.
+The canonical PipeServe GitHub Actions workflow provisions the pinned installed
+PipeLang SDK, link SDK, and native dependency manifests for OpenSSL and Rustls.
+The compile step passes a declarative argument file directly to `pipelang build`
+to build `tooling/native-build/src/Entry.pipe` as `PipeServe.Build.Entry.Run`.
+The source-library reference document pins `PipeLang.Native`,
+`PipeLang.Processes`, and `PipeLang.Json` to that SDK. Each CI test step passes
+a declarative file with one argument per line to the compiled entry and runs
+under an independent timeout. CI audits the compile and outbound test process
+tree. SDK and provider provisioning remain separate upstream build steps.
 
-```sh
-sh tests/native-http-client/build.sh contract
-sh tests/native-http-client/verify-client.sh
-sh tests/native-http-client/verify-stream.sh
+From a Linux x86-64 PipeServe checkout, set `SDK` and `LINK_SDK` to the
+absolute paths of installed SDKs built from the same PipeLang revision. Set
+`SDK_SHA` and `LINK_SHA` to their verified manifest digests, and set `LLC`
+and `LINKER` to absolute executable paths.
+
+Install `jq` to generate the source-library reference document. Install
+`socat` at `/usr/bin/socat` before running `native-build test`. The cancellation
+fixture uses it to pass a private FIFO to the client.
+The replay build also requires `jq` at `/usr/bin/jq`.
+
+```bash
+REPO=$(pwd -P)
+references=$(mktemp)
+trap 'rm -f -- "$references"' EXIT
+
+jq -n --arg pin "$SDK_SHA" '{
+  protocol: "pipelang.source-library-references.v1",
+  libraries: (["PipeLang.Native", "PipeLang.Processes", "PipeLang.Json"] |
+    map({sdk_library: ., sdk_manifest_sha256: $pin}))
+}' > "$references"
+
+"$SDK/bin/pipelang" build \
+  --project-root "$REPO/tooling/native-build" --project-entry Entry.pipe \
+  --source-libraries "$references" \
+  --sdk-prefix "$SDK" --sdk-manifest "$SDK/share/pipelang-model/sdk-manifest.json" \
+  --sdk-manifest-sha256 "$SDK_SHA" --link-sdk "$LINK_SDK" --link-sdk-sha256 "$LINK_SHA" \
+  --llc "$LLC" --linker "$LINKER" --target linux-x64 --profile release \
+  --entry PipeServe.Build.Entry.Run --output "$REPO/native-build"
 ```
 
-Set `PIPE_SERVE_TEST_OPENSSL` to the fixture's OpenSSL executable. The normal
-test covers compatible TLS 1.2 and 1.3, verifies mTLS and rejects invalid
-identities. For the positive hybrid case, select OpenSSL 3.5 and set
-`PIPE_SERVE_TEST_HYBRID=1`. Link the client with a hybrid-capable provider.
-The peer offers only `X25519MLKEM768`, requires the fixture client certificate,
-and serves a known response. Required hybrid also refuses classical-only TLS
-1.3 and TLS 1.2 peers.
+For the OpenSSL client, set `OPENSSL` to the absolute path of the fixture
+OpenSSL executable and `PROVIDER_DIRECTORY` to the absolute path of the
+installed OpenSSL native provider directory. Set `PROVIDER_SHA` to the
+trusted SHA-256 digest of `PROVIDER_DIRECTORY/native.json`. Set `OUTPUT` to
+a fresh absolute path outside `REPO`, under an existing directory.
+
+```bash
+./native-build test "$REPO" "$SDK" "$SDK_SHA" "$LINK_SDK" "$LINK_SHA" \
+  "$LLC" "$LINKER" "$OPENSSL" OpenSSL "$PROVIDER_DIRECTORY" "$PROVIDER_SHA" "$OUTPUT"
+```
+
+For Rustls, use `Rustls` as the provider argument and supply its installed
+native provider directory and manifest digest. Keep the linker's invocation
+name for multi-call binaries such as LLD. The fixture OpenSSL binary generates
+credentials and acts as the TLS peer for either client provider.
+
+`install` verifies the pins and compiles an installed client from a relocated
+staging directory before publishing the package prefix. `test` also runs the
+HTTP, cancellation, mTLS and streaming contracts before publication.
+`test-installed` takes an existing installed prefix in the last argument and
+runs the same contracts without rewriting it. Move the SDK, link SDK, provider
+directory and PipeServe install to new locations and pass their original pins
+to exercise relocation. A failed verification cannot publish a new prefix.
+
+The test covers compatible TLS 1.2 and 1.3, verifies mTLS and rejects invalid
+identities. For the positive hybrid case, use `test-hybrid` with an OpenSSL
+3.5 peer and a hybrid-capable client provider. The peer offers only
+`X25519MLKEM768`. Required hybrid also refuses classical-only TLS 1.3 and TLS
+1.2 peers.
+
+The inbound CMake export remains available pending the PipeServe #19 host and
+DockPipe MCP #7 consumer cutover. PipeServe #20 owns the full MCP acceptance
+replay and its browser parity.
+
+The replay integration uses the same compiled runner. The CI argument files
+for `mcp-build` name the installed client package, crypto source descriptor,
+and both native dependency manifests with their SHA-256 pins. Only the six
+compiled fixture executables are published by `mcp-build`. The `mcp`
+argument files select workflows, inventory, controls, or browser
+qualification with bounded child processes and a private temporary directory.
 
 The installed consumer replays [MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6)
 at `658fc0bb46310b4a6f9ab809d8ae5a9e80a29227` with separate loopback REST
@@ -294,14 +336,10 @@ checkout with the REST runtime pinned by its `tooling/native-source.lock`
 (`1aaf129c141723d63542455075aeb19dfba967b3`). The native fixture verifies
 the package archive SHA-256 before installing it through its TLS catalog.
 
-Set `PIPESERVE_NATIVE_PROOF` to a fresh path that does not exist, with an
-existing parent directory. Run `sh tests/native-http-client/build.sh mcp-replay`
-against the installed SDK and provider inputs. To qualify the built fixtures,
-use the [McpFixture commands in the Linux x64 workflow](https://github.com/Dockpipe-Industries/pipeserve/blob/94db9b16fb09bf146f018f99affdee8c4efb6e2b/.github/workflows/ci.yml#L205-L259)
-with the selected runtime, adapter, and workflow archive paths. Substitute
-your `PIPESERVE_NATIVE_PROOF` for the workflow's `proof` directory. The
-[replay parity map](mcp-replay-parity.md) lists the scenario arguments and
-checks.
+Run the compiled `mcp-build` entry against the installed SDK and provider
+inputs. Run the resulting fixtures with the
+[scenario commands in the Linux x64 workflow](https://github.com/Dockpipe-Industries/pipeserve/blob/b4843f1173fc3b25b67259576d6981eaeeaeafab/.github/workflows/ci.yml#L356-L399).
+The [replay parity map](mcp-replay-parity.md) lists their arguments and checks.
 
 The Linux x64 native client suite passed with the pinned SDK provider and
 synthetic OpenSSL 3.0 and 3.5 peers. The 3.5 fixture proved the hybrid-only
