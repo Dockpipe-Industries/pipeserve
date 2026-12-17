@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+/// <summary>Retains the run identity, approval-bound start input, and expected worker bytes for
+/// later comparisons.</summary>
+public Record ReviewedRun {
+    public string revision;
+    public string id;
+    public string startRequest;
+    public ByteBuffer worker;
+}

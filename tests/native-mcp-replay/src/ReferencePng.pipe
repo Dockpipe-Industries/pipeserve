@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+/// <summary>Records the byte count and SHA-256 digest of the decoded PNG reference.</summary>
+public Record ReferencePng {
+    public int size;
+    public string digest;
+}

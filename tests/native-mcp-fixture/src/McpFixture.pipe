@@ -1,0 +1,407 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+
+import PipeLang.Processes;
+import PipeLang.Json;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+import PipeServe.McpFixtureSupport;
+
+/// <summary>Owns the replay subprocess lifecycle and keeps all credentials and fixture output in
+/// disposable scratch storage.</summary>
+public Class McpFixture {
+    private const string Caller = "pipeserve-native-replay-synthetic-caller";
+    private const string Operator = "pipeserve-native-replay-synthetic-operator";
+
+    private string runtime;
+    private string catalog = "";
+    private string archive = "";
+    private string archiveDigest = "";
+    private string expectedMap = "";
+    private string browserPeer = "";
+    private string chromium = "";
+    private string fixture = "";
+    private string registry = "";
+    private string servedScope = "";
+    private string providerRoot = "";
+    private string globalRoot = "";
+    private string adapter;
+    private string executable;
+    private string openssl;
+    private string scenario;
+    private string workspace;
+    private string credentials;
+    private string callerFile;
+    private string operatorFile;
+
+    private McpFixture(Array<string> arguments, string workspace) {
+        this.runtime = arguments.At(0);
+        this.adapter = arguments.At(1);
+        this.executable = arguments.At(3);
+        this.openssl = arguments.At(4);
+        this.scenario = arguments.At(5);
+        if (this.scenario == "inventory") {
+            this.catalog = arguments.At(6);
+            this.archive = arguments.At(7);
+            this.archiveDigest = arguments.At(8);
+            this.expectedMap = arguments.At(9);
+        } else if (this.scenario == "browser") {
+            this.browserPeer = arguments.At(6);
+            this.chromium = arguments.At(7);
+            this.fixture = arguments.At(8);
+        } else if (this.scenario == "registry" || this.scenario == "cli") {
+            this.registry = arguments.At(6);
+        }
+
+        this.workspace = workspace;
+        this.credentials = workspace + "/credentials";
+        this.callerFile = workspace + "/caller";
+        this.operatorFile = workspace + "/operator";
+    }
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length == 8 && arguments.At(0) == "browser-run")
+            return FixtureBrowser.Run(arguments, token);
+        if (arguments.Length != 6 && arguments.Length != 7 && arguments.Length != 9 && arguments.Length != 10)
+            return Result<int,string>.Failure("expected runtime, direct adapter, private scratch, replay executable, OpenSSL and scenario");
+        if ((arguments.At(5) == "inventory") != (arguments.Length == 10))
+            return Result<int,string>.Failure("inventory requires CatalogPeer, workflow archive, archive SHA-256 and descriptor map");
+        if ((arguments.At(5) == "browser") != (arguments.Length == 9))
+            return Result<int,string>.Failure("browser requires BrowserPeer, Chromium and the absolute fixture executable");
+        if ((arguments.At(5) == "registry" || arguments.At(5) == "cli") != (arguments.Length == 7))
+            return Result<int,string>.Failure("registry and CLI scenarios require their absolute native witness");
+
+        string directory = try Workspace.Create(arguments.At(2), token);
+        var result = Result<int,string>.Failure("managed fixture did not run");
+        var cleanup = Result<void,string>.Success();
+
+        try {
+            var services = new McpFixture(arguments, directory);
+            result = services.Qualify(token);
+        } finally {
+            cleanup = Workspace.Dispose(directory);
+        }
+
+        if (result.IsSuccess && !cleanup.IsSuccess)
+            return Result<int,string>.Failure("managed replay workspace cleanup failed");
+
+        return result;
+    }
+
+    private Result<int,string> Qualify(CancellationToken token) {
+        var privateDirectory = try Workspace.CreateDirectory(workspace, "credentials", token);
+        string fingerprint = try ReplayCertificates.Create(privateDirectory, openssl, token);
+        try File.WriteBytesAtomic(callerFile, ByteBuffer.FromUtf8(Caller), 256, token);
+        try File.WriteBytesAtomic(operatorFile, ByteBuffer.FromUtf8(Operator), 256, token);
+
+        if (scenario == "browser")
+            return WithBrowserPeer(fingerprint, token);
+
+        return WithRuntime(fingerprint, "", token);
+    }
+
+    /// <summary>Runs the browser scenario while its deterministic page server is
+    /// available.</summary>
+    private Result<int,string> WithBrowserPeer(string fingerprint, CancellationToken token) {
+        string directory = try Workspace.CreateDirectory(workspace, "browser-peer", token);
+        string path = directory + "/ready";
+        var started = Process.Start(browserPeer, [path], directory, ["PATH=/usr/bin:/bin"], 4096, token);
+        if (started.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<int,string>.Cancelled("browser peer launch cancelled");
+        if (started.outcome != ManagedProcessOutcome.Started)
+            return Result<int,string>.Failure("browser peer launch failed");
+
+        var result = Result<int,string>.Failure("browser peer did not run");
+        var stopped = started;
+
+        try {
+            string address = try FixtureCatalog.Ready(path, directory, 32, token);
+            result = WithRuntime(fingerprint, address, token);
+        } finally {
+            stopped = Process.Stop(started.handle, 1000, 5000);
+        }
+
+        if (result.IsSuccess && !CleanStop(stopped))
+            return Result<int,string>.Failure("browser peer cleanup failed");
+
+        return result;
+    }
+
+    private Result<int,string> WithRuntime(string fingerprint,
+        string browserAddress,
+        CancellationToken token) {
+        // Package and clone argv contain the served path. Exercise Unicode JSON round trips.
+        string servedName = "served";
+        if (scenario == "cli")
+            servedName = "served-café";
+        string served = try Workspace.CreateDirectory(workspace, servedName, token);
+        string runtimeDirectory = try Workspace.CreateDirectory(workspace, "runtime", token);
+        string adapterDirectory = try Workspace.CreateDirectory(workspace, "adapter", token);
+        string config = runtimeDirectory + "/capabilities.json";
+        globalRoot = runtimeDirectory + "/global";
+        // Legacy workflow discovery uses the same scoped capabilities as the pinned replay.
+        var configured = ScopedCapabilities(workspace);
+        if (scenario == "modern")
+            configured = new FixtureCapabilities { enable = ["system"] };
+
+        string consumer = "";
+        if (scenario == "registry" || scenario == "cli") {
+            servedScope = served;
+            providerRoot = globalRoot + "/packages/resolvers/fixture.provider";
+            var prepared = Process.Run("/usr/bin/mkdir", ["-p", "--", providerRoot], workspace, 3000, 0, 4096, token);
+            if (prepared.outcome == ProcessOutcome.Cancelled)
+                return Result<int,string>.Cancelled("fixture provider setup cancelled");
+            if (prepared.outcome != ProcessOutcome.Exited || prepared.exitCode != 0 || prepared.cleanupError != 0)
+                return Result<int,string>.Failure("fixture provider path could not be created");
+        }
+
+        if (scenario == "inventory") {
+            consumer = try Workspace.CreateDirectory(workspace, "consumer", token);
+            string store = try Workspace.CreateDirectory(workspace, "catalog", token);
+            try FixtureCatalog.Install(runtime, catalog, archive, archiveDigest, store, credentials, consumer,
+                                       workspace + "/package-root", token);
+        }
+
+        if (scenario == "browser") {
+            var browser = new FixtureBrowserDestination { chromium = chromium, destination = browserAddress };
+            configured = new FixtureCapabilities { enable = ["browser"], local_browser = browser };
+        }
+
+        try WriteCapabilities(config, configured, token);
+
+        var started = Process.Start(runtime, ["workflow", "serve", "--workdir", served, "--capabilities-file", config,
+            "--run-store", runtimeDirectory + "/run-store", "--allow-submitted-workflows", "--allow-cli-invocations"],
+            runtimeDirectory, ["PATH=/usr/bin:/bin", "HOME=" + runtimeDirectory, "XDG_STATE_HOME=" + runtimeDirectory,
+            "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_API_TOKEN=" + Caller,
+            "DOCKPIPE_API_OPERATOR_TOKEN=" + Operator, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"], 4096, token);
+        if (started.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<int,string>.Cancelled("REST runtime launch cancelled");
+        if (started.outcome != ManagedProcessOutcome.Started)
+            return Result<int,string>.Failure("REST runtime launch failed");
+
+        var result = Result<int,string>.Failure("REST fixture did not run");
+        var stopped = started;
+
+        try {
+            string origin = try ReadOrigin(started.handle, ClientOrigin.Http, 12000, token);
+            result = WithAdapter(origin, adapterDirectory, fingerprint, "", browserAddress, token);
+            if (result.IsSuccess && scenario == "inventory")
+                result = WithAdapter(origin, adapterDirectory, fingerprint, consumer, "", token);
+        } finally {
+            stopped = Process.Stop(started.handle, 8000, 5000);
+        }
+
+        if (result.IsSuccess && !CleanStop(stopped))
+            return Result<int,string>.Failure("REST runtime cleanup failed");
+
+        return result;
+    }
+
+    private static FixtureCapabilities ScopedCapabilities(string workspace) {
+        return new FixtureCapabilities {
+            enable = [
+                "activity.read",
+                "scope.read",
+                "sessions.read",
+                "workspaces.read",
+                "catalog",
+                "workflows.read",
+                "workflows.run",
+                "packages.read",
+                "packages.catalog",
+                "packages.install",
+                "packages.remove",
+                "packages.clone",
+                "dependencies.review",
+                "files.read",
+                "files.write",
+                "git.read",
+                "git.write",
+                "git.publish",
+                "environments",
+                "environments.write",
+                "environments.apply",
+                "environments.access.preview",
+                "system",
+                "containers.read",
+                "containers.control",
+                "remote",
+                "desktop",
+                "terminal",
+                "browser",
+                "mcp.admin.read"
+            ],
+            scoped_remote_state = workspace + "/scoped"
+        };
+    }
+
+    private static Result<void,string> WriteCapabilities(string path,
+        FixtureCapabilities configured,
+        CancellationToken token) {
+        var reader = Json.CreateReader();
+
+        try {
+            var output = Json.CreateValueOutput(reader, 4096);
+
+            try {
+                var codec = new FixtureCapabilitiesJsonCodec(reader, output);
+                var bytes = try codec.Encode(configured, false, token);
+                return File.WriteBytesAtomic(path, bytes, 4096, token);
+            } finally {
+                Json.ReleaseValueOutput(output);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+
+    /// <summary>Runs replay with a live MCP adapter and checks subprocess cleanup after the
+    /// scenario.</summary>
+    private Result<int,string> WithAdapter(string origin,
+        string directory,
+        string fingerprint,
+        string installed,
+        string browserAddress,
+        CancellationToken token) {
+        var plain = new ClientRequest { origin = origin, target = "/mcp" };
+        plain.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + Caller)));
+        var response = try HttpClient.Send(plain, token);
+        if (response.status != 404)
+            return Result<int,string>.Failure("REST runtime exposed an MCP endpoint");
+
+        var endpoint = ClientRequestHead.Endpoint(origin, false);
+        string authority = credentials + "/ca.crt";
+        string target = adapter;
+        string packageRoot = directory + "/global";
+        int timeout = 12000;
+        Array<string> args = [credentials + "/server.crt", credentials + "/server.key", authority, fingerprint,
+            string.FromInt(endpoint.port)];
+        if (installed != "") {
+            target = runtime;
+            packageRoot = workspace + "/package-root";
+            timeout = 45000;
+            args = ["--workdir", installed, "--workflow", "dockpipe-mcp", "--", credentials + "/server.crt",
+                credentials + "/server.key", authority, fingerprint, string.FromInt(endpoint.port)];
+        }
+
+        var started = Process.Start(target, args, directory, ["PATH=/usr/bin:/bin", "HOME=" + directory,
+            "XDG_STATE_HOME=" + directory, "DOCKPIPE_GLOBAL_ROOT=" + packageRoot, "DOCKPIPE_MCP_TOKEN=" + Caller],
+            4096, token);
+        if (started.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<int,string>.Cancelled("MCP adapter launch cancelled");
+        if (started.outcome != ManagedProcessOutcome.Started)
+            return Result<int,string>.Failure("MCP adapter launch failed");
+
+        var result = Result<int,string>.Failure("MCP adapter did not run");
+        var stopped = started;
+
+        try {
+            string secured = try ReadOrigin(started.handle, ClientOrigin.Https, timeout, token);
+            try RejectMissingIdentity(secured, authority, token);
+            result = RunScenario(secured, origin, browserAddress, token);
+        } finally {
+            stopped = Process.Stop(started.handle, 8000, 5000);
+        }
+
+        if (result.IsSuccess && !CleanStop(stopped))
+            return Result<int,string>.Failure("MCP adapter cleanup failed");
+
+        return result;
+    }
+
+    private Result<int,string> RunScenario(string secured,
+        string plain,
+        string browserAddress,
+        CancellationToken token) {
+        if (scenario == "registry" || scenario == "cli")
+            return RunRegistry(secured, plain, token);
+
+        Array<string> arguments = [scenario, secured, callerFile, credentials, plain, operatorFile, workspace, executable];
+        string expected = "0\n";
+        if (scenario == "inventory") {
+            arguments = ["inventory", secured, callerFile, credentials, expectedMap, workspace, executable];
+            expected = "129\n";
+        }
+
+        string runner = executable;
+        int timeout = 85000;
+        if (scenario == "browser") {
+            string directory = try Workspace.CreateDirectory(workspace, "browser-replay", token);
+            arguments = ["browser-run", secured, plain, callerFile, credentials, executable, directory, browserAddress];
+            runner = fixture;
+            timeout = 150000;
+        }
+
+        var result = Process.Run(runner, arguments, workspace, timeout, 16, 4096, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<int,string>.Cancelled("managed replay scenario cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0 ||
+            result.stdout.DecodeUtf8() != expected)
+            return Result<int,string>.Failure("managed " + scenario + " replay failed: " + result.stderr.DecodeUtf8());
+
+        return Result<int,string>.Success(0);
+    }
+
+    private Result<int,string> RunRegistry(string secured, string plain, CancellationToken token) {
+        string directory = try Workspace.CreateDirectory(workspace, "registry-replay", token);
+        Array<string> scopes = ["registry-files", "registry-controls", "registry-git"];
+        if (scenario == "cli")
+            scopes = ["cli-init", "cli-package", "cli-clone", "cli-staged"];
+        foreach (string scope in scopes) {
+            Array<string> arguments = [scope, secured, plain, callerFile, credentials, executable,
+                directory, servedScope, providerRoot];
+            if (scenario == "cli")
+                arguments = [scope, secured, plain, callerFile, credentials, executable, directory, servedScope, globalRoot, operatorFile];
+            var result = Process.Run(registry, arguments, directory, 85000, 16, 4096, token);
+            if (result.outcome == ProcessOutcome.Cancelled)
+                return Result<int,string>.Cancelled("managed registry replay cancelled");
+            if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0 ||
+                result.stdout.DecodeUtf8() != "0\n")
+                return Result<int,string>.Failure(scope + " failed: " + result.stderr.DecodeUtf8());
+        }
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> RejectMissingIdentity(string origin,
+        string authority,
+        CancellationToken token) {
+        var trust = try File.ReadBytes(authority, ClientRequestPolicy.MaximumPemBytes, token);
+        var request = new ClientRequest {
+            origin = origin, target = "/mcp", tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty())
+        };
+        var response = HttpClient.Send(request, token);
+        if (response.IsCancelled)
+            return Result<void,string>.Cancelled(response.Error);
+        if (!response.IsFailure || (response.Error != "http.tls_handshake" &&
+            response.Error != "http.tls_peer_verification" && response.Error != "http.transport_failure"))
+            return Result<void,string>.Failure("adapter accepted missing mTLS client identity");
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<string,string> ReadOrigin(int handle,
+        ClientOrigin scheme,
+        int timeout,
+        CancellationToken token) {
+        var ready = Process.ReadReady(handle, 4096, timeout, token);
+        if (ready.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<string,string>.Cancelled("listener readiness cancelled");
+        if (ready.outcome != ManagedProcessOutcome.Ready)
+            return Result<string,string>.Failure("listener did not publish an origin: " + ready.stderr.DecodeUtf8());
+
+        string origin = ready.line.DecodeUtf8();
+        var policy = new ClientOriginPolicy();
+        string authority = "http://127.0.0.1:";
+        if (scheme == ClientOrigin.Https)
+            authority = "https://127.0.0.1:";
+        if (policy.Classify(origin) != scheme || ready.line.IndexOf(ByteBuffer.FromUtf8(authority), 0) != 0)
+            return Result<string,string>.Failure("listener did not publish the expected loopback origin");
+
+        return Result<string,string>.Success(origin);
+    }
+
+    private static pure bool CleanStop(ManagedProcessResult stopped)
+        => stopped.outcome == ManagedProcessOutcome.Stopped && stopped.cleanupError == 0;
+}

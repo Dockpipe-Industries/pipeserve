@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpReplay;
+
+import PipeLang.Processes;
+
+/// <summary>Verifies the PNG CRC-32 over a chunk type and data using bounded native workers.</summary>
+public Class PngCrc {
+    // The stock evaluator can process one batch per invocation. Windows bound
+    // the orchestration cost for large IDAT chunks without increasing that limit.
+    private const int BatchBytes = 1024;
+    private const int WindowBytes = 32768;
+    private const uint32 InitialState = 0xffffffffu;
+
+    /// <summary>Returns the final CRC-32 for a bounded range of the decoded PNG.</summary>
+    public static Result<int,string> Checksum(string directory,
+        string executable,
+        int offset,
+        int count,
+        CancellationToken token) {
+        int state = try Advance(directory, executable, offset, count, int.FromUInt32(InitialState),
+            WindowBytes, "png-crc-window", token);
+        return Result<int,string>.Success(int.FromUInt32(uint32.FromInt(state) ^ InitialState));
+    }
+
+    /// <summary>Continues a checksum across one window of independent worker batches.</summary>
+    public static Result<int,string> UpdateWindow(string directory,
+        string executable,
+        int offset,
+        int count,
+        string previous,
+        CancellationToken token) {
+        if (offset < 0 || count < 1 || count > WindowBytes)
+            return Result<int,string>.Failure("invalid PNG checksum window");
+
+        int state = try ReadState(previous);
+        return Advance(directory, executable, offset, count, state, BatchBytes, "png-crc", token);
+    }
+
+    private static Result<int,string> Advance(string directory,
+        string executable,
+        int offset,
+        int count,
+        int state,
+        int batchLimit,
+        string operation,
+        CancellationToken token) {
+        while (count > 0) {
+            int length = count;
+            if (length > batchLimit)
+                length = batchLimit;
+
+            Array<string> arguments = [operation, directory, string.FromInt(offset), string.FromInt(length),
+                string.FromInt(state)];
+            int deadline = 3000;
+            if (operation == "png-crc-window") {
+                arguments = [operation, directory, string.FromInt(offset), string.FromInt(length),
+                    string.FromInt(state), executable];
+                deadline = 10000;
+            }
+
+            var result = Process.Run(executable, arguments, directory, deadline, 16, 512, token);
+            if (result.outcome == ProcessOutcome.Cancelled)
+                return Result<int,string>.Cancelled("PNG checksum worker cancelled");
+            if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+                return Result<int,string>.Failure("PNG checksum worker failed: " + result.stderr.DecodeUtf8());
+
+            var output = result.stdout;
+            if (output.Length < 2 || output.At(output.Length - 1) != 10u)
+                return Result<int,string>.Failure("PNG checksum worker returned an invalid result");
+
+            state = try ReadState(output.Slice(0, output.Length - 1).DecodeUtf8());
+            offset = offset + length;
+            count = count - length;
+        }
+
+        return Result<int,string>.Success(state);
+    }
+
+    /// <summary>Continues the CRC over one bounded range and returns the uncomplemented state.</summary>
+    public static Result<int,string> Update(string directory,
+        int offset,
+        int count,
+        string previous,
+        CancellationToken token) {
+        if (offset < 0 || count < 1 || count > BatchBytes)
+            return Result<int,string>.Failure("invalid PNG checksum range");
+
+        uint32 crc = uint32.FromInt(try ReadState(previous));
+        var bytes = try ReplayPng.ReadRange(directory, offset, count, token);
+        // Four-bit table for the reflected PNG polynomial 0xedb88320.
+        Array<uint32> table = [
+            0x00000000u, 0x1db71064u, 0x3b6e20c8u, 0x26d930acu,
+            0x76dc4190u, 0x6b6b51f4u, 0x4db26158u, 0x5005713cu,
+            0xedb88320u, 0xf00f9344u, 0xd6d6a3e8u, 0xcb61b38cu,
+            0x9b64c2b0u, 0x86d3d2d4u, 0xa00ae278u, 0xbdbdf21cu
+        ];
+
+        for (int index = 0; index < bytes.Length; index = index + 1) {
+            crc = crc ^ bytes.At(index);
+            crc = (crc >> 4) ^ table.At(int.FromUInt32(crc & 15u));
+            crc = (crc >> 4) ^ table.At(int.FromUInt32(crc & 15u));
+        }
+
+        return Result<int,string>.Success(int.FromUInt32(crc));
+    }
+
+    private static Result<int,string> ReadState(string text) {
+        var bytes = ByteBuffer.FromUtf8(text);
+        if (bytes.Length < 1 || bytes.Length > 10)
+            return Result<int,string>.Failure("invalid PNG checksum state");
+
+        int state = 0;
+        for (int index = 0; index < bytes.Length; index = index + 1) {
+            int digit = int.FromUInt32(bytes.At(index)) - 48;
+            if (digit < 0 || digit > 9)
+                return Result<int,string>.Failure("invalid PNG checksum state");
+
+            state = state * 10 + digit;
+        }
+
+        if (state > int.FromUInt32(InitialState))
+            return Result<int,string>.Failure("invalid PNG checksum state");
+
+        return Result<int,string>.Success(state);
+    }
+}

@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.ReplayJson;
+
+/// <summary>Identifies the SDK writer operation for a fixture field.</summary>
+public Enum JsonPart {
+    Text,
+    Integer,
+    Boolean,
+    Embedded
+}

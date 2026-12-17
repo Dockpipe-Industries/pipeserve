@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.ReplayJson;
+
+import PipeLang.Json;
+
+/// <summary>Defines the JSON-RPC envelope while allowing tool-specific parameters.</summary>
+public json(identity) Record McpRequest {
+    public string jsonrpc = "2.0";
+    public int? id;
+    public string method;
+    public JsonNode? parameters json("params");
+}

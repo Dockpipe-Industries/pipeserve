@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.McpFixture;
+
+import PipeServe.McpFixtureSupport;
+import PipeLang.Processes;
+
+/// <summary>Issues a temporary authority and distinct fixture identities for runtime and adapter
+/// connections.</summary>
+public Class ReplayCertificates {
+    private const string KeyCurve = "ec_paramgen_curve:prime256v1";
+
+    public static Result<string,string> Create(string directory, string openssl, CancellationToken token) {
+        try Run(openssl, directory, ["req", "-x509", "-newkey", "ec", "-pkeyopt", KeyCurve, "-nodes",
+            "-days", "1", "-subj", "/CN=PipeServeReplayFixture", "-keyout", "ca.key", "-out", "ca.crt"], token);
+        try Identity(openssl, directory, "server", "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n", token);
+        try Identity(openssl, directory, "client", "extendedKeyUsage=clientAuth\n", token);
+
+        try Run(openssl, directory, ["x509", "-in", "client.crt", "-outform", "DER", "-out", "client.der"], token);
+        var der = try File.ReadBytes(directory + "/client.der", 32768, token);
+        return FixtureDigest.Hash(der, token);
+    }
+
+    private static Result<void,string> Identity(string openssl,
+        string directory,
+        string name,
+        string extensions,
+        CancellationToken token) {
+        string extensionFile = name + ".ext";
+        string request = name + ".csr";
+        try File.WriteBytesAtomic(directory + "/" + extensionFile, ByteBuffer.FromUtf8(extensions), 4096, token);
+        try Run(openssl, directory, ["req", "-new", "-newkey", "ec", "-pkeyopt", KeyCurve, "-nodes",
+            "-subj", "/CN=" + name, "-keyout", name + ".key", "-out", request], token);
+        return Run(openssl, directory, ["x509", "-req", "-in", request, "-CA", "ca.crt", "-CAkey", "ca.key",
+            "-CAcreateserial", "-days", "1", "-extfile", extensionFile, "-out", name + ".crt"], token);
+    }
+
+    private static Result<void,string> Run(string openssl,
+        string directory,
+        Array<string> arguments,
+        CancellationToken token) {
+        var result = Process.Run(openssl, arguments, directory, 8000, 0, 1024, token);
+        if (result.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("fixture certificate generation cancelled");
+        if (result.outcome != ProcessOutcome.Exited || result.exitCode != 0 || result.cleanupError != 0)
+            return Result<void,string>.Failure("fixture certificate command failed: " + result.stderr.DecodeUtf8());
+
+        return Result<void,string>.Success();
+    }
+}
