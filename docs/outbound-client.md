@@ -73,24 +73,14 @@ The installed client supports PipeLang dev at
 Build the OpenSSL TLS provider for the selected SDK using the
 [PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
 The compiled runner builds the installed-source HTTP and cancellation
-contracts with `test`. It builds the MCP fixture, browser peer, and HTTPS
-catalog peer with `mcp-build`. Use an SDK with standalone JSON and server-only TLS from PipeLang
-PRs #174 and #175, plus the standalone crypto package from PR #181.
+contracts with `test`.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.
 The PipeLang client returns `http.tls_peer_verification` when it receives
-that result. The pinned MCP adapter also closes an unauthenticated TLS
-connection abruptly, which can surface as `http.transport_failure`. The
-inventory check pairs the rejection with an authenticated request to the same adapter.
-Transport timeouts, cancellations, and body limits retain separate outcomes.
-
-The compiled `mcp` inventory group qualifies both direct and installed MCP
-paths from the pinned workflow archive. Its managed fixture starts both
-services in private workspaces, checks the REST runtime’s 404 and rejects a
-request without a client certificate at each adapter. The replay negotiates
-the MCP session and verifies all 129 descriptors. The fixture reaps the
-services before disposing of the workspace.
+that result. An abrupt connection close can surface as
+`http.transport_failure`. Transport timeouts, cancellations, and body limits
+retain separate outcomes.
 
 ### Linux x64 native client qualification
 
@@ -186,10 +176,10 @@ with `--c-interop-cxx /usr/bin/c++ --c-interop-symbol probe
 --c-interop-include "$INCLUDE" --output probe.o`.
 
 This compiler probe describes the SDK before the installed native binding,
-TCP, TLS and managed-process stories merged. The compiled replay uses those
-installed contracts for its fixtures and wire requests.
+TCP, TLS and managed-process stories merged. The installed transport fixtures
+use those contracts.
 
-## Streaming responses and replay parity
+## Streaming responses
 
 `HttpClient.SendStream(request, limit, sink, token)` transfers up to 10 MiB
 to an `IHttpBodySink` in ordered chunks of at most 64 KiB. It reports status,
@@ -209,42 +199,7 @@ That workload reaches the stock launcher's 65,536-step limit.
 
 The compiled qualification below exercises fixed-length, chunked and
 close-delimited 10 MiB bodies and one excess byte after the limit. It verifies
-each accepted byte against the synthetic zero-byte source. The pinned MCP replay uses the native browser page server and streams
-the large REST reference through the same client.
-
-The pinned replay serves the package catalog and workflow archive through a
-native PipeLang HTTPS peer. The DockPipe installer verifies the synthetic
-server certificate against its fixture CA and checks the archive digest. The
-MCP adapter continues to require a client certificate.
-
-Build the HTTPS catalog with an installed SDK containing
-[PipeLang PR #175](https://github.com/Dockpipe-Industries/pipelang/pull/175).
-It provides the explicit server-only `Tls.AcceptServerOnly` used by
-`CatalogPeer`. Use the matching checksum-pinned link SDK and TLS provider.
-
-The installed inventory replay validates and renders each discovery
-descriptor through PipeLang JSON and hashes the canonical bytes with the
-installed standalone SHA-256 provider from
-[PipeLang PR #181](https://github.com/Dockpipe-Industries/pipelang/pull/181).
-It compares all 129 digests on both the direct and installed paths. The
-canonical CI arguments pin the SHA-256 source descriptor and native archive
-manifest alongside the selected TLS provider.
-
-The native request policy test compiles directly with `pipelang build` in the
-OpenSSL test workflow. The full pinned replay remains a separate
-qualification command.
-
-The inbound package still exports its CMake target for the DockPipe MCP
-consumer. The installed Rustls TLS operations from
-[PipeLang PR #182](https://github.com/Dockpipe-Industries/pipelang/pull/182)
-are available to ordinary PipeLang. The current inbound server awaits an
-async transport interface. A direct-native probe successfully awaited
-`Server.ProcessNext` with a source-owned mock transport. Substituting a real
-`Tcp.Accept` failed with `blocking Tcp calls are forbidden in async methods,
-lock bodies and finally`. Converting the existing public ports into source
-interfaces also broke the generated C++ host's overrides.
-[PipeLang #183](https://github.com/Dockpipe-Industries/pipelang/issues/183)
-tracks the async I/O and consumer compatibility requirements for this port.
+each accepted byte against the synthetic zero-byte source.
 
 ## Linux x64 qualification
 
@@ -276,7 +231,6 @@ and `LINKER` to absolute executable paths.
 Install `jq` to generate the source-library reference document. Install
 `socat` at `/usr/bin/socat` before running `native-build test`. The cancellation
 fixture uses it to pass a private FIFO to the client.
-The replay build also requires `jq` at `/usr/bin/jq`.
 
 ```bash
 REPO=$(pwd -P)
@@ -328,67 +282,8 @@ identities. For the positive hybrid case, use `test-hybrid` with an OpenSSL
 `X25519MLKEM768`. Required hybrid also refuses classical-only TLS 1.3 and TLS
 1.2 peers.
 
-The inbound CMake export remains available pending the PipeServe #19 host and
-DockPipe MCP #7 consumer cutover. PipeServe #20 owns the full MCP acceptance
-replay and its browser parity.
-
-The replay integration uses the same compiled runner. The CI argument files
-for `mcp-build` name the installed client package, crypto source descriptor,
-and both native dependency manifests with their SHA-256 pins. Only the six
-compiled fixture executables are published by `mcp-build`. The `mcp`
-argument files select workflows, inventory, controls, or browser
-qualification with bounded child processes and a private temporary directory.
-
-The installed consumer replays [MCP PR #6](https://github.com/Dockpipe-Industries/dockpipe-mcp/pull/6)
-at `658fc0bb46310b4a6f9ab809d8ae5a9e80a29227` with separate loopback REST
-and MCP services and disposable credentials. Build and package that exact
-checkout with the REST runtime pinned by its `tooling/native-source.lock`
-(`1aaf129c141723d63542455075aeb19dfba967b3`). The native fixture verifies
-the package archive SHA-256 before installing it through its TLS catalog.
-
-Run the compiled `mcp-build` entry against the installed SDK and provider
-inputs. Run the resulting fixtures with the
-[scenario commands in the Linux x64 workflow](https://github.com/Dockpipe-Industries/pipeserve/blob/b4843f1173fc3b25b67259576d6981eaeeaeafab/.github/workflows/ci.yml#L356-L399).
-The [replay parity map](mcp-replay-parity.md) lists their arguments and checks.
-
-The Linux x64 native client suite passed with the pinned SDK provider and
-synthetic OpenSSL 3.0 and 3.5 peers. The 3.5 fixture proved the hybrid-only
-exchange and both downgrade refusals. The MCP replay separately passed the
-direct session and per-request paths, browser PNG framing, and installed
-discovery against all 129 descriptor digests. The independent full-image
-reference returned 1,100,956 bytes of REST JSON.
-
-| Input or artifact | Verified identity |
-| --- | --- |
-| PipeLang installed SDK manifest | `1f2f3a784cfeebc0093f13138c111fa9f07ee18a186925da2b8ed2172fd6a949` |
-| PipeLang executable link SDK manifest | `1c7a8c2c0465b17495bd434c8c58b89d0127e15304960035b56486735abaeb5a` |
-| PipeServe installed client archive | `3c52c58e89d4252873bb937194eb4c629df5ff42a0a0bd20571931043703ca31` |
-| PipeServe installed client source manifest | `a34d10c90bee641dec5d5ab75c2b2cfc2b35b5d9a15be787a679c975f44fb96a` |
-| OpenSSL 3.5.10 source archive | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` |
-| DockPipe REST runtime binary | `91616ab3d23c1243d29a125989191530bf6e498f3b2a038d159d7b3d5acf4cad` |
-| MCP direct adapter binary | `baef323edf7a817b5be87ee30384dd0ba38b632758dd319f0bea6274fa3acee0` |
-| Installed MCP workflow archive | `60797faa4dd1e3b12636d4d50d4bf076a591521e6278ccca2455ffee8d963bc5` |
-
-The replay with the PipeLang HTTPS catalog also passed on Linux x64 using
-the SDK from PipeLang `0403df07e35e0419612309d92149664042bb88c3`.
-Its installed SDK manifest was
-`0ab5da86287fb62b3e5e7452e4ac5891769d0d434ad11643f3f62af0c07521fa`.
-Its link SDK manifest was
-`3299a3a0010c26644a93cd4bef6dcb8c79df02948f4cd091d8ae53351bed3e7f`.
-This replay verified the catalog download, both MCP paths, all 129 installed
-descriptors, and reconstruction of the 825,648-byte PNG from the
-1,100,956-byte REST response.
-
-The native descriptor verifier and direct policy test passed on Linux x64
-with the official SDK for PipeLang dev `883ed98625dd10c2290ae0c24596b684069e49f1`.
-The installed SDK manifest was
-`66c03e870ce4c2538cd7c83a4d8b1ed68f492df9f468a47cd60c1c52628d44e5`.
-The link SDK manifest was
-`ada65d575c9e6f37fbec2d907b8c899a31ff65504a3795cf1fd25a55d55d4927`.
-The same replay matched all 129 descriptor hashes using the canonical bytes
-produced by the PipeLang verifier and repeated the full browser media lane.
-
-The Linux x64 replay with native descriptor hashing used the installed
-SDK manifest `8f9a92491487c487139126b025a6fe647c30f9b040799d32bae5fd45b15bcc50`,
-the link SDK manifest `13467ce3827e956a70c183582a8e045e4280d344ae898914f4728741d6bc065b`,
-and standalone crypto manifest `cda61c75cb81af4c38f95cdbfbc18d903ae78f4c6f755911741838b07ddcaec0`.
+The installed client and host suites qualify PipeServe transports. DockPipe MCP
+owns its direct and installed workflow replay, including the browser and
+descriptor checks. The legacy inbound CMake export remains available until
+[the MCP cutover](https://github.com/Dockpipe-Industries/dockpipe-mcp/issues/7)
+verifies the replacement against the installed host.

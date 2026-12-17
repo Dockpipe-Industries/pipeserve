@@ -106,7 +106,8 @@ The `PipeServe::PipeServe` CMake export and its inbound adapters remain
 available throughout [DockPipe MCP #7](https://github.com/Dockpipe-Industries/dockpipe-mcp/issues/7).
 The install stages the source-owned transport port and awaited application
 dispatch. The CMake emitter consumes the original interfaces and synchronous
-application dispatch for its C++ adapters.
+application dispatch for its C++ adapters. The DockPipe MCP repository
+owns the full consumer replay and will record the cutover receipt there.
 [PipeServe #21](https://github.com/Dockpipe-Industries/pipeserve/issues/21)
 tracks the build and packaging cutover.
 

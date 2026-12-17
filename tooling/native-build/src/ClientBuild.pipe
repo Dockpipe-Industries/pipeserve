@@ -56,8 +56,18 @@ public Class ClientBuild {
         string packageRoot,
         string references,
         CancellationToken token) {
-        var libraries = try References(inputs, packageRoot, token);
-        try SourceReferenceFile.Write(references, libraries, token);
+        SourceReference common = try FixtureBuild.LibraryReference(inputs.repository + "/src/Client",
+            packageRoot + "/share/pipeserve/client", token);
+        SourceReference nativeClient = try FixtureBuild.LibraryReference(inputs.repository + "/native-client/src",
+            packageRoot + "/share/pipeserve/client-native", token);
+        try SourceReferenceFile.Write(references, [
+            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest),
+            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
+            common,
+            nativeClient
+        ], token);
         return Result<string,string>.Success(references);
     }
 
@@ -68,23 +78,5 @@ public Class ClientBuild {
         CancellationToken token) {
         return FixtureBuild.CompileFixture(inputs, references, work, inputs.repository + "/tests/native-http-client",
             "NativeHttpClientProof", name, inputs.providerDirectory + "/native.json", inputs.providerDigest, token);
-    }
-
-    /// <summary>Builds the source references shared by client qualification and MCP replay.</summary>
-    public static Result<List<SourceReference>,string> References(BuildInputs inputs,
-        string packageRoot,
-        CancellationToken token) {
-        SourceReference common = try FixtureBuild.LibraryReference(inputs.repository + "/src/Client",
-            packageRoot + "/share/pipeserve/client", token);
-        SourceReference nativeClient = try FixtureBuild.LibraryReference(inputs.repository + "/native-client/src",
-            packageRoot + "/share/pipeserve/client-native", token);
-        return Result<List<SourceReference>,string>.Success([
-            SourceReferenceFile.Sdk("PipeLang.Native", inputs.sdkDigest),
-            SourceReferenceFile.Sdk("PipeLang.Networking", inputs.sdkDigest),
-            SourceReferenceFile.Sdk("PipeLang.Tls", inputs.sdkDigest),
-            SourceReferenceFile.Sdk("PipeLang.Processes", inputs.sdkDigest),
-            common,
-            nativeClient
-        ]);
     }
 }
