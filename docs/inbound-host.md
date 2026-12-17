@@ -98,8 +98,8 @@ Run `host-verify` under an independent outer timeout. The Linux verifier uses
 has accepted the stalled handshake and releases interrupted sockets. Use
 `native-build audit-host` with a one-line argument file naming the combined
 execution trace for host installation, fixture compilation and wire qualification.
-CI uses `host-test` to run the installed wire suite before publishing the host
-package for each selected provider.
+CI uses `host-test` to run the installed wire suite and all 1,024 same-listener
+requests before publishing the host package for each selected provider.
 
 ## Compatibility and qualification
 

@@ -30,6 +30,20 @@ public Class WireHost {
         if (mode == "hybrid")
             exchange = TlsKeyExchange.RequireX25519MLKEM768;
 
+        if (mode == "wire") {
+            var malformed = TlsHost.Open(Loopback, 0, credentials, exchange, application, ["invalid"], cancellation);
+            if (!malformed.IsFailure || Tcp.OpenCount().count != 0)
+                return Result<int,string>.Failure("invalid fingerprint did not fail before binding");
+
+            var excessive = List<string>.Empty();
+            for (int index = 0; index < 17; index = index + 1)
+                excessive.Add(application.expectedFingerprint);
+
+            var rejected = TlsHost.Open(Loopback, 0, credentials, exchange, application, excessive, cancellation);
+            if (!rejected.IsFailure || Tcp.OpenCount().count != 0)
+                return Result<int,string>.Failure("oversized allowlist did not fail before binding");
+        }
+
         var host = try TlsHost.Open(Loopback, 0, credentials, exchange, application,
             [application.expectedFingerprint], cancellation);
         try {

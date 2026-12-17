@@ -17,7 +17,18 @@ case "$provider" in
         if [ -n "${PIPE_SERVE_RUSTLS_INPUTS:-}" ]; then
             # Reuse the verified native inputs for compatibility qualification on this runner.
             inputs=$PIPE_SERVE_RUSTLS_INPUTS
-            (cd "$inputs" && sha256sum --check --strict checksums.sha256)
+            # Reproduce RustlsInputs.WriteChecksums so missing, duplicate and extra entries fail.
+            (
+                cd "$inputs"
+                actual=$(sha256sum -- \
+                    rustls/include/rustls.h \
+                    rustls/lib/librustls_ffi.a \
+                    crypto/include/pipelang_crypto.h \
+                    crypto/include/pipelang_crypto_stream.h \
+                    crypto/Cargo.lock \
+                    crypto/lib/libpipelang_crypto.a)
+                printf '%s\n' "$actual" | cmp - checksums.sha256
+            )
 
             export PIPE_SERVE_RUSTLS_HEADER="$inputs/rustls/include/rustls.h"
             export PIPE_SERVE_RUSTLS_LIBRARY="$inputs/rustls/lib/librustls_ffi.a"
