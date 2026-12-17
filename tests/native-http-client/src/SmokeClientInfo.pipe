@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Json;
+
+/// <summary>Identifies the smoke client during MCP negotiation.</summary>
+public Record SmokeClientInfo {
+    public string name;
+    public string version;
+}

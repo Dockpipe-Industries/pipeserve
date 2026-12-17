@@ -53,6 +53,8 @@ if [ "${2:-}" != --inside ]; then
         PIPE_SERVE_SDK_PREFIX="$PIPE_SERVE_SDK_PREFIX" \
         PIPE_SERVE_SDK_MANIFEST_SHA256="$PIPE_SERVE_SDK_MANIFEST_SHA256" \
         PIPE_SERVE_PROOF="$PIPE_SERVE_PROOF" \
+        PIPE_SERVE_POLICY_LINK_SDK="${PIPE_SERVE_POLICY_LINK_SDK:-}" \
+        PIPE_SERVE_POLICY_LLC="${PIPE_SERVE_POLICY_LLC:-}" \
         PIPE_SERVE_TLS_BACKEND="$PIPE_SERVE_TLS_BACKEND" PIPE_SERVE_SANITIZE="$sanitize" \
         PIPE_SERVE_OPENSSL_INCLUDE="${PIPE_SERVE_OPENSSL_INCLUDE:-}" \
         PIPE_SERVE_OPENSSL_ARCH_INCLUDE="${PIPE_SERVE_OPENSSL_ARCH_INCLUDE:-}" \
@@ -107,4 +109,32 @@ if [ "$operation" = test ]; then
     unit tls /bin/sh "$PWD/workflows/test/assets/scripts/tls.sh" "$PIPE_SERVE_PROOF/build/pipeserve-tls-fixture" "$PIPE_SERVE_PROOF/tls"
 fi
 unit install /usr/bin/cmake --install "$PIPE_SERVE_PROOF/build"
+if [ "$operation" = test ]; then
+    if [ "$PIPE_SERVE_TLS_BACKEND" = OpenSSL ] && [ -n "${PIPE_SERVE_POLICY_LINK_SDK:-}" ]; then
+        : "${PIPE_SERVE_POLICY_LLC:?Select the native LLVM compiler for the policy test}"
+        # Compile against the installed descriptor to exercise the same source package consumers import.
+        policy_source="$PIPE_SERVE_PROOF/install/share/pipeserve/client"
+        policy_source_digest=$(sha256sum "$policy_source/library.json" | cut -d' ' -f1)
+        policy_link_digest=$(cat "$PIPE_SERVE_POLICY_LINK_SDK/link-sdk.sha256")
+        policy_references="$PIPE_SERVE_PROOF/native-policy-libraries.json"
+
+        jq -n --arg root "$policy_source" --arg digest "$policy_source_digest" '
+            {
+                protocol: "pipelang.source-library-references.v1",
+                libraries: [{root: $root, descriptor: "library.json", sha256: $digest}]
+            }' > "$policy_references"
+
+        policy_executable="$PIPE_SERVE_PROOF/native-policy"
+        unit native-policy-build "$PIPE_SERVE_SDK_PREFIX/bin/pipelang" build \
+            --project-root "$PWD/tests/native-client-policy" --project-entry PolicyContract.pipe \
+            --source-libraries "$policy_references" --sdk-prefix "$PIPE_SERVE_SDK_PREFIX" \
+            --sdk-manifest "$PIPE_SERVE_SDK_PREFIX/share/pipelang-model/sdk-manifest.json" \
+            --sdk-manifest-sha256 "$PIPE_SERVE_SDK_MANIFEST_SHA256" \
+            --target linux-x64 --profile release --entry ClientPolicyTests.PolicyContract.Run \
+            --llc "$PIPE_SERVE_POLICY_LLC" --linker /usr/bin/ld \
+            --link-sdk "$PIPE_SERVE_POLICY_LINK_SDK" --link-sdk-sha256 "$policy_link_digest" \
+            --output "$policy_executable"
+        unit native-policy-test /bin/sh -eu -c 'test "$(timeout 10s "$1")" = 0' sh "$policy_executable"
+    fi
+fi
 printf 'Installed %s native contract2 source candidate: %s\n' "$PIPE_SERVE_TLS_BACKEND" "$PIPE_SERVE_PROOF/install"

@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+/// <summary>Carries the final HTTP status, ordered header fields, and buffered body
+/// bytes.</summary>
+public Record ClientResponse {
+    public int status = 0;
+    public List<ClientHeader> headers = List<ClientHeader>.Empty();
+    public ByteBuffer body = ByteBuffer.Empty();
+}

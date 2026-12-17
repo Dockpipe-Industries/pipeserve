@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client;
+
+/// <summary>Configures one loopback HTTP exchange with caller-supplied headers, body, byte limits,
+/// and timeout.</summary>
+public Record ClientRequest {
+    public string origin = "";
+    /// <summary>The origin-form request target sent in the HTTP start line, including an optional
+    /// query string.</summary>
+    public string target = "/";
+    public string method = "GET";
+    public List<ClientHeader> headers = List<ClientHeader>.Empty();
+    public ByteBuffer body = ByteBuffer.Empty();
+
+    /// <summary>Maximum bytes the request body may contain.</summary>
+    public int maxRequestBytes = 16384;
+    /// <summary>Maximum buffered response body size in bytes. The streaming API accepts a separate
+    /// body limit.</summary>
+    public int maxResponseBytes = 65536;
+    /// <summary>The timeout in milliseconds used to create the deadline for the network
+    /// exchange.</summary>
+    public int timeoutMilliseconds = 8000;
+
+    public ClientTlsIdentity tls;
+}

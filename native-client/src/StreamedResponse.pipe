@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeServe.Client;
+
+/// <summary>Reports response metadata and the number of body bytes delivered to the
+/// sink.</summary>
+public Record StreamedResponse {
+    public int status;
+    public List<ClientHeader> headers;
+    public int bodyBytes;
+}

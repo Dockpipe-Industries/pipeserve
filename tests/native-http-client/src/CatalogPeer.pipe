@@ -1,0 +1,117 @@
+// Copyright PipeLang contributors. SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+import PipeLang.Tls;
+
+/// <summary>Serves the pinned package archive over the local TLS connection used by
+/// replay.</summary>
+public Class CatalogPeer {
+    private const int Loopback = 2130706433;
+    private const int MaximumHeaderBytes = 16384;
+    private const int TransferChunkBytes = 16384;
+
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length != 3)
+            return Result<int,string>.Failure("expected catalog directory, fixture credentials and archive filename");
+
+        string directory = arguments.At(0);
+        string credentials = arguments.At(1);
+        string archiveName = arguments.At(2);
+        var certificate = try File.ReadBytes(credentials + "/server.crt", 262144, token);
+        var privateKey = try File.ReadBytes(credentials + "/server.key", 262144, token);
+        var catalog = try File.ReadBytes(directory + "/catalog.json", 4096, token);
+        var archive = try File.ReadBytes(directory + "/" + archiveName, 1048576, token);
+        var deadline = Tcp.DeadlineAfter(45000).deadline;
+        var listener = Tcp.Listen(Loopback, 0, deadline, token);
+        if (listener.outcome != TcpOutcome.Success)
+            throw Error("catalog could not bind IPv4 loopback");
+
+        try {
+            var port = ByteBuffer.FromUtf8(string.FromInt(listener.port));
+            try File.WriteBytesAtomic(directory + "/port", port, 5, token);
+            Serve(listener.handle, deadline, certificate, privateKey, "catalog.json", catalog, token);
+            Serve(listener.handle, deadline, certificate, privateKey, archiveName, archive, token);
+            if (Tcp.OpenCount().count != 1)
+                throw Error("catalog retained a transferred TCP ticket");
+        } finally {
+            var closed = Tcp.Close(listener.handle);
+            if (closed.outcome != TcpOutcome.Success)
+                throw Error("catalog could not release listener");
+        }
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static void Serve(int listener,
+        int deadline,
+        ByteBuffer certificate,
+        ByteBuffer privateKey,
+        string filename,
+        ByteBuffer body,
+        CancellationToken token) {
+        var accepted = Tcp.Accept(listener, deadline, token);
+        if (accepted.outcome != TcpOutcome.Success)
+            throw Error("catalog could not accept a TCP connection");
+
+        var opening = Tls.AcceptServerOnly(accepted.handle, certificate, privateKey, TlsKeyExchange.Compatible, token);
+        if (!opening.IsSuccess) {
+            if (!opening.Error.tcpTicketConsumed) {
+                var closed = Tcp.Close(accepted.handle);
+            }
+
+            throw Error("catalog server-only handshake failed " + opening.Error.code);
+        }
+
+        var session = opening.Value;
+
+        try {
+            if (session.verifiedPeerSha256 != "" || session.deadline != deadline)
+                throw Error("server-only TLS reported a client identity or changed the deadline");
+
+            var request = ReadHeader(session, token);
+            if (request.IndexOf(ByteBuffer.FromUtf8("GET /" + filename + " HTTP/1.1\r\n"), 0) != 0)
+                throw Error("unexpected catalog request");
+
+            var header = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                string.FromInt(body.Length) + "\r\n\r\n");
+            WriteAll(session, header, token);
+            WriteAll(session, body, token);
+            var finished = Tls.Close(session, token);
+            if (!finished.IsSuccess)
+                throw Error("catalog failed to close TLS cleanly");
+        } finally {
+            var released = Tls.Abort(session);
+        }
+    }
+
+    private static ByteBuffer ReadHeader(TlsSession session, CancellationToken token) {
+        var header = ByteBuffer.Empty();
+        var ending = ByteBuffer.FromUtf8("\r\n\r\n");
+
+        while (header.IndexOf(ending, 0) < 0) {
+            var read = Tls.Read(session, 4096, token);
+            if (!read.IsSuccess || read.Value.Length == 0 || read.Value.Length > MaximumHeaderBytes - header.Length)
+                throw Error("catalog request exceeded the header bound or ended early");
+
+            header.Append(read.Value);
+        }
+
+        return header;
+    }
+
+    private static void WriteAll(TlsSession session, ByteBuffer bytes, CancellationToken token) {
+        int offset = 0;
+
+        while (offset < bytes.Length) {
+            int length = bytes.Length - offset;
+            if (length > TransferChunkBytes)
+                length = TransferChunkBytes;
+            var sent = Tls.Write(session, bytes.Slice(offset, length), token);
+            if (!sent.IsSuccess || sent.Value < 1 || sent.Value > length)
+                throw Error("catalog TLS write failed");
+
+            offset = offset + sent.Value;
+        }
+    }
+}

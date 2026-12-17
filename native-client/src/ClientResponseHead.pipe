@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeServe.Client;
+
+/// <summary>Carries parsed framing and the received header fields in wire order.</summary>
+public Record ClientResponseHead {
+    public int status;
+    public List<ClientHeader> headers;
+
+    /// <summary>The declared body length in bytes. A value of minus one indicates that
+    /// Content-Length was absent.</summary>
+    public int length;
+    public bool chunked;
+}

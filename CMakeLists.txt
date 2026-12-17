@@ -62,6 +62,20 @@ endif()
 set_target_properties(pipeserve_tls PROPERTIES EXPORT_NAME PipeServe POSITION_INDEPENDENT_CODE ON)
 add_library(PipeServe::PipeServe ALIAS pipeserve_tls)
 
+# Export the descriptor digests from the same files installed beside the
+# client sources so consumers can pin both libraries.
+set(client_source_manifest "${CMAKE_CURRENT_SOURCE_DIR}/src/Client/library.json")
+set(native_client_manifest "${CMAKE_CURRENT_SOURCE_DIR}/native-client/src/library.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${client_source_manifest}" "${native_client_manifest}")
+file(SHA256 "${client_source_manifest}" client_source_manifest_digest)
+file(SHA256 "${native_client_manifest}" native_client_manifest_digest)
+
+install(FILES src/Client/library.json DESTINATION share/pipeserve/client)
+install(DIRECTORY src/Client/ DESTINATION share/pipeserve/client/src FILES_MATCHING PATTERN "*.pipe")
+
+install(FILES native-client/src/library.json DESTINATION share/pipeserve/client-native)
+install(DIRECTORY native-client/src/ DESTINATION share/pipeserve/client-native/src FILES_MATCHING PATTERN "*.pipe")
+
 option(PIPE_SERVE_BUILD_TESTS "Build bounded parser and lifecycle fixtures" ON)
 if(PIPE_SERVE_BUILD_TESTS)
     enable_testing()
@@ -87,4 +101,5 @@ install(EXPORT PipeServeTargets NAMESPACE PipeServe:: DESTINATION lib/cmake/Pipe
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PipeServeConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/PipeServeConfigVersion.cmake" DESTINATION lib/cmake/PipeServe)
 install(FILES LICENSE DESTINATION share/pipeserve)
-install(DIRECTORY src/ DESTINATION share/pipeserve/source FILES_MATCHING PATTERN "*.pipe")
+install(DIRECTORY src/ DESTINATION share/pipeserve/source
+    FILES_MATCHING PATTERN "*.pipe" PATTERN Client EXCLUDE)
