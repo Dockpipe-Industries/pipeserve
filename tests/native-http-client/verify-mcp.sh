@@ -32,6 +32,14 @@ mkdir -m 700 "$credentials"
 
 # Reuse the fixture identities while switching the client and adapter scenario.
 smoke() {
+    (
+        umask 077
+        for role in caller operator; do
+            value=$(openssl rand -hex 32)
+            printf '%s' "$value" > "$credentials/$role.token"
+        done
+    )
+
     result=$("$PIPESERVE_NATIVE_PROOF/McpSmoke" \
         "$DOCKPIPE_MCP_RUNTIME_BIN" "$DOCKPIPE_MCP_HOST_BIN" "$scratch" "$credentials" "$@")
     test "$result" = 0

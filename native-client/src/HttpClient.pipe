@@ -12,6 +12,9 @@ public Class HttpClient {
     /// <summary>Sends a request and buffers the response body up to the request limit.</summary>
     /// <remarks>The request timeout covers connect, TLS negotiation, request writes, and response reads.</remarks>
     public static Result<ClientResponse,string> Send(ClientRequest request, CancellationToken token) {
+        if (request.maxResponseBytes < 0 || request.maxResponseBytes > ClientRequestPolicy.MaximumBodyBytes)
+            return Result<ClientResponse,string>.Failure("http.invalid_request");
+
         var sink = new MemoryBodySink();
         var response = SendStream(request, request.maxResponseBytes, sink, token);
         if (response.IsCancelled)

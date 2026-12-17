@@ -129,6 +129,9 @@ jobs:
           export PIPELANG_TLS_SHA256="$(digest "$PIPELANG_TLS_DEPENDENCIES")"
           export PIPESERVE_NATIVE_PROOF="$RUNNER_TEMP/pipeserve-native-client"
           timeout --kill-after=5s 180s sh tests/native-http-client/build.sh contract
+          sh workflows/test/assets/scripts/build-hybrid-peer.sh
+          export PIPE_SERVE_TEST_OPENSSL="$RUNNER_TEMP/hybrid-peer/apps/openssl"
+          export PIPE_SERVE_TEST_HYBRID=1
           timeout --kill-after=5s 45s sh tests/native-http-client/verify-client.sh
           timeout --kill-after=5s 90s sh tests/native-http-client/verify-stream.sh
           crypto_source="$PWD/.ci-pipelang/modules/crypto"
