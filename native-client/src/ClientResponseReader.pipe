@@ -167,9 +167,7 @@ public Class ClientResponseReader {
 
             var accepted = try TransferExact(length, sink, token);
             written = written + accepted;
-            var ending = try ReadExact(2, token);
-            if (ending.At(0) != 13u || ending.At(1) != 10u)
-                return Result<int,string>.Failure("http.transport_failure");
+            try ConsumeChunkEnding(token);
         }
 
         while (true) {
@@ -183,26 +181,36 @@ public Class ClientResponseReader {
         }
     }
 
-    private Result<int,string> TransferExact(int length, IHttpBodySink sink, CancellationToken token) {
-        int written = 0;
-
-        while (written < length) {
+    /// <summary>Delivers whole reads directly and retains any bytes past the body boundary.</summary>
+    private Result<int,string> TransferExact(int length,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        int remaining = length;
+        while (remaining > 0) {
             if (buffered.Length == 0) {
                 var data = try connection.Read(BodyChunkBytes, token);
-                if (data.Length == 0)
+                int count = data.Length;
+                if (count == 0)
                     return Result<int,string>.Failure("http.transport_failure");
+
+                if (count <= remaining) {
+                    try sink.Write(data, token);
+                    remaining = remaining - count;
+                    continue;
+                }
 
                 buffered = data;
             }
 
-            int count = length - written;
-            if (count > buffered.Length)
-                count = buffered.Length;
-            try AcceptBytes(count, sink, token);
-            written = written + count;
+            int available = buffered.Length;
+            if (available > remaining)
+                available = remaining;
+
+            try AcceptBytes(available, sink, token);
+            remaining = remaining - available;
         }
 
-        return Result<int,string>.Success(written);
+        return Result<int,string>.Success(length);
     }
 
     private Result<void,string> AcceptBytes(int count, IHttpBodySink sink, CancellationToken token) {
@@ -211,28 +219,21 @@ public Class ClientResponseReader {
         return Result<void,string>.Success();
     }
 
-    private Result<ByteBuffer,string> ReadExact(int length, CancellationToken token) {
-        var body = ByteBuffer.Empty();
+    /// <summary>Consumes exactly one CRLF, including when the transport splits the pair.</summary>
+    private Result<void,string> ConsumeChunkEnding(CancellationToken token) {
+        while (buffered.Length < 2) {
+            var data = try connection.Read(4096, token);
+            if (data.Length == 0)
+                return Result<void,string>.Failure("http.transport_failure");
 
-        while (body.Length < length) {
-            if (buffered.Length == 0) {
-                var data = connection.Read(4096, token);
-                if (!data.IsSuccess)
-                    return data;
-                if (data.Value.Length == 0)
-                    return Result<ByteBuffer,string>.Failure("http.transport_failure");
-
-                buffered = data.Value;
-            }
-
-            int count = length - body.Length;
-            if (count > buffered.Length)
-                count = buffered.Length;
-            body.Append(buffered.Slice(0, count));
-            buffered = buffered.Slice(count, buffered.Length - count);
+            buffered.Append(data);
         }
 
-        return Result<ByteBuffer,string>.Success(body);
+        if (buffered.At(0) != 13u || buffered.At(1) != 10u)
+            return Result<void,string>.Failure("http.transport_failure");
+
+        buffered = buffered.Slice(2, buffered.Length - 2);
+        return Result<void,string>.Success();
     }
 
     /// <summary>Charges the complete line, including its CRLF, to the response-wide header
