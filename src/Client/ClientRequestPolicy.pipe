@@ -13,9 +13,24 @@ public model Class ClientRequestPolicy {
 
     /// <summary>Returns the stable request error code for invalid method, body, limits, or
     /// timeout. An empty string means validation succeeded.</summary>
-    public pure string ValidateBody(string method, int bodyBytes, int requestLimit, int responseLimit, int timeout) {
+    public pure string ValidateBody(string method,
+        int bodyBytes,
+        int requestLimit,
+        int responseLimit,
+        int timeout) {
+        if (responseLimit < 0 || responseLimit > MaximumBodyBytes)
+            return "http.invalid_request";
+
+        return ValidateRequest(method, bodyBytes, requestLimit, timeout);
+    }
+
+    /// <summary>Checks the request independently of the selected response delivery mode.</summary>
+    public pure string ValidateRequest(string method,
+        int bodyBytes,
+        int requestLimit,
+        int timeout) {
         if (method == "CONNECT" || (method == "HEAD" && bodyBytes != 0) || timeout < 1 || timeout > 60000 ||
-            requestLimit < 0 || requestLimit > MaximumBodyBytes || responseLimit < 0 || responseLimit > MaximumBodyBytes)
+            requestLimit < 0 || requestLimit > MaximumBodyBytes)
             return "http.invalid_request";
         if (bodyBytes > requestLimit)
             return "http.request_body_limit";

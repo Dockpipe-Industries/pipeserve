@@ -79,6 +79,16 @@ public Class ClientPeer {
         var response = ByteBuffer.FromUtf8("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
         if (mode == "redirect")
             response = ByteBuffer.FromUtf8("HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\n\r\n");
+        // Exercise the exact status-line and chunk framing consumed by the client.
+        if (mode == "bad-reason")
+            response = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\nBad\r\nContent-Length: 0\r\n\r\n");
+        if (mode == "reset-empty")
+            response = ByteBuffer.FromUtf8("HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n");
+        if (mode == "reset-truncated")
+            response = ByteBuffer.FromUtf8("HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n");
+        if (mode == "reset-body")
+            response = ByteBuffer.FromUtf8("HTTP/1.1 205 Reset Content\r\nContent-Length: 1\r\n\r\nx");
+
         if (mode == "large-header") {
             response = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nLarge: ");
             var field = ByteBuffer.FromUtf8("x");
