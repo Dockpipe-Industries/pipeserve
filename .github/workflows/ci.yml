@@ -2,6 +2,8 @@ name: PipeServe native CI
 on:
   push:
     branches: [dev, staging, master]
+  merge_group:
+    types: [checks_requested]
   pull_request:
     branches: [dev, staging, master]
   workflow_dispatch:
