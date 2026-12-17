@@ -13,4 +13,5 @@ mkdir "$peer"
 tar -xf "$archive" --strip-components=1 -C "$peer"
 cd "$peer"
 ./Configure linux-x86_64 no-shared no-tests --openssldir=/etc/ssl
+make -j2 -s build_generated
 make -j2 -s apps/openssl
