@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHostProof;
+
+import PipeServe.Tls;
+
+/// <summary>Provides a deterministic transport for testing server dispatch without a live
+/// listener.</summary>
+public Class FixtureTransport : ITlsTransport {
+    private string fingerprint;
+    private ByteBuffer request;
+    private int offset = 0;
+    public ByteBuffer response = ByteBuffer.Empty();
+    public int closes = 0;
+
+    public FixtureTransport(string peer, ByteBuffer bytes) {
+        fingerprint = peer;
+        request = bytes;
+    }
+
+    public async Task<Result<AcceptedConnection,string>> Accept(CancellationToken cancellation) {
+        return Result<AcceptedConnection,string>.Success(
+            new AcceptedConnection { id = 1, peerFingerprint = fingerprint });
+    }
+
+    public async Task<Result<ByteBuffer,string>> Read(int connection, int maxReadBytes, CancellationToken cancellation) {
+        if (connection != 1 || closes != 0 || maxReadBytes < 1)
+            return Result<ByteBuffer,string>.Failure("unexpected read");
+
+        int count = request.Length - offset;
+        if (count > 7)
+            count = 7;
+        if (count > maxReadBytes)
+            count = maxReadBytes;
+        var chunk = request.Slice(offset, count);
+        offset = offset + count;
+        return Result<ByteBuffer,string>.Success(chunk);
+    }
+
+    public async Task<Result<int,string>> Write(int connection, ByteBuffer bytes, CancellationToken cancellation) {
+        if (connection != 1 || closes != 0 || response.Length != 0)
+            return Result<int,string>.Failure("unexpected write");
+
+        response.Append(bytes);
+        return Result<int,string>.Success(bytes.Length);
+    }
+
+    public Result<void,string> Close(int connection) {
+        if (connection != 1 || closes != 0)
+            return Result<void,string>.Failure("unexpected close");
+
+        closes = closes + 1;
+        return Result<void,string>.Success();
+    }
+}

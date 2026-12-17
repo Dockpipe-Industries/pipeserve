@@ -258,6 +258,16 @@ a declarative file with one argument per line to the compiled entry and runs
 under an independent timeout. CI audits the compile and outbound test process
 tree. SDK and provider provisioning remain separate upstream build steps.
 
+The compiled runner checks the SHA-256 digest of the prebuilt upstream Rustls
+archive. It uses the pinned Rust 1.99.1 toolchain to build PipeLang's crypto
+archive from the pinned checkout and Cargo lockfile. It publishes the Rustls
+and crypto archives, headers, lockfile, and checksum list in one relocatable
+bundle for the upstream binding builds and legacy Rustls qualification.
+
+```text
+native-build rustls-inputs PIPELANG_SOURCE COMMIT RUSTUP ARCHIVE_URL OUTPUT
+```
+
 From a Linux x86-64 PipeServe checkout, set `SDK` and `LINK_SDK` to the
 absolute paths of installed SDKs built from the same PipeLang revision. Set
 `SDK_SHA` and `LINK_SHA` to their verified manifest digests, and set `LLC`

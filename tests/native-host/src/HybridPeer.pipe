@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHostWire;
+
+import PipeLang.Networking;
+import PipeLang.Tls;
+
+/// <summary>Checks that the installed host can exchange HTTP bytes over hybrid TLS.</summary>
+public Class HybridPeer {
+    private const int Loopback = 2130706433;
+    private const int ResponseLimit = 4096;
+
+    public static Result<int,string> Run(int port, CancellationToken token) {
+        var trust = try File.ReadBytes("ca.crt", 262144, token);
+        var certificate = try File.ReadBytes("client.crt", 262144, token);
+        var key = try File.ReadBytes("client.key", 262144, token);
+        var credentials = TlsCredentials(trust, certificate, key);
+        var deadline = Tcp.DeadlineAfter(5000).deadline;
+        var connected = Tcp.Connect(Loopback, port, deadline, token);
+        if (connected.outcome != TcpOutcome.Success)
+            return Result<int,string>.Failure("hybrid probe TCP connect failed");
+
+        var opening = Tls.Connect(connected.handle, "127.0.0.1", credentials,
+            TlsKeyExchange.RequireX25519MLKEM768, token);
+        if (!opening.IsSuccess) {
+            if (!opening.Error.tcpTicketConsumed) {
+                var closedTcp = Tcp.Close(connected.handle);
+            }
+
+            return Result<int,string>.Failure("hybrid probe TLS connect failed: " + opening.Error.code);
+        }
+
+        var session = opening.Value;
+
+        try {
+            var request = ByteBuffer.FromUtf8("GET /hybrid HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            int written = 0;
+
+            while (written < request.Length) {
+                var write = Tls.Write(session, request.Slice(written, request.Length - written), token);
+                if (!write.IsSuccess || write.Value < 1 || write.Value > request.Length - written)
+                    return Result<int,string>.Failure("hybrid probe request write failed");
+
+                written = written + write.Value;
+            }
+
+            var response = ByteBuffer.Empty();
+
+            while (response.Length < ResponseLimit) {
+                var read = Tls.Read(session, ResponseLimit - response.Length, token);
+                if (!read.IsSuccess)
+                    return Result<int,string>.Failure("hybrid probe response read failed: " + read.Error.code);
+                if (read.Value.Length == 0)
+                    break;
+
+                response.Append(read.Value);
+            }
+
+            var status = ByteBuffer.FromUtf8("HTTP/1.1 200 ");
+            var separator = ByteBuffer.FromUtf8("\r\n\r\n");
+            int headerEnd = response.IndexOf(separator, 0);
+            if (response.IndexOf(status, 0) != 0 || headerEnd < 0)
+                return Result<int,string>.Failure("hybrid probe expected HTTP 200");
+
+            int bodyOffset = headerEnd + separator.Length;
+            if (response.Slice(bodyOffset, response.Length - bodyOffset).DecodeUtf8() != "hybrid fixture")
+                return Result<int,string>.Failure("hybrid probe response body changed");
+        } finally {
+            var released = Tls.Abort(session);
+        }
+
+        return Result<int,string>.Success(200);
+    }
+}

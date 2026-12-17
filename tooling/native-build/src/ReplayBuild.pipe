@@ -37,14 +37,14 @@ public Class ReplayBuild {
 
         try ClientBuild.CompileClientFixture(inputs, references, staged, "CatalogPeer", token);
         try ClientBuild.CompileClientFixture(inputs, references, staged, "BrowserPeer", token);
-        try ClientBuild.CompileFixture(inputs, replayReferences, staged, inputs.repository + "/tests/native-mcp-replay",
+        try FixtureBuild.CompileFixture(inputs, replayReferences, staged, inputs.repository + "/tests/native-mcp-replay",
             "PipeServe.McpReplay", "McpReplay", dependencies, pin, token);
         string fixtureProject = inputs.repository + "/tests/native-mcp-fixture";
-        try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
+        try FixtureBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpFixture", "McpFixture", dependencies, pin, token);
-        try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
+        try FixtureBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpRegistry", "FixtureRegistry", dependencies, pin, token);
-        try ClientBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
+        try FixtureBuild.CompileFixture(inputs, replayReferences, staged, fixtureProject,
             "PipeServe.McpCli", "FixtureCli", dependencies, pin, token);
         return Result<void,string>.Success();
     }

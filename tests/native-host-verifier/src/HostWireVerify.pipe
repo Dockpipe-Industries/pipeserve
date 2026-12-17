@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHostVerification;
+
+import PipeLang.Processes;
+
+/// <summary>Runs the installed inbound host against native wire peers and standalone TLS
+/// clients.</summary>
+public Class HostWireVerify {
+    private const int SameListenerRequests = 1024;
+    private const int RequestBatch = 32;
+
+    /// <summary>Selects the full suite, same-listener suite, or one of the verifier subprocess
+    /// modes.</summary>
+    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length == 4 && arguments.At(0) == "batch") {
+            try EchoBatch(arguments.At(1), arguments.At(2), arguments.At(3), token);
+        } else if (arguments.Length == 6 && arguments.At(0) == "peer") {
+            try Peer(arguments.At(1), arguments.At(2), arguments.At(3), arguments.At(4), arguments.At(5), token);
+        } else if (arguments.Length == 6 && (arguments.At(0) == "suite" || arguments.At(0) == "same-listener")) {
+            try Suite(arguments, token);
+        } else {
+            return Result<int,string>.Failure("expected suite|same-listener VERIFIER WIRE_HOST HYBRID_PEER OPENSSL SCRATCH");
+        }
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> Suite(Array<string> arguments, CancellationToken token) {
+        string verifier = arguments.At(1);
+        string host = arguments.At(2);
+        string hybrid = arguments.At(3);
+        string openssl = arguments.At(4);
+        string scratch = arguments.At(5);
+        Array<string> paths = [verifier, host, hybrid, openssl, scratch];
+
+        foreach (string path in paths) {
+            if (!string.StartsWith(path, "/"))
+                return Result<void,string>.Failure("fixture paths must be absolute");
+        }
+
+        string temporary = try WireTools.Output("/usr/bin/mktemp", ["-d", "--", scratch + "/pipeserve-wire.XXXXXXXX"],
+            "/", 3000, token);
+        var prefix = ByteBuffer.FromUtf8(temporary);
+        if (prefix.Length < 2 || prefix.At(prefix.Length - 1) != 10u)
+            return Result<void,string>.Failure("invalid fixture scratch path");
+
+        string directory = prefix.Slice(0, prefix.Length - 1).DecodeUtf8();
+
+        var result = Result<void,string>.Failure("wire verifier did not run");
+        var cleanup = Result<string,string>.Failure("wire verifier did not clean up");
+
+        try {
+            string fingerprint = try WireCredentials.Create(directory, openssl, token);
+            try File.WriteBytesAtomic(directory + "/allowed-fingerprint", ByteBuffer.FromUtf8(fingerprint), 64, token);
+            string link = try WireTools.Output("/usr/bin/ln", ["-s", "--", host, "wire-host"], directory, 3000, token);
+            try File.WriteBytesAtomic(directory + "/cancel-byte", ByteBuffer.FromUtf8("x"), 1, token);
+
+            if (arguments.At(0) == "same-listener") {
+                result = Host("same-listener", directory, verifier, host, hybrid, openssl, token);
+            } else {
+                Array<string> modes = ["wire", "cancel-handshake", "cancel-read", "deadline", "hybrid"];
+
+                foreach (string mode in modes)
+                    try Host(mode, directory, verifier, host, hybrid, openssl, token);
+                result = Result<void,string>.Success();
+            }
+        } finally {
+            cleanup = WireTools.Output("/usr/bin/rm", ["-rf", "--", directory], "/", 10000, CancellationToken.None);
+        }
+
+        try result;
+        string ignored = try cleanup;
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Host(string mode,
+        string directory,
+        string verifier,
+        string host,
+        string hybrid,
+        string openssl,
+        CancellationToken token) {
+        string removed = try WireTools.Output("/usr/bin/rm", ["-f", "--", "listener.port", "cancel"], directory,
+            3000, token);
+        try File.WriteBytesAtomic(directory + "/mode", ByteBuffer.FromUtf8(mode), 32, token);
+        string executable = host;
+        Array<string> hostArguments = [];
+        if (mode == "cancel-handshake" || mode == "cancel-read") {
+            string created = try WireTools.Output("/usr/bin/mkfifo", ["-m", "0600", "--", "cancel"], directory,
+                3000, token);
+            executable = "/usr/bin/socat";
+            hostArguments = ["-u", "OPEN:cancel,rdwr", "EXEC:./wire-host --cancel-body-on-readable-fd=3,nofork,fdin=3"];
+        }
+
+        int timeout = 12000;
+        if (mode == "deadline")
+            timeout = 38000;
+        if (mode == "same-listener")
+            timeout = 55000;
+
+        var started = Process.Start(verifier, ["peer", verifier, directory, mode, hybrid, openssl], directory,
+            ["PATH=/usr/bin:/bin"], 8192, token);
+        if (started.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled(mode + ": peer launch cancelled");
+        if (started.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure(mode + ": peer launch failed");
+
+        var completed = started;
+        var stopped = started;
+        var hostResult = Result<string,string>.Failure("host did not run");
+
+        try {
+            hostResult = WireTools.Output(executable, hostArguments, directory, timeout, token);
+            completed = Process.ReadReady(started.handle, 32, 5000, token);
+        } finally {
+            stopped = Process.Stop(started.handle, 0, 3000);
+        }
+
+        if (hostResult.IsCancelled || completed.outcome == ManagedProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled(mode + ": wire qualification cancelled");
+        if (!hostResult.IsSuccess)
+            return Result<void,string>.Failure(mode + ": " + hostResult.Error + "\n" + stopped.stderr.DecodeUtf8());
+        if (hostResult.Value != "0\n")
+            return Result<void,string>.Failure(mode + ": host returned " + hostResult.Value);
+        if (completed.outcome != ManagedProcessOutcome.Ready || completed.line.DecodeUtf8() != "0")
+            return Result<void,string>.Failure(mode + ": peer did not finish: " + stopped.stderr.DecodeUtf8());
+        if (stopped.outcome != ManagedProcessOutcome.Stopped || stopped.cleanupError != 0)
+            return Result<void,string>.Failure(mode + ": could not reap verifier peer");
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Peer(string verifier,
+        string directory,
+        string mode,
+        string hybrid,
+        string openssl,
+        CancellationToken token) {
+        int port = try WireTools.ReadPort(directory, token);
+        var peer = new WirePeer(directory, port);
+        if (mode == "wire")
+            return peer.CheckWire(token);
+        if (mode == "hybrid")
+            return Hybrid(directory, port, hybrid, openssl, token);
+        if (mode == "cancel-handshake" || mode == "cancel-read" || mode == "deadline")
+            return peer.Interrupt(mode, token);
+        if (mode == "same-listener") {
+            for (int request = 1; request <= SameListenerRequests; request = request + RequestBatch) {
+                string output = try WireTools.Output(verifier, ["batch", directory, string.FromInt(port),
+                    string.FromInt(request)], directory, 8000, token);
+                if (output != "0\n")
+                    return Result<void,string>.Failure("same-listener batch returned " + output);
+            }
+
+            return Result<void,string>.Success();
+        }
+
+        return Result<void,string>.Failure("unknown peer mode");
+    }
+
+    /// <summary>Repeats requests against one listener to check that one completed connection
+    /// releases the slot for the next.</summary>
+    private static Result<void,string> EchoBatch(string directory,
+        string portText,
+        string startText,
+        CancellationToken token) {
+        int port = try WireTools.Port(portText);
+        int start = try WireTools.Port(startText);
+        var peer = new WirePeer(directory, port);
+
+        for (int request = start; request < start + RequestBatch; request = request + 1) {
+            var response = peer.Echo(token);
+            if (response.IsCancelled)
+                return Result<void,string>.Cancelled(response.Error);
+            if (response.IsFailure)
+                return Result<void,string>.Failure("same-listener request " + string.FromInt(request) + ": " + response.Error);
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Hybrid(string directory,
+        int port,
+        string hybrid,
+        string openssl,
+        CancellationToken token) {
+        string target = "127.0.0.1:" + string.FromInt(port);
+        try RefuseClassical(directory, target, openssl, "-tls1_2", token);
+        try RefuseClassical(directory, target, openssl, "-tls1_3", token);
+        string output = try WireTools.Output(hybrid, [string.FromInt(port)], directory, 8000, token);
+        if (output != "200\n")
+            return Result<void,string>.Failure("hybrid client returned " + output);
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> RefuseClassical(string directory,
+        string target,
+        string openssl,
+        string protocol,
+        CancellationToken token) {
+        var probe = Process.Run(openssl, ["s_client", "-connect", target, protocol, "-groups", "P-256",
+            "-CAfile", "ca.crt", "-cert", "client.crt", "-key", "client.key", "-verify_return_error", "-brief"],
+            directory, 5000, 1024, 4096, token);
+        var diagnostic = probe.stderr;
+        bool established = diagnostic.IndexOf(ByteBuffer.FromUtf8("CONNECTION ESTABLISHED"), 0) >= 0;
+        bool refused = diagnostic.IndexOf(ByteBuffer.FromUtf8("alert handshake failure"), 0) >= 0
+            || diagnostic.IndexOf(ByteBuffer.FromUtf8("alert protocol version"), 0) >= 0
+            || diagnostic.IndexOf(ByteBuffer.FromUtf8("unexpected eof while reading"), 0) >= 0;
+        if (probe.outcome == ProcessOutcome.Cancelled)
+            return Result<void,string>.Cancelled("classical TLS refusal cancelled");
+        if (probe.outcome != ProcessOutcome.Exited || probe.exitCode == 0 || probe.cleanupError != 0
+            || established || !refused || probe.stdout.Length != 0)
+            return Result<void,string>.Failure("classical-only peer was not refused: " + diagnostic.DecodeUtf8());
+
+        return Result<void,string>.Success();
+    }
+}
