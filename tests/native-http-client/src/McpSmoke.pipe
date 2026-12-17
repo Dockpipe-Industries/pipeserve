@@ -10,9 +10,6 @@ import PipeServe.Client.Native;
 /// <summary>Starts a pinned runtime and adapter, then checks the direct MCP wire path using the
 /// installed client.</summary>
 public Class McpSmoke {
-    private const string CallerToken = "pipe-native-synthetic-mcp-caller";
-    private const string OperatorToken = "pipe-native-synthetic-rest-operator";
-
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
         if (arguments.Length != 4 && arguments.Length != 6)
             return Result<int,string>.Failure("expected runtime, adapter, scratch root, credentials and optional installed workdir and package root");
@@ -53,12 +50,18 @@ public Class McpSmoke {
         string installed,
         string packageRoot,
         CancellationToken token) {
+        var caller = try ReadCredential(credentials, "caller.token", token);
+        var operatorBytes = try ReadCredential(credentials, "operator.token", token);
+        if (caller.Length != 64 || operatorBytes.Length != 64)
+            return Result<int,string>.Failure("invalid fixture credential length");
+
+        string callerToken = caller.DecodeUtf8();
         var started = Process.Start(runtime,
             ["workflow", "serve", "--workdir", served, "--run-store", runtimeRoot + "/run-store",
              "--allow-submitted-workflows", "--allow-cli-invocations"], runtimeRoot,
             ["PATH=/usr/bin:/bin", "HOME=" + runtimeRoot, "XDG_STATE_HOME=" + runtimeRoot,
-             "DOCKPIPE_GLOBAL_ROOT=" + runtimeRoot + "/global", "DOCKPIPE_API_TOKEN=" + CallerToken,
-             "DOCKPIPE_API_OPERATOR_TOKEN=" + OperatorToken, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"],
+             "DOCKPIPE_GLOBAL_ROOT=" + runtimeRoot + "/global", "DOCKPIPE_API_TOKEN=" + callerToken,
+             "DOCKPIPE_API_OPERATOR_TOKEN=" + operatorBytes.DecodeUtf8(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"],
             4096, token);
         if (started.outcome != ManagedProcessOutcome.Started)
             return Result<int,string>.Failure("REST runtime startup failed");
@@ -69,13 +72,13 @@ public Class McpSmoke {
         try {
             string origin = try ReadOrigin(started.handle, ClientOrigin.Http, 12000, token);
             var initial = new ClientRequest { origin = origin, target = "/mcp" };
-            initial.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + CallerToken)));
+            initial.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + callerToken)));
             var response = try HttpClient.Send(initial, token);
             if (response.status != 404)
                 return Result<int,string>.Failure("REST runtime accepted the MCP route");
 
             var endpoint = ClientRequestHead.Endpoint(origin, false);
-            primary = RunAdapter(runtime, adapter, adapterRoot, credentials, string.FromInt(endpoint.port),
+            primary = RunAdapter(runtime, adapter, adapterRoot, credentials, string.FromInt(endpoint.port), callerToken,
                                  installed, packageRoot, token);
         } finally {
             clean = Stop(started.handle);
@@ -92,6 +95,7 @@ public Class McpSmoke {
         string root,
         string credentials,
         string port,
+        string callerToken,
         string installed,
         string packageRoot,
         CancellationToken token) {
@@ -112,7 +116,7 @@ public Class McpSmoke {
 
         var started = Process.Start(executable, childArguments, root,
             ["PATH=/usr/bin:/bin", "HOME=" + root, "XDG_STATE_HOME=" + root,
-             "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_MCP_TOKEN=" + CallerToken], 4096, token);
+             "DOCKPIPE_GLOBAL_ROOT=" + globalRoot, "DOCKPIPE_MCP_TOKEN=" + callerToken], 4096, token);
         if (started.outcome != ManagedProcessOutcome.Started)
             return Result<int,string>.Failure("MCP adapter startup failed");
 
@@ -124,7 +128,7 @@ public Class McpSmoke {
             var trust = try ReadCredential(credentials, "ca.crt", token);
             var certificate = try ReadCredential(credentials, "client.crt", token);
             var key = try ReadCredential(credentials, "client.key", token);
-            primary = VerifyMcp(origin, trust, certificate, key, token);
+            primary = VerifyMcp(origin, trust, certificate, key, callerToken, token);
         } finally {
             clean = Stop(started.handle);
         }
@@ -139,6 +143,7 @@ public Class McpSmoke {
         ByteBuffer trust,
         ByteBuffer certificate,
         ByteBuffer key,
+        string callerToken,
         CancellationToken token) {
         var request = new ClientRequest { origin = origin, target = "/mcp" };
         request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
@@ -151,7 +156,7 @@ public Class McpSmoke {
 
         request.method = "POST";
         request.tls = ClientTlsIdentity(false, trust, certificate, key);
-        request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + CallerToken)));
+        request.headers.Add(ClientHeader("Authorization", ByteBuffer.FromUtf8("Bearer " + callerToken)));
         request.headers.Add(ClientHeader("Content-Type", ByteBuffer.FromUtf8("application/json")));
         request.headers.Add(ClientHeader("Accept", ByteBuffer.FromUtf8("application/json, text/event-stream")));
         var identity = new SmokeClientInfo { name = "native-pipeserve", version = "1" };

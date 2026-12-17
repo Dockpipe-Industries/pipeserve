@@ -39,6 +39,8 @@ public Class WireRequest {
         request.body = try File.ReadBytes(directory + "/request.body", request.maxRequestBytes, token);
 
         if (bounds == "stream") {
+            // The separate stream limit governs this call, even above the buffered ceiling.
+            request.maxResponseBytes = HttpClient.MaximumStreamBytes;
             var sink = new FileBodySink(directory);
             var streamed = try HttpClient.SendStream(request, HttpClient.MaximumStreamBytes, sink, token);
             try sink.Finish(token);

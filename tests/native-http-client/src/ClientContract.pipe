@@ -40,6 +40,8 @@ public Class ClientContract {
 
         if (action == "timeout" || action == "handshake-timeout")
             request.timeoutMilliseconds = 150;
+        if (action == "buffer-limit")
+            request.maxResponseBytes = ClientRequestPolicy.MaximumBodyBytes + 1;
         if (action == "empty")
             request.maxResponseBytes = 0;
         if (arguments.Length == 6) {
@@ -117,7 +119,11 @@ public Class ClientContract {
             return "http.request_body_limit";
         if (action == "invalid-header")
             return "http.invalid_header";
-        if (action == "invalid-origin")
+        if (action == "bad-reason" || action == "reset-truncated")
+            return "http.transport_failure";
+        if (action == "reset-body")
+            return "http.response_body_limit";
+        if (action == "invalid-origin" || action == "buffer-limit")
             return "http.invalid_request";
         if (action == "large-header")
             return "http.response_header_limit";

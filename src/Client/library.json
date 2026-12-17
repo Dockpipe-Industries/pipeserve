@@ -22,7 +22,7 @@
     },
     {
       "path": "ClientRequestPolicy.pipe",
-      "sha256": "87129830e2c23c7e17fdad15a276a278067d0cfff489814f280c1aa87d54b8f2"
+      "sha256": "3aee6b5867f67106931e5f47c19a04fe1e666ace616ff22440b83ae09f49c917"
     },
     {
       "path": "ClientResponse.pipe",

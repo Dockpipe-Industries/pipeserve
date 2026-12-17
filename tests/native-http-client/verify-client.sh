@@ -89,11 +89,16 @@ plain_case() {
     finish_peer
 }
 plain_case missing plain 404
+plain_case bad-reason bad-reason 0
+plain_case reset-empty reset-empty 205
+plain_case reset-truncated reset-truncated 0
+plain_case reset-body reset-body 0
 plain_case redirect empty 302
 plain_case echo echo 200
 plain_case echo limit 0
 plain_case large-header large-header 0
 expected=0
+run_contract buffer-limit http://127.0.0.1:1 /
 run_contract request-limit http://127.0.0.1:1 /echo
 run_contract invalid-header http://127.0.0.1:1 /echo
 run_contract invalid-origin 'http://127.0.0.1:80@127.0.0.1:80' /
