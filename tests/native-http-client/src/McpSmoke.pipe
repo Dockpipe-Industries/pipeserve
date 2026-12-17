@@ -10,7 +10,17 @@ import PipeServe.Client.Native;
 /// <summary>Starts a pinned runtime and adapter, then checks the direct MCP wire path using the
 /// installed client.</summary>
 public Class McpSmoke {
+    private const string ProtocolVersion = "2025-11-25";
+
+    /// <summary>Checks response fixtures or exercises the pinned adapter directly or through
+    /// an installed workflow.</summary>
     public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+        if (arguments.Length == 3 && arguments.At(0) == "check-responses") {
+            try VerifyResponse(ByteBuffer.FromUtf8(arguments.At(1)), 1, token);
+            try VerifyResponse(ByteBuffer.FromUtf8(arguments.At(2)), 2, token);
+            return Result<int,string>.Success(0);
+        }
+
         if (arguments.Length != 4 && arguments.Length != 6)
             return Result<int,string>.Failure("expected runtime, adapter, scratch root, credentials and optional installed workdir and package root");
 
@@ -161,23 +171,24 @@ public Class McpSmoke {
         request.headers.Add(ClientHeader("Accept", ByteBuffer.FromUtf8("application/json, text/event-stream")));
         var identity = new SmokeClientInfo { name = "native-pipeserve", version = "1" };
         var parameters = new SmokeParameters {
-            protocolVersion = "2025-11-25",
+            protocolVersion = ProtocolVersion,
             capabilities = Dictionary<string,string>.Empty(),
             clientInfo = identity
         };
         var initialize = new SmokeRequest { id = 1, method = "initialize", parameters = parameters };
         request.body = try Encode(initialize, token);
         var initialized = try HttpClient.Send(request, token);
-        var protocol = ByteBuffer.FromUtf8("2025-11-25");
-        if (initialized.status != 200 || initialized.body.IndexOf(protocol, 0) < 0)
-            return Result<int,string>.Failure("MCP did not negotiate the session protocol");
+        if (initialized.status != 200)
+            return Result<int,string>.Failure("MCP initialization failed");
+
+        try VerifyResponse(initialized.body, 1, token);
 
         foreach (ClientHeader field in initialized.headers) {
             if (field.name == "mcp-session-id")
                 request.headers.Add(field);
         }
 
-        request.headers.Add(ClientHeader("MCP-Protocol-Version", protocol));
+        request.headers.Add(ClientHeader("MCP-Protocol-Version", ByteBuffer.FromUtf8(ProtocolVersion)));
         var notification = new SmokeRequest { method = "notifications/initialized" };
         request.body = try Encode(notification, token);
         var notified = try HttpClient.Send(request, token);
@@ -187,10 +198,73 @@ public Class McpSmoke {
         var discovery = new SmokeRequest { id = 2, method = "tools/list", parameters = new SmokeParameters {} };
         request.body = try Encode(discovery, token);
         var page = try HttpClient.Send(request, token);
-        if (page.status != 200 || page.body.IndexOf(ByteBuffer.FromUtf8("\"tools\""), 0) < 0)
+        if (page.status != 200)
             return Result<int,string>.Failure("MCP tools discovery failed");
 
+        try VerifyResponse(page.body, 2, token);
         return Result<int,string>.Success(0);
+    }
+
+    /// <summary>Checks the JSON-RPC envelope and the result for the corresponding smoke request
+    /// while its reader document is open.</summary>
+    private static Result<void,string> VerifyResponse(ByteBuffer body,
+        int requestId,
+        CancellationToken token) {
+        var reader = Json.CreateReader();
+
+        try {
+            int document = try reader.BeginDocument(new JsonReadLimits { inputBytes = 65536 });
+
+            try {
+                try reader.AppendDocument(document, body);
+                var root = try reader.CompleteDocument(document, token);
+                if ((try reader.FindMember(root, "error")).HasValue)
+                    return Result<void,string>.Failure("MCP returned a JSON-RPC error");
+
+                var version = try Member(reader, root, "jsonrpc");
+                var id = try Member(reader, root, "id");
+                if (try reader.Kind(version) != JsonKind.String || try reader.Kind(id) != JsonKind.Number)
+                    return Result<void,string>.Failure("invalid JSON-RPC envelope");
+
+                var rpc = try reader.ScalarSlice(version, 0, try reader.ScalarLength(version));
+                var received = try reader.ScalarSlice(id, 0, try reader.ScalarLength(id));
+                if (rpc.DecodeUtf8() != "2.0" || received.DecodeUtf8() != string.FromInt(requestId))
+                    return Result<void,string>.Failure("unexpected JSON-RPC version or response ID");
+
+                var result = try Member(reader, root, "result");
+                if (requestId == 1) {
+                    var protocol = try Member(reader, result, "protocolVersion");
+                    if (try reader.Kind(protocol) != JsonKind.String)
+                        return Result<void,string>.Failure("invalid MCP protocol version");
+
+                    var value = try reader.ScalarSlice(protocol, 0, try reader.ScalarLength(protocol));
+                    if (value.DecodeUtf8() != ProtocolVersion)
+                        return Result<void,string>.Failure("MCP did not negotiate the session protocol");
+                } else {
+                    var tools = try Member(reader, result, "tools");
+                    if (try reader.Kind(tools) != JsonKind.Array)
+                        return Result<void,string>.Failure("MCP discovery did not return a tools array");
+                }
+
+                return Result<void,string>.Success();
+            } finally {
+                var closed = reader.CloseDocument(document);
+                if (!closed.IsSuccess)
+                    throw Error(closed.Error);
+            }
+        } finally {
+            Json.ReleaseReader(reader);
+        }
+    }
+
+    private static Result<JsonNode,string> Member(JsonReader reader,
+        JsonNode object,
+        string name) {
+        var member = try reader.FindMember(object, name);
+        if (!member.HasValue)
+            return Result<JsonNode,string>.Failure("missing MCP response member " + name);
+
+        return Result<JsonNode,string>.Success(member.Value);
     }
 
     private static Result<ByteBuffer,string> Encode(SmokeRequest request, CancellationToken token) {

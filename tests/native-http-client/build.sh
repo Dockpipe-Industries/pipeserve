@@ -118,7 +118,7 @@ if [ "${1:-replay}" = mcp-replay ]; then
 fi
 
 case "${1:-replay}" in
-    contract) fixtures='ClientContract ClientPeer CancelledClient WireRequest StreamingPeer' ;;
+    contract) fixtures='ClientContract ClientPeer McpSmoke CancelledClient WireRequest StreamingPeer' ;;
     replay) fixtures='ClientContract ClientPeer McpSmoke CancelledClient WireRequest StreamingPeer BrowserPeer CatalogPeer' ;;
     *) echo 'Select contract, replay, or mcp-replay' >&2; exit 2 ;;
 esac
