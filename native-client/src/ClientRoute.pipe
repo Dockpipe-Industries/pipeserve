@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+import PipeLang.Native;
+
+/// <summary>Resolve a selected hostname outside the HTTP deadline with a bounded platform lookup.</summary>
+public Class ClientRoute {
+    /// <summary>Keep an explicit HTTPS port in Host and signing, and use only the DNS name for TLS.</summary>
+    public static ClientEndpoint HttpsEndpoint(string origin, int address) {
+        int size = string.Utf8Length(origin);
+        if (!string.StartsWith(origin, "https://") || size <= 8 || size > 267)
+            return ClientEndpoint("", "", 0, 0);
+        int separator = string.Utf8IndexOf(origin, ":", 8);
+        int length = size - 8;
+        int port = 443;
+        if (separator >= 0) {
+            length = separator - 8;
+            if (separator + 1 == size || size - separator > 6 || string.ByteAtOr(origin, separator + 1, -1) == 48)
+                return ClientEndpoint("", "", 0, 0);
+            port = 0;
+            for (int cursor = separator + 1; cursor < size; cursor = cursor + 1) {
+                int digit = string.ByteAtOr(origin, cursor, -1) - 48;
+                if (digit < 0 || digit > 9)
+                    return ClientEndpoint("", "", 0, 0);
+                port = port * 10 + digit;
+            }
+            if (port > 65535)
+                return ClientEndpoint("", "", 0, 0);
+        }
+        if (length < 1 || length > 253)
+            return ClientEndpoint("", "", 0, 0);
+        string name = string.Utf8Slice(origin, 8, length);
+        int label = 0;
+        bool letter = false;
+        for (int index = 0; index < length; index = index + 1) {
+            int code = string.ByteAtOr(name, index, -1);
+            if (code == 46) {
+                if (label == 0 || string.ByteAtOr(name, index - 1, -1) == 45)
+                    return ClientEndpoint("", "", 0, 0);
+                label = 0;
+            } else {
+                if (code >= 97 && code <= 122)
+                    letter = true;
+                else if ((code < 48 || code > 57) && !(code == 45 && label > 0))
+                    return ClientEndpoint("", "", 0, 0);
+                label = label + 1;
+                if (label > 63)
+                    return ClientEndpoint("", "", 0, 0);
+            }
+        }
+        if (!letter || label == 0 || string.ByteAtOr(name, length - 1, -1) == 45)
+            return ClientEndpoint("", "", 0, 0);
+        return ClientEndpoint(string.Utf8Slice(origin, 8, size - 8), name, address, port);
+    }
+
+    public static Result<int,string> Resolve(string host, CancellationToken token) {
+        if (host == "" || string.StartsWith(host, "-") || string.Utf8Length(host) > 253)
+            return Result<int,string>.Failure("http.invalid_host");
+        var query = Native.Call("resolve_ipv4", NativePacket(5000, ByteBuffer.FromUtf8(host)), 0, token);
+        if (query.IsCancelled)
+            return Result<int,string>.Cancelled("http.cancelled");
+        if (query.IsFailure || query.Value.scalar <= 0 || query.Value.scalar > 4294967295)
+            return Result<int,string>.Failure("http.resolution_failed");
+        return Result<int,string>.Success(query.Value.scalar);
+    }
+}

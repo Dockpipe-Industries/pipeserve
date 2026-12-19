@@ -46,7 +46,58 @@ public Class HttpClient {
 
         bool encrypted = scheme == ClientOrigin.Https;
         var endpoint = ClientRequestHead.Endpoint(request.origin, encrypted);
-        var head = ClientRequestHead.Build(request, endpoint);
+        return Exchange(request, endpoint, encrypted, request.body.Length,
+            new MemoryBodySource(request.body), false, limit, sink, token);
+    }
+
+    /// <summary>Send a bounded file body to an explicitly resolved HTTPS authority.
+    /// The resolver supplies only the IPv4 route. Host, SNI and certificate identity
+    /// are derived from the same validated request origin. Redirects are never followed.</summary>
+    public static Result<StreamedResponse,string> SendResolved(ClientRequest request,
+        int address,
+        int length,
+        IHttpBodySource source,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        var result = SendWithConnectionStatus(request, address, length, source, limit, sink, token);
+        if (result.IsFailure && result.Error == "http.connection_failed")
+            return Result<StreamedResponse,string>.Failure("http.transport_failure");
+        if (result.IsFailure && result.Error == "http.connect_timeout")
+            return Result<StreamedResponse,string>.Failure("http.timeout");
+        return result;
+    }
+
+    /// <summary>Distinguish TCP connection failures from failures after a connection was established.
+    /// Callers can decide whether an alternate origin is permitted before any TLS or HTTP exchange.</summary>
+    public static Result<StreamedResponse,string> SendWithConnectionStatus(ClientRequest request,
+        int address,
+        int length,
+        IHttpBodySource source,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        if (!string.StartsWith(request.origin, "https://") || address <= 0 || address > 4294967295 ||
+            limit < 0 || limit > 1099511627776)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+        var endpoint = ClientRoute.HttpsEndpoint(request.origin, address);
+        if (endpoint.port == 0)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+        return Exchange(request, endpoint, true, length, source, true, limit, sink, token);
+    }
+
+    private static Result<StreamedResponse,string> Exchange(ClientRequest request,
+        ClientEndpoint endpoint,
+        bool encrypted,
+        int length,
+        IHttpBodySource source,
+        bool streaming,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
+        var head = ClientRequestHead.BuildSized(request, endpoint, length, streaming);
         if (head.IsFailure)
             return Result<StreamedResponse,string>.Failure(head.Error);
 
@@ -63,10 +114,16 @@ public Class HttpClient {
         var opened = Tcp.Connect(endpoint.address, endpoint.port, deadline.deadline, token);
         if (opened.outcome == TcpOutcome.Cancelled)
             return Result<StreamedResponse,string>.Cancelled("http.cancelled");
-        if (opened.outcome == TcpOutcome.TimedOut)
+        if (opened.outcome == TcpOutcome.TimedOut) {
+            if (streaming)
+                return Result<StreamedResponse,string>.Failure("http.connect_timeout");
             return Result<StreamedResponse,string>.Failure("http.timeout");
-        if (opened.outcome != TcpOutcome.Success)
+        }
+        if (opened.outcome != TcpOutcome.Success) {
+            if (streaming)
+                return Result<StreamedResponse,string>.Failure("http.connection_failed");
             return Result<StreamedResponse,string>.Failure("http.transport_failure");
+        }
 
         var stream = new ClientConnection(opened.handle, deadline.deadline);
 
@@ -84,8 +141,17 @@ public Class HttpClient {
             }
 
             var sent = stream.Write(head.Value, token);
-            if (sent.IsSuccess && request.body.Length != 0)
-                sent = stream.Write(request.body, token);
+            int offset = 0;
+            while (sent.IsSuccess && offset < length) {
+                int count = length - offset;
+                if (count > 65536)
+                    count = 65536;
+                var chunk = try source.Read(offset, count, token);
+                if (chunk.Length == 0 || chunk.Length > count)
+                    return Result<StreamedResponse,string>.Failure("http.invalid_body_chunk");
+                sent = stream.Write(chunk, token);
+                offset = offset + chunk.Length;
+            }
             if (sent.IsCancelled)
                 return Result<StreamedResponse,string>.Cancelled(sent.Error);
             if (sent.IsFailure)

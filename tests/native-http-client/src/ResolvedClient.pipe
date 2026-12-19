@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+/// <summary>Use a fixed loopback route and verify the certificate against the requested DNS origin.</summary>
+public Class ResolvedClient {
+    public static Result<void,string> Run(Array<string> args, CancellationToken token) {
+        var trust = try File.ReadBytes(args.At(0), 65536, token);
+        var request = new ClientRequest { origin = args.At(1) };
+        request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
+        var source = new MemoryBodySource(ByteBuffer.Empty());
+        var sink = new MemoryBodySink();
+        var result = try HttpClient.SendResolved(request, 2130706433, 0, source, 65536, sink, token);
+        if (result.status != 200 || sink.Bytes().Length == 0)
+            return Result<void,string>.Failure("unexpected response");
+        return Result<void,string>.Success();
+    }
+}
