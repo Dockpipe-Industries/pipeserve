@@ -5,11 +5,14 @@ import PipeLang.Networking;
 import PipeLang.Tls;
 import PipeServe.Client;
 
-/// <summary>Makes bounded HTTP requests to validated loopback origins over TCP or TLS.</summary>
+/// <summary>Send bounded HTTP requests over loopback or an explicitly resolved HTTPS route.</summary>
 public Class HttpClient {
     public const int MaximumStreamBytes = 10485760;
 
     /// <summary>Sends a request and buffers the response body up to the request limit.</summary>
+    /// <param name="request">HTTP request including its origin and headers.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
+    /// <returns>The response headers and bounded body or a transport error.</returns>
     /// <remarks>The request timeout covers connect, TLS negotiation, request writes, and response reads.</remarks>
     public static Result<ClientResponse,string> Send(ClientRequest request, CancellationToken token) {
         if (request.maxResponseBytes < 0 || request.maxResponseBytes > ClientRequestPolicy.MaximumBodyBytes)
@@ -26,10 +29,13 @@ public Class HttpClient {
     }
 
     /// <summary>Sends a request and delivers the response body to the sink in order.</summary>
+    /// <param name="request">HTTP request including its origin and headers.</param>
     /// <param name="limit">The maximum response body size in bytes, up to MaximumStreamBytes.</param>
     /// <param name="sink">The consumer of response body chunks.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
     /// <returns>The response status, headers, and body byte count on success.</returns>
-    /// <remarks>The request timeout covers the network exchange. The sink may have consumed part of the body if a later read or write fails or is cancelled.</remarks>
+    /// <remarks>The request timeout covers the network exchange. The sink may have consumed part of the body if a
+    /// later read or write fails or is cancelled.</remarks>
     public static Result<StreamedResponse,string> SendStream(ClientRequest request,
         int limit,
         IHttpBodySink sink,
@@ -50,9 +56,17 @@ public Class HttpClient {
             new MemoryBodySource(request.body), false, limit, sink, token);
     }
 
-    /// <summary>Send a bounded file body to an explicitly resolved HTTPS authority.
-    /// The resolver supplies only the IPv4 route. Host, SNI and certificate identity
-    /// are derived from the same validated request origin. Redirects are never followed.</summary>
+    /// <summary>Send a bounded file body to an explicitly resolved HTTPS authority. The resolver supplies only the
+    /// IPv4 route. Host, SNI and certificate identity are derived from the same validated request origin. Redirects
+    /// are never followed.</summary>
+    /// <param name="request">HTTP request including its origin and headers.</param>
+    /// <param name="address">Resolved IPv4 connection address.</param>
+    /// <param name="length">Declared body length in bytes.</param>
+    /// <param name="source">Provider of ordered request body blocks.</param>
+    /// <param name="limit">Maximum response body length in bytes.</param>
+    /// <param name="sink">Consumer of ordered response body blocks.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
+    /// <returns>The exchange result for the supplied route and original origin.</returns>
     public static Result<StreamedResponse,string> SendResolved(ClientRequest request,
         int address,
         int length,
@@ -68,8 +82,16 @@ public Class HttpClient {
         return result;
     }
 
-    /// <summary>Distinguish TCP connection failures from failures after a connection was established.
-    /// Callers can decide whether an alternate origin is permitted before any TLS or HTTP exchange.</summary>
+    /// <summary>Distinguish TCP connection failures from failures after a connection was established. Callers can
+    /// decide whether an alternate origin is permitted before any TLS or HTTP exchange.</summary>
+    /// <param name="request">HTTP request including its origin and headers.</param>
+    /// <param name="address">Resolved IPv4 connection address.</param>
+    /// <param name="length">Declared body length in bytes.</param>
+    /// <param name="source">Provider of ordered request body blocks.</param>
+    /// <param name="limit">Maximum response body length in bytes.</param>
+    /// <param name="sink">Consumer of ordered response body blocks.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
+    /// <returns>The response and connection outcome for retry decisions.</returns>
     public static Result<StreamedResponse,string> SendWithConnectionStatus(ClientRequest request,
         int address,
         int length,
@@ -80,12 +102,15 @@ public Class HttpClient {
         if (!string.StartsWith(request.origin, "https://") || address <= 0 || address > 4294967295 ||
             limit < 0 || limit > 1099511627776)
             return Result<StreamedResponse,string>.Failure("http.invalid_request");
+
         var endpoint = ClientRoute.HttpsEndpoint(request.origin, address);
         if (endpoint.port == 0)
             return Result<StreamedResponse,string>.Failure("http.invalid_request");
         return Exchange(request, endpoint, true, length, source, true, limit, sink, token);
     }
 
+    /// <summary>Exchange a single request within the connection deadline and release the transport on
+    /// exit.</summary>
     private static Result<StreamedResponse,string> Exchange(ClientRequest request,
         ClientEndpoint endpoint,
         bool encrypted,
@@ -97,6 +122,7 @@ public Class HttpClient {
         CancellationToken token) {
         if (token.IsCancellationRequested)
             return Result<StreamedResponse,string>.Cancelled("http.cancelled");
+
         var head = ClientRequestHead.BuildSized(request, endpoint, length, streaming);
         if (head.IsFailure)
             return Result<StreamedResponse,string>.Failure(head.Error);

@@ -6,10 +6,14 @@ import PipeLang.Native;
 /// <summary>Resolve a selected hostname outside the HTTP deadline with a bounded platform lookup.</summary>
 public Class ClientRoute {
     /// <summary>Keep an explicit HTTPS port in Host and signing, and use only the DNS name for TLS.</summary>
+    /// <param name="origin">Request origin including its scheme.</param>
+    /// <param name="address">Resolved IPv4 connection address.</param>
+    /// <returns>A TLS endpoint retaining the original host name.</returns>
     public static ClientEndpoint HttpsEndpoint(string origin, int address) {
         int size = string.Utf8Length(origin);
         if (!string.StartsWith(origin, "https://") || size <= 8 || size > 267)
             return ClientEndpoint("", "", 0, 0);
+
         int separator = string.Utf8IndexOf(origin, ":", 8);
         int length = size - 8;
         int port = 443;
@@ -18,6 +22,7 @@ public Class ClientRoute {
             if (separator + 1 == size || size - separator > 6 || string.ByteAtOr(origin, separator + 1, -1) == 48)
                 return ClientEndpoint("", "", 0, 0);
             port = 0;
+
             for (int cursor = separator + 1; cursor < size; cursor = cursor + 1) {
                 int digit = string.ByteAtOr(origin, cursor, -1) - 48;
                 if (digit < 0 || digit > 9)
@@ -29,9 +34,11 @@ public Class ClientRoute {
         }
         if (length < 1 || length > 253)
             return ClientEndpoint("", "", 0, 0);
+
         string name = string.Utf8Slice(origin, 8, length);
         int label = 0;
         bool letter = false;
+
         for (int index = 0; index < length; index = index + 1) {
             int code = string.ByteAtOr(name, index, -1);
             if (code == 46) {
@@ -53,9 +60,14 @@ public Class ClientRoute {
         return ClientEndpoint(string.Utf8Slice(origin, 8, size - 8), name, address, port);
     }
 
+    /// <summary>Resolve the connection address independently of the TLS and HTTP host name.</summary>
+    /// <param name="host">Host name used for the connection.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
+    /// <returns>The selected IPv4 route or a resolution error.</returns>
     public static Result<int,string> Resolve(string host, CancellationToken token) {
         if (host == "" || string.StartsWith(host, "-") || string.Utf8Length(host) > 253)
             return Result<int,string>.Failure("http.invalid_host");
+
         var query = Native.Call("resolve_ipv4", NativePacket(5000, ByteBuffer.FromUtf8(host)), 0, token);
         if (query.IsCancelled)
             return Result<int,string>.Cancelled("http.cancelled");

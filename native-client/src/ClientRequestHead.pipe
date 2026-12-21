@@ -6,8 +6,11 @@ import PipeServe.Client;
 /// <summary>Serializes the HTTP/1.1 request head after validating fields that affect wire
 /// framing.</summary>
 public Class ClientRequestHead {
-    /// <summary>Parses an origin already admitted by ClientOriginPolicy. The TLS flag selects the
-    /// scheme prefix length.</summary>
+    /// <summary>Parses an origin already admitted by ClientOriginPolicy. The TLS flag selects the scheme prefix
+    /// length.</summary>
+    /// <param name="origin">Request origin including its scheme.</param>
+    /// <param name="tls">Whether the origin uses the HTTPS scheme.</param>
+    /// <returns>The parsed host, port and scheme.</returns>
     public static pure ClientEndpoint Endpoint(string origin, bool tls) {
         int start = 7;
         if (tls)
@@ -38,13 +41,20 @@ public Class ClientRequestHead {
         return ClientEndpoint(authority, ip, address * 256 + octet, port);
     }
 
-    /// <summary>Returns the validated start line and headers, including transport-owned framing
-    /// fields.</summary>
+    /// <summary>Returns the validated start line and headers, including transport-owned framing fields.</summary>
+    /// <param name="request">HTTP request including its origin and headers.</param>
+    /// <param name="endpoint">Parsed HTTP endpoint.</param>
+    /// <returns>The encoded HTTP request head or a validation error.</returns>
     public static Result<ByteBuffer,string> Build(ClientRequest request, ClientEndpoint endpoint) {
         return BuildSized(request, endpoint, request.body.Length, false);
     }
 
     /// <summary>Frame a bounded external body without materializing it in a ByteBuffer.</summary>
+    /// <param name="request">HTTP request including its origin and headers.</param>
+    /// <param name="endpoint">Parsed HTTP endpoint.</param>
+    /// <param name="length">Declared body length in bytes.</param>
+    /// <param name="streaming">Whether the request body is supplied separately from the buffered request.</param>
+    /// <returns>A request head with the supplied body length.</returns>
     public static Result<ByteBuffer,string> BuildSized(ClientRequest request,
         ClientEndpoint endpoint,
         int length,
@@ -84,6 +94,7 @@ public Class ClientRequestHead {
         if (length != 0 || request.method == "POST" || request.method == "PUT" || request.method == "PATCH")
             bytes.Append(ByteBuffer.FromUtf8("Content-Length: " + string.FromInt(length) + "\r\n"));
         bytes.Append(ByteBuffer.FromUtf8("\r\n"));
+
         return Result<ByteBuffer,string>.Success(bytes);
     }
 
@@ -99,8 +110,9 @@ public Class ClientRequestHead {
         return true;
     }
 
-    /// <summary>Checks whether a nonempty string is an HTTP token suitable for a method or header
-    /// name.</summary>
+    /// <summary>Checks whether a nonempty string is an HTTP token suitable for a method or header name.</summary>
+    /// <param name="text">Text to inspect.</param>
+    /// <returns>True for a nonempty HTTP token.</returns>
     public static pure bool IsToken(string text) {
         var bytes = ByteBuffer.FromUtf8(text);
         if (bytes.Length == 0)
@@ -128,8 +140,9 @@ public Class ClientRequestHead {
         return true;
     }
 
-    /// <summary>Folds ASCII letters for case-insensitive header comparisons while preserving other
-    /// bytes.</summary>
+    /// <summary>Folds ASCII letters for case-insensitive header comparisons while preserving other bytes.</summary>
+    /// <param name="text">Text to inspect.</param>
+    /// <returns>The text with ASCII capitals folded to lowercase.</returns>
     public static pure string LowerAscii(string text) {
         var lower = ByteBuffer.Empty();
 
@@ -143,8 +156,11 @@ public Class ClientRequestHead {
         return lower.DecodeUtf8();
     }
 
-    /// <summary>Accepts horizontal tabs and visible bytes. ASCII-only callers also reject bytes
-    /// outside ASCII.</summary>
+    /// <summary>Accepts horizontal tabs and visible bytes. ASCII-only callers also reject bytes outside
+    /// ASCII.</summary>
+    /// <param name="bytes">Header bytes to validate.</param>
+    /// <param name="asciiOnly">Whether to reject non-ASCII header bytes.</param>
+    /// <returns>True if the header value meets the requested character policy.</returns>
     public static pure bool ValidHeaderValue(ByteBuffer bytes, bool asciiOnly) {
         foreach (uint32 byte in bytes) {
             if (byte != 9u && (byte < 32u || byte == 127u || (asciiOnly && byte > 127u)))

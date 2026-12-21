@@ -6,6 +6,9 @@ import PipeServe.Client.Native;
 
 /// <summary>Use a fixed loopback route and verify the certificate against the requested DNS origin.</summary>
 public Class ResolvedClient {
+    /// <summary>Exercise a resolved HTTP route with the original host identity.</summary>
+    /// <param name="args">Ordered command arguments.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
     public static Result<void,string> Run(Array<string> args, CancellationToken token) {
         var trust = try File.ReadBytes(args.At(0), 65536, token);
         var request = new ClientRequest { origin = args.At(1) };
