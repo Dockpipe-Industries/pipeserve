@@ -20,8 +20,11 @@ and an explicit target.
 
 ## TLS listener
 
-Import `PipeServe.Hosting.Native` and call `TlsHost.Open(address, port,
-credentials, keyExchange, application, allowedFingerprints, cancellation)`.
+Import `PipeServe.Hosting.Native`. For a service that publishes readiness,
+use `await TlsHost.OpenAsync(address, port, credentials, keyExchange,
+application, allowedFingerprints, cancellation)`. Check the result before
+publishing the port. The caller owns the returned host and closes it after
+the last connection operation completes.
 Use `PipeLang.Tls.TlsCredentials` for the trust roots, certificate chain and
 private key as bounded PEM bytes. The address is an IPv4 integer in network
 notation. Address `2130706433` binds to loopback and port `0` requests an
@@ -54,7 +57,9 @@ a 30-second monotonic deadline starts before TCP accept and carries through
 handshake, request, response and TLS shutdown. Separate 5-second handshake,
 15-second request and 100-millisecond shutdown budgets remain part of the
 CMake compatibility path. The listener checks PEM byte bounds before binding.
-The SDK provider validates the key and certificate at handshake time.
+`OpenAsync` asks the selected TLS provider to prepare the server identity
+before opening a socket. Cancellation or a rejected key leaves no listener.
+The synchronous `Open` entry defers provider validation to the handshake.
 The compatibility listener also validates credentials before readiness.
 
 The [installed dispatch fixture](../tests/native-host/src/HostContract.pipe)

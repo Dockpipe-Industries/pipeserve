@@ -8,21 +8,60 @@ import PipeServe.Client.Native;
 /// <summary>Checks in-flight cancellation, pre-cancelled requests, and recovery without retained
 /// sockets.</summary>
 public Class CancelledClient {
+    /// <summary>Checks cancellation and recovery through the blocking client.</summary>
+    /// <param name="token">Cancelled by the driver after the peer receives the request.</param>
+    /// <returns>Zero after recovery or a fixture error.</returns>
     public static Result<int,string> Run(CancellationToken token) {
-        var bytes = try File.ReadBytes("origin", ClientOriginPolicy.MaximumBytes, token);
-        var request = new ClientRequest { origin = bytes.DecodeUtf8(), target = "/cancel" };
+        var request = try Prepare(token);
         var response = HttpClient.Send(request, token);
-        if (!response.IsCancelled)
-            return Result<int,string>.Failure("expected in-flight cancellation");
-        if (response.Error != "http.cancelled" || Tcp.OpenCount().count != 0)
-            return Result<int,string>.Failure("cancelled HTTP request retained an owned socket");
+        try CheckCancellation(response);
 
         var alreadyCancelled = HttpClient.Send(request, token);
-        if (!alreadyCancelled.IsCancelled || Tcp.OpenCount().count != 0)
-            return Result<int,string>.Failure("pre-cancelled HTTP request touched the transport");
+        try CheckPreCancelled(alreadyCancelled);
 
         var recovery = new ClientRequest { origin = request.origin, target = "/missing" };
-        var recovered = HttpClient.Send(recovery, CancellationToken.None);
+        return CheckRecovery(HttpClient.Send(recovery, CancellationToken.None));
+    }
+
+    /// <summary>Checks socket cleanup after cancelling an awaited exchange.</summary>
+    /// <param name="token">Cancelled by the driver after the peer receives the request.</param>
+    /// <returns>Zero after recovery or a fixture error.</returns>
+    public static async Task<Result<int,string>> RunAsync(CancellationToken token) {
+        var request = try Prepare(token);
+        var response = await HttpClient.SendAsync(request, token);
+        try CheckCancellation(response);
+
+        var alreadyCancelled = await HttpClient.SendAsync(request, token);
+        try CheckPreCancelled(alreadyCancelled);
+
+        var recovery = new ClientRequest { origin = request.origin, target = "/missing" };
+        var recovered = await HttpClient.SendAsync(recovery, CancellationToken.None);
+        return CheckRecovery(recovered);
+    }
+
+    private static Result<ClientRequest,string> Prepare(CancellationToken token) {
+        var bytes = try File.ReadBytes("origin", ClientOriginPolicy.MaximumBytes, token);
+        var request = new ClientRequest { origin = bytes.DecodeUtf8(), target = "/cancel" };
+        return Result<ClientRequest,string>.Success(request);
+    }
+
+    private static Result<void,string> CheckCancellation(Result<ClientResponse,string> response) {
+        if (!response.IsCancelled)
+            return Result<void,string>.Failure("expected in-flight cancellation");
+        if (response.Error != "http.cancelled" || Tcp.OpenCount().count != 0)
+            return Result<void,string>.Failure("cancelled HTTP request retained an owned socket");
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> CheckPreCancelled(Result<ClientResponse,string> response) {
+        if (!response.IsCancelled || Tcp.OpenCount().count != 0)
+            return Result<void,string>.Failure("pre-cancelled HTTP request touched the transport");
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<int,string> CheckRecovery(Result<ClientResponse,string> recovered) {
         if (!recovered.IsSuccess || recovered.Value.status != 404 || Tcp.OpenCount().count != 0)
             return Result<int,string>.Failure("HTTP client did not recover after cancellation");
 

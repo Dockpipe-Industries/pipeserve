@@ -6,6 +6,12 @@ module PipeServe.Build;
 public Class ClientBuild {
     /// <summary>Builds the native client fixtures and runs the requested qualification against the
     /// package directory.</summary>
+    /// <param name="inputs">Verified SDK, provider and repository paths.</param>
+    /// <param name="packageRoot">Installed client prefix.</param>
+    /// <param name="work">Private scratch directory for this run.</param>
+    /// <param name="operation">Installation or requested qualification mode.</param>
+    /// <param name="token">Cancels compilation and fixture execution.</param>
+    /// <returns>Success, cancellation or the first build or contract error.</returns>
     public static Result<void,string> Compile(BuildInputs inputs,
         string packageRoot,
         string work,
@@ -19,6 +25,22 @@ public Class ClientBuild {
             foreach (string name in fixtures)
                 try CompileClientFixture(inputs, references, work, name, token);
             try Qualify(inputs, work, operation, token);
+
+            // Each peer publishes readiness files relative to its working directory.
+            string awaited = work + "/awaited";
+            try Command.Execute("/usr/bin/mkdir", ["--", awaited], work, 3000, token);
+            Array<string> clients = ["ClientContract", "CancelledClient", "WireRequest"];
+            foreach (string name in clients) {
+                try FixtureBuild.CompileEntry(inputs, references, awaited, inputs.repository + "/tests/native-http-client",
+                    "NativeHttpClientProof", name, "RunAsync", inputs.providerDirectory + "/native.json",
+                    inputs.providerDigest, token);
+            }
+
+            Array<string> peers = ["ClientPeer", "CancellationDriver", "StreamingPeer"];
+            foreach (string name in peers)
+                try Command.Execute("/usr/bin/install", ["-m", "0755", "--", work + "/" + name, awaited], work, 3000, token);
+
+            try Qualify(inputs, awaited, operation, token);
         }
 
         return Result<void,string>.Success();
@@ -52,6 +74,11 @@ public Class ClientBuild {
 
     /// <summary>Writes checksum-pinned source references pointing at the installed client
     /// libraries.</summary>
+    /// <param name="inputs">Verified SDK and repository paths.</param>
+    /// <param name="packageRoot">Installed client prefix.</param>
+    /// <param name="references">Manifest destination.</param>
+    /// <param name="token">Cancels verification or writing.</param>
+    /// <returns>Manifest path, cancellation or a verification or write error.</returns>
     public static Result<string,string> WriteReferences(BuildInputs inputs,
         string packageRoot,
         string references,
@@ -71,6 +98,13 @@ public Class ClientBuild {
         return Result<string,string>.Success(references);
     }
 
+    /// <summary>Builds a named client fixture with the installed provider.</summary>
+    /// <param name="inputs">Verified SDK and provider paths.</param>
+    /// <param name="references">Source library manifest path.</param>
+    /// <param name="work">Private output directory.</param>
+    /// <param name="name">Fixture class and executable basename.</param>
+    /// <param name="token">Cancels compilation.</param>
+    /// <returns>Compiler outcome for the fixture.</returns>
     public static Result<void,string> CompileClientFixture(BuildInputs inputs,
         string references,
         string work,

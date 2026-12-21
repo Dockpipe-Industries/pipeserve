@@ -28,6 +28,20 @@ public Class HttpClient {
         return Result<ClientResponse,string>.Success(ClientResponse(response.Value.status, response.Value.headers, sink.Bytes()));
     }
 
+    /// <summary>Awaits a complete bounded loopback response under the request deadline.</summary>
+    /// <param name="request">HTTP request and maximum buffered response length.</param>
+    /// <param name="token">Cancels transport and response processing.</param>
+    /// <returns>Final response metadata and body, cancellation or the first exchange error.</returns>
+    public static async Task<Result<ClientResponse,string>> SendAsync(ClientRequest request,
+        CancellationToken token) {
+        if (request.maxResponseBytes < 0 || request.maxResponseBytes > ClientRequestPolicy.MaximumBodyBytes)
+            return Result<ClientResponse,string>.Failure("http.invalid_request");
+
+        var sink = new MemoryBodySink();
+        var response = try await SendStreamAsync(request, request.maxResponseBytes, sink, token);
+        return Result<ClientResponse,string>.Success(ClientResponse(response.status, response.headers, sink.Bytes()));
+    }
+
     /// <summary>Sends a request and delivers the response body to the sink in order.</summary>
     /// <param name="request">HTTP request including its origin and headers.</param>
     /// <param name="limit">The maximum response body size in bytes, up to MaximumStreamBytes.</param>
@@ -54,6 +68,99 @@ public Class HttpClient {
         var endpoint = ClientRequestHead.Endpoint(request.origin, encrypted);
         return Exchange(request, endpoint, encrypted, request.body.Length,
             new MemoryBodySource(request.body), false, limit, sink, token);
+    }
+
+    /// <summary>Streams one loopback response without blocking the application thread.</summary>
+    /// <param name="request">Buffered request with an HTTP or HTTPS loopback origin.</param>
+    /// <param name="limit">Maximum decoded body length in bytes.</param>
+    /// <param name="sink">Receives fragments in order and may observe partial progress on failure.</param>
+    /// <param name="token">Cancels the exchange and response processing.</param>
+    /// <returns>Final headers and byte count, a cancellation or a transport error.</returns>
+    /// <remarks>One absolute deadline covers connect, TLS negotiation, writes and reads.</remarks>
+    public static async Task<Result<StreamedResponse,string>> SendStreamAsync(ClientRequest request,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        if (limit < 0 || limit > MaximumStreamBytes)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+        if (token.IsCancellationRequested)
+            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
+
+        var origins = new ClientOriginPolicy();
+        var scheme = origins.Classify(request.origin);
+        if (scheme == ClientOrigin.Invalid)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+
+        bool encrypted = scheme == ClientOrigin.Https;
+        var endpoint = ClientRequestHead.Endpoint(request.origin, encrypted);
+        var head = try Prepare(request, endpoint, encrypted, request.body.Length, false);
+        var deadline = Tcp.DeadlineAfter(request.timeoutMilliseconds);
+        if (deadline.outcome != TcpOutcome.Success)
+            return Result<StreamedResponse,string>.Failure("http.invalid_request");
+
+        var opened = await Tcp.ConnectAsync(endpoint.address, endpoint.port, deadline.deadline, token);
+        int handle = try ConnectedHandle(opened, false);
+        var stream = new ClientConnection(handle, deadline.deadline);
+
+        try {
+            if (encrypted) {
+                var tls = request.tls;
+                var exchange = TlsKeyExchange.Compatible;
+                if (tls.requireHybridKeyExchange)
+                    exchange = TlsKeyExchange.RequireX25519MLKEM768;
+
+                var credentials = TlsCredentials(tls.authorityPem, tls.certificatePem, tls.privateKeyPem);
+                var upgrade = await stream.UpgradeAsync(endpoint.ip, credentials, exchange, token);
+                try upgrade;
+            }
+
+            var sent = await stream.WriteAsync(head, token);
+            try sent;
+            if (request.body.Length > 0) {
+                var body = await stream.WriteAsync(request.body, token);
+                try body;
+            }
+
+            var receiver = new ClientResponseReader(stream);
+            var response = await receiver.ReceiveAsync(request.method, limit, sink, token);
+            return response;
+        } finally {
+            stream.Release();
+        }
+    }
+
+    /// <summary>Validates framing and client identity before any socket is opened.</summary>
+    private static Result<ByteBuffer,string> Prepare(ClientRequest request,
+        ClientEndpoint endpoint,
+        bool encrypted,
+        int length,
+        bool streaming) {
+        var head = try ClientRequestHead.BuildSized(request, endpoint, length, streaming);
+        var policy = new ClientRequestPolicy();
+        var tls = request.tls;
+        if (!policy.AllowsIdentity(encrypted, tls.requireHybridKeyExchange, tls.authorityPem.Length,
+            tls.certificatePem.Length, tls.privateKeyPem.Length))
+            return Result<ByteBuffer,string>.Failure("http.invalid_tls_configuration");
+
+        return Result<ByteBuffer,string>.Success(head);
+    }
+
+    /// <summary>Maps TCP connection outcomes consistently for synchronous and awaited exchanges.</summary>
+    private static Result<int,string> ConnectedHandle(TcpResult opened, bool streaming) {
+        if (opened.outcome == TcpOutcome.Cancelled)
+            return Result<int,string>.Cancelled("http.cancelled");
+        if (opened.outcome == TcpOutcome.TimedOut) {
+            if (streaming)
+                return Result<int,string>.Failure("http.connect_timeout");
+            return Result<int,string>.Failure("http.timeout");
+        }
+        if (opened.outcome != TcpOutcome.Success) {
+            if (streaming)
+                return Result<int,string>.Failure("http.connection_failed");
+            return Result<int,string>.Failure("http.transport_failure");
+        }
+
+        return Result<int,string>.Success(opened.handle);
     }
 
     /// <summary>Send a bounded file body to an explicitly resolved HTTPS authority. The resolver supplies only the
@@ -123,35 +230,15 @@ public Class HttpClient {
         if (token.IsCancellationRequested)
             return Result<StreamedResponse,string>.Cancelled("http.cancelled");
 
-        var head = ClientRequestHead.BuildSized(request, endpoint, length, streaming);
-        if (head.IsFailure)
-            return Result<StreamedResponse,string>.Failure(head.Error);
-
-        var policy = new ClientRequestPolicy();
+        var head = try Prepare(request, endpoint, encrypted, length, streaming);
         var tls = request.tls;
-        if (!policy.AllowsIdentity(encrypted, tls.requireHybridKeyExchange, tls.authorityPem.Length,
-                                   tls.certificatePem.Length, tls.privateKeyPem.Length))
-            return Result<StreamedResponse,string>.Failure("http.invalid_tls_configuration");
-
         var deadline = Tcp.DeadlineAfter(request.timeoutMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
             return Result<StreamedResponse,string>.Failure("http.invalid_request");
 
         var opened = Tcp.Connect(endpoint.address, endpoint.port, deadline.deadline, token);
-        if (opened.outcome == TcpOutcome.Cancelled)
-            return Result<StreamedResponse,string>.Cancelled("http.cancelled");
-        if (opened.outcome == TcpOutcome.TimedOut) {
-            if (streaming)
-                return Result<StreamedResponse,string>.Failure("http.connect_timeout");
-            return Result<StreamedResponse,string>.Failure("http.timeout");
-        }
-        if (opened.outcome != TcpOutcome.Success) {
-            if (streaming)
-                return Result<StreamedResponse,string>.Failure("http.connection_failed");
-            return Result<StreamedResponse,string>.Failure("http.transport_failure");
-        }
-
-        var stream = new ClientConnection(opened.handle, deadline.deadline);
+        int handle = try ConnectedHandle(opened, streaming);
+        var stream = new ClientConnection(handle, deadline.deadline);
 
         try {
             if (encrypted) {
@@ -166,7 +253,7 @@ public Class HttpClient {
                     return Result<StreamedResponse,string>.Failure(secured.Error);
             }
 
-            var sent = stream.Write(head.Value, token);
+            var sent = stream.Write(head, token);
             int offset = 0;
             while (sent.IsSuccess && offset < length) {
                 int count = length - offset;

@@ -8,11 +8,49 @@ import PipeServe.Client.Native;
 /// <summary>Checks public client outcomes against scripted responses from the qualification
 /// peers.</summary>
 public Class ClientContract {
-    /// <summary>Runs the selected success or failure scenario and checks the public status, body,
-    /// or stable error code.</summary>
-    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+    /// <summary>Checks the blocking client, including reuse after a response timeout.</summary>
+    /// <param name="arguments">Scenario, origin, target and optional TLS identity paths.</param>
+    /// <param name="token">Cancels fixture reads and client operations.</param>
+    /// <returns>Observed status, zero for an expected rejection, cancellation or a contract error.</returns>
+    public static Result<int,string> Run(Array<string> arguments,
+        CancellationToken token) {
+        var request = try Prepare(arguments, token);
+        int sockets = Tcp.OpenCount().count;
+        var response = HttpClient.Send(request, token);
+        int status = try Check(arguments.At(0), response, sockets);
+
+        if (arguments.At(0) == "timeout") {
+            var recovery = new ClientRequest { origin = request.origin, target = "/missing" };
+            try CheckRecovery(HttpClient.Send(recovery, token), sockets);
+        }
+
+        return Result<int,string>.Success(status);
+    }
+
+    /// <summary>Applies the same wire and socket assertions to awaited requests.</summary>
+    /// <param name="arguments">Scenario, origin, target and optional TLS identity paths.</param>
+    /// <param name="token">Cancels fixture reads and client operations.</param>
+    /// <returns>Observed status, zero for an expected rejection, cancellation or a contract error.</returns>
+    public static async Task<Result<int,string>> RunAsync(Array<string> arguments,
+        CancellationToken token) {
+        var request = try Prepare(arguments, token);
+        int sockets = Tcp.OpenCount().count;
+        var response = await HttpClient.SendAsync(request, token);
+        int status = try Check(arguments.At(0), response, sockets);
+
+        if (arguments.At(0) == "timeout") {
+            var recovery = new ClientRequest { origin = request.origin, target = "/missing" };
+            var recovered = await HttpClient.SendAsync(recovery, token);
+            try CheckRecovery(recovered, sockets);
+        }
+
+        return Result<int,string>.Success(status);
+    }
+
+    private static Result<ClientRequest,string> Prepare(Array<string> arguments,
+        CancellationToken token) {
         if (arguments.Length < 3)
-            return Result<int,string>.Failure("expected scenario, origin and target");
+            return Result<ClientRequest,string>.Failure("expected scenario, origin and target");
 
         string action = arguments.At(0);
         string origin = arguments.At(1);
@@ -56,8 +94,20 @@ public Class ClientContract {
             request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
         }
 
-        int sockets = Tcp.OpenCount().count;
-        var result = HttpClient.Send(request, token);
+        return Result<ClientRequest,string>.Success(request);
+    }
+
+    private static Result<void,string> CheckRecovery(Result<ClientResponse,string> recovered,
+        int sockets) {
+        if (!recovered.IsSuccess || recovered.Value.status != 404 || Tcp.OpenCount().count != sockets)
+            return Result<void,string>.Failure("HTTP client did not recover after its response deadline");
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<int,string> Check(string action,
+        Result<ClientResponse,string> result,
+        int sockets) {
         if (Tcp.OpenCount().count != sockets)
             return Result<int,string>.Failure("HTTP request retained an owned socket");
 
@@ -72,12 +122,6 @@ public Class ClientContract {
                 return Result<int,string>.Success(0);
             if (result.Error != expected)
                 return Result<int,string>.Failure("unexpected error: " + result.Error);
-            if (action == "timeout") {
-                var recovery = new ClientRequest { origin = origin, target = "/missing" };
-                var recovered = HttpClient.Send(recovery, token);
-                if (!recovered.IsSuccess || recovered.Value.status != 404 || Tcp.OpenCount().count != sockets)
-                    return Result<int,string>.Failure("HTTP client did not recover after its response deadline");
-            }
 
             return Result<int,string>.Success(0);
         }

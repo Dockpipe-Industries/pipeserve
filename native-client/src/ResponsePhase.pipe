@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+/// <summary>Identifies the next part of one HTTP response, including informational responses.</summary>
+public Enum ResponsePhase {
+    Status,
+    Headers,
+    FixedBody,
+    UntilClose,
+    ChunkSize,
+    ChunkBody,
+    ChunkEnding,
+    Trailers,
+    Complete
+}

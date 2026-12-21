@@ -9,9 +9,47 @@ import PipeServe.Client.Native;
 public Class WireRequest {
     /// <summary>Loads request headers, body, and optional TLS identity files, then writes buffered
     /// or streamed output according to the selected mode.</summary>
-    public static Result<int,string> Run(Array<string> arguments, CancellationToken token) {
+    /// <param name="arguments">Method, origin, target, bounds, directory and TLS paths.</param>
+    /// <param name="token">Cancels fixture I/O and transport.</param>
+    /// <returns>HTTP status, cancellation or the first fixture or client failure.</returns>
+    public static Result<int,string> Run(Array<string> arguments,
+        CancellationToken token) {
+        var request = try Prepare(arguments, token);
+        string directory = arguments.At(4);
+
+        if (arguments.At(3) == "stream") {
+            var sink = new FileBodySink(directory);
+            var response = try HttpClient.SendStream(request, HttpClient.MaximumStreamBytes, sink, token);
+            return FinishStream(directory, sink, response, token);
+        }
+
+        var buffered = try HttpClient.Send(request, token);
+        return WriteBuffered(directory, request.maxResponseBytes, buffered, token);
+    }
+
+    /// <summary>Writes the same wire artifacts using the awaited client.</summary>
+    /// <param name="arguments">Method, origin, target, bounds, directory and TLS paths.</param>
+    /// <param name="token">Cancels fixture I/O and transport.</param>
+    /// <returns>HTTP status, cancellation or the first fixture or client failure.</returns>
+    public static async Task<Result<int,string>> RunAsync(Array<string> arguments,
+        CancellationToken token) {
+        var request = try Prepare(arguments, token);
+        string directory = arguments.At(4);
+
+        if (arguments.At(3) == "stream") {
+            var sink = new FileBodySink(directory);
+            var response = try await HttpClient.SendStreamAsync(request, HttpClient.MaximumStreamBytes, sink, token);
+            return FinishStream(directory, sink, response, token);
+        }
+
+        var buffered = try await HttpClient.SendAsync(request, token);
+        return WriteBuffered(directory, request.maxResponseBytes, buffered, token);
+    }
+
+    private static Result<ClientRequest,string> Prepare(Array<string> arguments,
+        CancellationToken token) {
         if (arguments.Length != 8)
-            return Result<int,string>.Failure("invalid fixture request");
+            return Result<ClientRequest,string>.Failure("invalid fixture request");
 
         var request = new ClientRequest {
             method = arguments.At(0),
@@ -23,7 +61,7 @@ public Class WireRequest {
             request.maxRequestBytes = ClientRequestPolicy.MaximumBodyBytes;
             request.maxResponseBytes = ClientRequestPolicy.MaximumBodyBytes;
         } else if (bounds != "preview") {
-            return Result<int,string>.Failure("invalid fixture bounds");
+            return Result<ClientRequest,string>.Failure("invalid fixture bounds");
         }
 
         if (arguments.At(5) != "") {
@@ -38,19 +76,28 @@ public Class WireRequest {
         request.headers = try ReadHeaders(wireHeaders);
         request.body = try File.ReadBytes(directory + "/request.body", request.maxRequestBytes, token);
 
-        if (bounds == "stream") {
-            // The separate stream limit governs this call, even above the buffered ceiling.
+        // The separate stream limit governs this call, even above the buffered ceiling.
+        if (bounds == "stream")
             request.maxResponseBytes = HttpClient.MaximumStreamBytes;
-            var sink = new FileBodySink(directory);
-            var streamed = try HttpClient.SendStream(request, HttpClient.MaximumStreamBytes, sink, token);
-            try sink.Finish(token);
-            try WriteHeaders(directory, streamed.headers, token);
-            return Result<int,string>.Success(streamed.status);
-        }
 
-        var response = try HttpClient.Send(request, token);
+        return Result<ClientRequest,string>.Success(request);
+    }
+
+    private static Result<int,string> FinishStream(string directory,
+        FileBodySink sink,
+        StreamedResponse response,
+        CancellationToken token) {
+        try sink.Finish(token);
         try WriteHeaders(directory, response.headers, token);
-        try File.WriteBytesAtomic(directory + "/response.body", response.body, request.maxResponseBytes, token);
+        return Result<int,string>.Success(response.status);
+    }
+
+    private static Result<int,string> WriteBuffered(string directory,
+        int maximumBytes,
+        ClientResponse response,
+        CancellationToken token) {
+        try WriteHeaders(directory, response.headers, token);
+        try File.WriteBytesAtomic(directory + "/response.body", response.body, maximumBytes, token);
         return Result<int,string>.Success(response.status);
     }
 

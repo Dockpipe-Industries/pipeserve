@@ -3,280 +3,299 @@ module PipeServe.Client.Native;
 
 import PipeServe.Client;
 
-/// <summary>Parses one HTTP response and retains bytes read ahead across status lines, headers,
-/// and the body.</summary>
+/// <summary>Consumes one response, including informational heads, framing and trailers.</summary>
 public Class ClientResponseReader {
-    private const int BodyChunkBytes = 65536;
     private ClientConnection connection;
+    private ResponsePhase phase = ResponsePhase.Status;
     private ByteBuffer buffered = ByteBuffer.Empty();
     private ByteBuffer delimiter = ByteBuffer.FromUtf8("\r\n");
+    private int searchStart = 0;
     private int headerBytes = 0;
     private int headerCount = 0;
+    private int status = 0;
+    private List<ClientHeader> headers = List<ClientHeader>.Empty();
+    private int length = -1;
+    private bool chunked = false;
+    private int readSize = 4096;
+    private int remaining = 0;
+    private int written = 0;
 
+    /// <summary>Borrows the connection until the caller releases it after the exchange.</summary>
+    /// <param name="stream">Active connection owned by the exchange.</param>
     public ClientResponseReader(ClientConnection stream) {
         connection = stream;
     }
 
-    /// <summary>Skips informational responses and streams the final body. HEAD and bodyless
-    /// statuses finish without calling the sink.</summary>
-    public Result<StreamedResponse,string> Receive(string method, int limit, IHttpBodySink sink, CancellationToken token) {
-        var head = ReadHead(token);
-
-        while (head.IsSuccess && head.Value.status < 200) {
-            if (head.Value.status == 101)
-                return Result<StreamedResponse,string>.Failure("http.transport_failure");
-
-            head = ReadHead(token);
-        }
-
-        if (head.IsCancelled)
-            return Result<StreamedResponse,string>.Cancelled(head.Error);
-        if (head.IsFailure)
-            return Result<StreamedResponse,string>.Failure(head.Error);
-
-        int status = head.Value.status;
-        if (method == "HEAD" || status == 204 || status == 304)
-            return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, 0));
-
-        // A 205 carries no content, but its framing and trailers still have to complete.
-        if (status == 205)
-            limit = 0;
-
-        var body = TransferBody(head.Value, limit, sink, token);
-        if (body.IsCancelled)
-            return Result<StreamedResponse,string>.Cancelled(body.Error);
-        if (body.IsFailure)
-            return Result<StreamedResponse,string>.Failure(body.Error);
-
-        return Result<StreamedResponse,string>.Success(StreamedResponse(status, head.Value.headers, body.Value));
-    }
-
-    /// <summary>Parses a response head and rejects ambiguous framing before any body bytes reach
-    /// the sink.</summary>
-    private Result<ClientResponseHead,string> ReadHead(CancellationToken token) {
-        var start = ReadHeaderLine(token);
-        if (start.IsCancelled)
-            return Result<ClientResponseHead,string>.Cancelled(start.Error);
-        if (start.IsFailure)
-            return Result<ClientResponseHead,string>.Failure(start.Error);
-
-        int status = ParseStatus(start.Value);
-        if (status < 100 || status > 599)
-            return Result<ClientResponseHead,string>.Failure("http.transport_failure");
-
-        var headers = List<ClientHeader>.Empty();
-        int length = -1;
-        bool chunked = false;
-
-        while (true) {
-            var line = ReadHeaderLine(token);
-            if (line.IsCancelled)
-                return Result<ClientResponseHead,string>.Cancelled(line.Error);
-            if (line.IsFailure)
-                return Result<ClientResponseHead,string>.Failure(line.Error);
-            if (line.Value.Length == 0)
-                break;
-            if (!CountHeader())
-                return Result<ClientResponseHead,string>.Failure("http.response_header_limit");
-
-            var field = ParseHeader(line.Value);
-            if (field.IsFailure)
-                return Result<ClientResponseHead,string>.Failure(field.Error);
-            if (field.Value.name == "content-length") {
-                int candidate = ReadNumber(field.Value.value, 10, 0, field.Value.value.Length);
-                if (candidate < 0 || (length >= 0 && candidate != length))
-                    return Result<ClientResponseHead,string>.Failure("http.transport_failure");
-
-                length = candidate;
-            }
-
-            if (field.Value.name == "transfer-encoding") {
-                if (chunked || !ClientRequestHead.ValidHeaderValue(field.Value.value, true) ||
-                    ClientRequestHead.LowerAscii(field.Value.value.DecodeUtf8()) != "chunked")
-                    return Result<ClientResponseHead,string>.Failure("http.transport_failure");
-
-                chunked = true;
-            }
-
-            headers.Add(field.Value);
-        }
-
-        if (chunked && length >= 0)
-            return Result<ClientResponseHead,string>.Failure("http.transport_failure");
-
-        return Result<ClientResponseHead,string>.Success(ClientResponseHead(status, headers, length, chunked));
-    }
-
-    /// <summary>Selects the framing mode. A close-delimited body reaches completion when the
-    /// transport reports end of stream.</summary>
-    private Result<int,string> TransferBody(ClientResponseHead head, int limit, IHttpBodySink sink, CancellationToken token) {
-        if (head.chunked)
-            return TransferChunks(limit, sink, token);
-        if (head.length > limit)
-            return Result<int,string>.Failure("http.response_body_limit");
-        if (head.length >= 0)
-            return TransferExact(head.length, sink, token);
-
-        int written = 0;
-
-        while (true) {
-            if (buffered.Length > limit - written)
-                return Result<int,string>.Failure("http.response_body_limit");
-            if (buffered.Length != 0) {
-                int count = buffered.Length;
-                try AcceptBytes(count, sink, token);
-                written = written + count;
-                continue;
-            }
-
-            var data = try connection.Read(BodyChunkBytes, token);
-            if (data.Length == 0)
-                return Result<int,string>.Success(written);
-
-            buffered = data;
-        }
-    }
-
-    /// <summary>Delivers chunk payloads within the byte limit and validates trailers against the
-    /// shared header budget.</summary>
-    private Result<int,string> TransferChunks(int limit, IHttpBodySink sink, CancellationToken token) {
-        int written = 0;
-        var semicolon = ByteBuffer.FromUtf8(";");
-
-        while (true) {
-            var line = try ReadLine(1024, token);
-            int digits = line.IndexOf(semicolon, 0);
-            if (digits < 0) {
-                digits = line.Length;
-            } else {
-                if (!ClientRequestHead.ValidHeaderValue(line.Slice(digits + 1, line.Length - digits - 1), true))
-                    return Result<int,string>.Failure("http.transport_failure");
-
-                // RFC 9112 allows SP and HTAB before a chunk extension.
-                while (digits > 0 && (line.At(digits - 1) == 32u || line.At(digits - 1) == 9u))
-                    digits = digits - 1;
-            }
-
-            int length = ReadNumber(line, 16, 0, digits);
-            if (length < 0)
-                return Result<int,string>.Failure("http.transport_failure");
-            if (length > limit - written)
-                return Result<int,string>.Failure("http.response_body_limit");
-            if (length == 0)
-                break;
-
-            var accepted = try TransferExact(length, sink, token);
-            written = written + accepted;
-            try ConsumeChunkEnding(token);
-        }
-
-        while (true) {
-            var trailer = try ReadHeaderLine(token);
-            if (trailer.Length == 0)
-                return Result<int,string>.Success(written);
-            if (!CountHeader())
-                return Result<int,string>.Failure("http.response_header_limit");
-
-            var field = try ParseHeader(trailer);
-        }
-    }
-
-    /// <summary>Delivers whole reads directly and retains any bytes past the body boundary.</summary>
-    private Result<int,string> TransferExact(int length,
+    /// <summary>Delivers a bounded response to the sink in wire order under the connection deadline.</summary>
+    /// <param name="method">Request method used to recognize HEAD responses.</param>
+    /// <param name="limit">Maximum number of decoded body bytes.</param>
+    /// <param name="sink">Receives body data after framing validation.</param>
+    /// <param name="token">Cancels reads and sink writes.</param>
+    /// <returns>Final headers and byte count, or the first transport or sink error.</returns>
+    public Result<StreamedResponse,string> Receive(string method,
+        int limit,
         IHttpBodySink sink,
         CancellationToken token) {
-        int remaining = length;
-        while (remaining > 0) {
-            if (buffered.Length == 0) {
-                var data = try connection.Read(BodyChunkBytes, token);
-                int count = data.Length;
-                if (count == 0)
-                    return Result<int,string>.Failure("http.transport_failure");
+        while (phase != ResponsePhase.Complete) {
+            if (remaining > 0) {
+                // Transfer complete blocks directly while the framing boundary is known.
+                var bytesLeft = remaining;
+                while (bytesLeft > 0) {
+                    var payload = try connection.Read(65536, token);
+                    if (payload.Length == 0)
+                        return Result<StreamedResponse,string>.Failure("http.transport_failure");
 
-                if (count <= remaining) {
-                    try sink.Write(data, token);
-                    remaining = remaining - count;
-                    continue;
+                    if (payload.Length > bytesLeft) {
+                        try sink.Write(payload.Slice(0, bytesLeft), token);
+                        buffered = payload.Slice(bytesLeft, payload.Length - bytesLeft);
+                        break;
+                    }
+
+                    try sink.Write(payload, token);
+                    bytesLeft = bytesLeft - payload.Length;
                 }
 
-                buffered = data;
+                written = written + remaining;
+                remaining = 0;
+                FinishPayload();
+                if (buffered.Length > 0)
+                    try Drain(method, limit, sink, token);
+            } else {
+                var data = try connection.Read(readSize, token);
+                try Consume(data, method, limit, sink, token);
             }
-
-            int available = buffered.Length;
-            if (available > remaining)
-                available = remaining;
-
-            try AcceptBytes(available, sink, token);
-            remaining = remaining - available;
         }
 
-        return Result<int,string>.Success(length);
+        return Result<StreamedResponse,string>.Success(StreamedResponse(status, headers, written));
     }
 
-    private Result<void,string> AcceptBytes(int count, IHttpBodySink sink, CancellationToken token) {
-        try sink.Write(buffered.Slice(0, count), token);
-        buffered = buffered.Slice(count, buffered.Length - count);
-        return Result<void,string>.Success();
+    /// <summary>Awaits each transport read and feeds the same bounded framing parser as Receive.</summary>
+    /// <param name="method">Request method used to recognize HEAD responses.</param>
+    /// <param name="limit">Maximum number of decoded body bytes.</param>
+    /// <param name="sink">Receives body fragments in order.</param>
+    /// <param name="token">Cancels reads and sink writes.</param>
+    /// <returns>The final headers and body length after framing completes.</returns>
+    public async Task<Result<StreamedResponse,string>> ReceiveAsync(string method,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        while (phase != ResponsePhase.Complete) {
+            int capacity = readSize;
+            if (remaining > 0)
+                capacity = 65536;
+
+            var data = try await connection.ReadAsync(capacity, token);
+            try Consume(data, method, limit, sink, token);
+        }
+
+        return Result<StreamedResponse,string>.Success(StreamedResponse(status, headers, written));
     }
 
-    /// <summary>Consumes exactly one CRLF, including when the transport splits the pair.</summary>
-    private Result<void,string> ConsumeChunkEnding(CancellationToken token) {
-        while (buffered.Length < 2) {
-            var data = try connection.Read(4096, token);
-            if (data.Length == 0)
+    /// <summary>Drains complete lines and body fragments before requesting another transport read.</summary>
+    private Result<void,string> Consume(ByteBuffer data,
+        string method,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        if (data.Length == 0) {
+            if (phase != ResponsePhase.UntilClose)
                 return Result<void,string>.Failure("http.transport_failure");
 
-            buffered.Append(data);
+            phase = ResponsePhase.Complete;
+            return Result<void,string>.Success();
         }
 
-        if (buffered.At(0) != 13u || buffered.At(1) != 10u)
-            return Result<void,string>.Failure("http.transport_failure");
+        if (buffered.Length == 0)
+            buffered = data;
+        else
+            buffered.Append(data);
 
-        buffered = buffered.Slice(2, buffered.Length - 2);
+        return Drain(method, limit, sink, token);
+    }
+
+    private Result<void,string> Drain(string method,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        while (buffered.Length > 0 && phase != ResponsePhase.Complete) {
+            if (token.IsCancellationRequested)
+                return Result<void,string>.Cancelled("http.cancelled");
+
+            if (phase == ResponsePhase.ChunkEnding) {
+                if (buffered.Length < 2)
+                    break;
+                if (buffered.At(0) != 13u || buffered.At(1) != 10u)
+                    return Result<void,string>.Failure("http.transport_failure");
+
+                buffered = buffered.Slice(2, buffered.Length - 2);
+                phase = ResponsePhase.ChunkSize;
+            } else if (phase == ResponsePhase.ChunkBody || phase == ResponsePhase.FixedBody || phase == ResponsePhase.UntilClose) {
+                try Deliver(limit, sink, token);
+            } else {
+                int budget = ClientRequestPolicy.MaximumHeaderBytes - headerBytes;
+                if (phase == ResponsePhase.ChunkSize)
+                    budget = 1024;
+
+                int end = buffered.IndexOf(delimiter, searchStart);
+                if (end < 0) {
+                    if (buffered.Length >= budget)
+                        return Result<void,string>.Failure("http.response_header_limit");
+
+                    // The last byte may be the CR of a split line ending.
+                    searchStart = buffered.Length - 1;
+                    break;
+                }
+                if (end + 2 > budget)
+                    return Result<void,string>.Failure("http.response_header_limit");
+
+                var line = buffered.Slice(0, end);
+                buffered = buffered.Slice(end + 2, buffered.Length - end - 2);
+                searchStart = 0;
+                if (phase != ResponsePhase.ChunkSize)
+                    headerBytes = headerBytes + end + 2;
+
+                try ConsumeLine(line, method, limit);
+            }
+        }
+
         return Result<void,string>.Success();
     }
 
-    /// <summary>Charges the complete line, including its CRLF, to the response-wide header
-    /// budget.</summary>
-    private Result<ByteBuffer,string> ReadHeaderLine(CancellationToken token) {
-        var line = ReadLine(ClientRequestPolicy.MaximumHeaderBytes - headerBytes, token);
-        if (line.IsSuccess)
-            headerBytes = headerBytes + line.Value.Length + 2;
-        return line;
+    /// <summary>Forwards only payload bytes and preserves subsequent framing in the buffer.</summary>
+    private Result<void,string> Deliver(int limit, IHttpBodySink sink, CancellationToken token) {
+        int count = buffered.Length;
+        if (phase != ResponsePhase.UntilClose && count > remaining)
+            count = remaining;
+        if (count > limit - written || status == 205)
+            return Result<void,string>.Failure("http.response_body_limit");
+
+        try sink.Write(buffered.Slice(0, count), token);
+        buffered = buffered.Slice(count, buffered.Length - count);
+        written = written + count;
+
+        if (phase != ResponsePhase.UntilClose) {
+            remaining = remaining - count;
+            if (remaining == 0)
+                FinishPayload();
+        }
+
+        return Result<void,string>.Success();
     }
 
-    /// <summary>Consumes one CRLF-terminated line and leaves subsequent bytes available to the
-    /// next parser step.</summary>
-    private Result<ByteBuffer,string> ReadLine(int budget, CancellationToken token) {
-        int searchStart = 0;
-        while (true) {
-            int end = buffered.IndexOf(delimiter, searchStart);
-            if (end >= 0 && end + 2 <= budget) {
-                var line = buffered.Slice(0, end);
-                buffered = buffered.Slice(end + 2, buffered.Length - end - 2);
-                return Result<ByteBuffer,string>.Success(line);
+    private void FinishPayload() {
+        if (phase == ResponsePhase.ChunkBody)
+            phase = ResponsePhase.ChunkEnding;
+        else
+            phase = ResponsePhase.Complete;
+    }
+
+    /// <summary>Validates a complete line using the shared header and trailer limits.</summary>
+    private Result<void,string> ConsumeLine(ByteBuffer line, string method, int limit) {
+        if (phase == ResponsePhase.Status) {
+            status = ParseStatus(line);
+            if (status < 100 || status > 599 || status == 101)
+                return Result<void,string>.Failure("http.transport_failure");
+
+            phase = ResponsePhase.Headers;
+            return Result<void,string>.Success();
+        }
+
+        if (phase == ResponsePhase.ChunkSize)
+            return StartChunk(line, limit);
+
+        if (line.Length == 0) {
+            if (phase == ResponsePhase.Trailers) {
+                phase = ResponsePhase.Complete;
+                return Result<void,string>.Success();
             }
 
-            if (end >= 0 || buffered.Length >= budget)
-                return Result<ByteBuffer,string>.Failure("http.response_header_limit");
-
-            // Retain a possible CR at the end of the previous read.
-            if (buffered.Length > 0)
-                searchStart = buffered.Length - 1;
-
-            var data = connection.Read(4096, token);
-            if (!data.IsSuccess)
-                return data;
-            if (data.Value.Length == 0)
-                return Result<ByteBuffer,string>.Failure("http.transport_failure");
-
-            buffered.Append(data.Value);
+            return FinishHead(method, limit);
         }
+
+        headerCount = headerCount + 1;
+        if (headerCount > ClientRequestPolicy.MaximumHeaderCount)
+            return Result<void,string>.Failure("http.response_header_limit");
+
+        var field = try ParseHeader(line);
+        if (phase == ResponsePhase.Trailers)
+            return Result<void,string>.Success();
+
+        if (field.name == "content-length") {
+            int candidate = ReadNumber(field.value, 10, 0, field.value.Length);
+            if (candidate < 0 || (length >= 0 && candidate != length))
+                return Result<void,string>.Failure("http.transport_failure");
+
+            length = candidate;
+        }
+
+        if (field.name == "transfer-encoding") {
+            if (chunked || !ClientRequestHead.ValidHeaderValue(field.value, true) ||
+                ClientRequestHead.LowerAscii(field.value.DecodeUtf8()) != "chunked")
+                return Result<void,string>.Failure("http.transport_failure");
+
+            chunked = true;
+        }
+
+        headers.Add(field);
+        return Result<void,string>.Success();
     }
 
-    private bool CountHeader() {
-        headerCount = headerCount + 1;
-        return headerCount <= ClientRequestPolicy.MaximumHeaderCount;
+    /// <summary>Rejects ambiguous framing before exposing any body data.</summary>
+    private Result<void,string> FinishHead(string method, int limit) {
+        if (chunked && length >= 0)
+            return Result<void,string>.Failure("http.transport_failure");
+
+        if (status < 200) {
+            headers = List<ClientHeader>.Empty();
+            length = -1;
+            chunked = false;
+            phase = ResponsePhase.Status;
+        } else if (method == "HEAD" || status == 204 || status == 304 || length == 0) {
+            phase = ResponsePhase.Complete;
+        } else if (chunked) {
+            phase = ResponsePhase.ChunkSize;
+        } else if (length < 0) {
+            readSize = 65536;
+            phase = ResponsePhase.UntilClose;
+        } else {
+            if (length > limit || status == 205)
+                return Result<void,string>.Failure("http.response_body_limit");
+
+            readSize = 65536;
+            remaining = length;
+            phase = ResponsePhase.FixedBody;
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    /// <summary>Admits the entire declared chunk against the remaining payload budget.</summary>
+    private Result<void,string> StartChunk(ByteBuffer line, int limit) {
+        int digits = line.IndexOf(ByteBuffer.FromUtf8(";"), 0);
+        if (digits < 0) {
+            digits = line.Length;
+        } else {
+            if (!ClientRequestHead.ValidHeaderValue(line.Slice(digits + 1, line.Length - digits - 1), true))
+                return Result<void,string>.Failure("http.transport_failure");
+
+            // RFC 9112 allows SP and HTAB before a chunk extension.
+            while (digits > 0 && (line.At(digits - 1) == 32u || line.At(digits - 1) == 9u))
+                digits = digits - 1;
+        }
+
+        remaining = ReadNumber(line, 16, 0, digits);
+        if (remaining < 0)
+            return Result<void,string>.Failure("http.transport_failure");
+        if (remaining > limit - written || (status == 205 && remaining > 0))
+            return Result<void,string>.Failure("http.response_body_limit");
+
+        if (remaining == 0) {
+            phase = ResponsePhase.Trailers;
+        } else {
+            phase = ResponsePhase.ChunkBody;
+        }
+
+        return Result<void,string>.Success();
     }
 
     private static pure int ParseStatus(ByteBuffer line) {
