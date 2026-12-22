@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+import PipeServe.Client;
+import PipeServe.Client.Native;
+
+/// <summary>Verifies a DNS origin over an explicitly selected loopback route.</summary>
+public Class ResolvedClient {
+    private const int Loopback = 2130706433;
+
+    /// <summary>Checks resolved TLS identity, request framing and connection-stage errors.</summary>
+    /// <param name="args">Trust file, DNS origin and scenario.</param>
+    /// <param name="token">Cancels file access and transport operations.</param>
+    /// <returns>Zero after all selected checks and socket cleanup, or a contract failure.</returns>
+    public static Result<int,string> Run(Array<string> args,
+        CancellationToken token) {
+        if (args.Length != 3)
+            return Result<int,string>.Failure("expected trust file, origin and scenario");
+
+        var trust = try File.ReadBytes(args.At(0), 65536, token);
+        var request = new ClientRequest { origin = args.At(1), target = "/hybrid-response.txt" };
+        request.tls = ClientTlsIdentity(false, trust, ByteBuffer.Empty(), ByteBuffer.Empty());
+        int sockets = Tcp.OpenCount().count;
+
+        if (args.At(2) == "upload") {
+            try Upload(request, token);
+        } else if (args.At(2) == "identity") {
+            try Identity(request, token);
+        } else if (args.At(2) == "mismatch") {
+            var mismatch = HttpClient.SendResolved(request, Loopback, 0,
+                new MemoryBodySource(ByteBuffer.Empty()), 65536, new MemoryBodySink(), token);
+            try Expect(mismatch, "http.tls_peer_verification");
+        } else {
+            return Result<int,string>.Failure("unknown resolved scenario");
+        }
+
+        if (Tcp.OpenCount().count != sockets)
+            return Result<int,string>.Failure("resolved request retained a socket");
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> Identity(ClientRequest request,
+        CancellationToken token) {
+        var source = new MemoryBodySource(ByteBuffer.Empty());
+        var sink = new MemoryBodySink();
+        var received = HttpClient.SendResolved(request, Loopback, 0, source, 65536, sink, token);
+        if (received.IsFailure)
+            return Result<void,string>.Failure("DNS GET failed with " + received.Error);
+
+        var result = try received;
+        if (result.status != 200 || sink.Bytes().DecodeUtf8() != "hybrid fixture")
+            return Result<void,string>.Failure("unexpected DNS response");
+
+        // Only 127.0.0.1 is listening. The same origin must honor a different route.
+        var refused = HttpClient.SendWithConnectionStatus(request, Loopback + 1, 0, source, 65536, sink, token);
+        try Expect(refused, "http.connection_failed");
+
+        try Callbacks(request, "http.connection_failed", "http.transport_failure", token);
+        try Callbacks(request, "http.connect_timeout", "http.timeout", token);
+        try Callbacks(request, "fixture.failure", "fixture.failure", token);
+        return Callbacks(request, "http.cancelled", "http.cancelled", token);
+    }
+
+    private static Result<void,string> Callbacks(ClientRequest request,
+        string supplied,
+        string expected,
+        CancellationToken token) {
+        request.method = "GET";
+        var received = HttpClient.SendWithConnectionStatus(request, Loopback, 0,
+            new MemoryBodySource(ByteBuffer.Empty()), 65536, new FailingSink(supplied), token);
+        try Expect(received, expected);
+
+        request.method = "PUT";
+        var sent = HttpClient.SendWithConnectionStatus(request, Loopback, 2,
+            new FailingSource(supplied), 65536, new MemoryBodySink(), token);
+        return Expect(sent, expected);
+    }
+
+    private static Result<void,string> Expect(Result<StreamedResponse,string> result,
+        string expected) {
+        if (result.IsSuccess)
+            return Result<void,string>.Failure("expected " + expected);
+
+        if (result.IsCancelled != (expected == "http.cancelled") || result.Error != expected)
+            return Result<void,string>.Failure("expected " + expected + ", received " + result.Error);
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Upload(ClientRequest request,
+        CancellationToken token) {
+        request.method = "PUT";
+        request.target = "/upload";
+        var body = ByteBuffer.FromUtf8("a");
+        while (body.Length < 65536)
+            body.Append(body.Slice(0, body.Length));
+
+        body.Append(ByteBuffer.FromUtf8("z"));
+        var sink = new MemoryBodySink();
+        var response = try HttpClient.SendWithConnectionStatus(request, Loopback, body.Length,
+            new MemoryBodySource(body), 65536, sink, token);
+        if (response.status != 200 || sink.Bytes().DecodeUtf8() != "ok")
+            return Result<void,string>.Failure("peer rejected upload framing");
+
+        return Result<void,string>.Success();
+    }
+}

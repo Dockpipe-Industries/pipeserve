@@ -61,19 +61,32 @@ certificate and signature algorithms still govern peer authentication.
 ## Ordinary direct-native client
 
 Import `PipeServe.Client` and `PipeServe.Client.Native` from the two installed
-source descriptors. Call `HttpClient.Send(request, token)` from a synchronous
-ordinary native method. This implementation uses the installed PipeLang TCP and
+source descriptors. Choose the entry point that matches the calling method.
+
+| Response | Synchronous caller | Async caller |
+| --- | --- | --- |
+| Buffered | `HttpClient.Send(request, token)` | `await HttpClient.SendAsync(request, token)` |
+| Streamed | `HttpClient.SendStream(request, limit, sink, token)` | `await HttpClient.SendStreamAsync(request, limit, sink, token)` |
+
+Keep the sink alive until the operation completes. The stream limit applies
+to the entire decoded body. Each exchange uses one absolute deadline across
+connection setup, TLS, request writes and response reads. Pass the caller's
+remaining time and cancellation token. A timeout after a write does not
+establish whether the server acted on the request.
+
+The client uses the installed PipeLang TCP and
 TLS APIs and writes HTTP/1.1 framing in PipeLang. It handles fixed-length,
 chunked, and connection-close responses, including informational responses
 and repeated headers. The installed source descriptor for the implementation
 is `share/pipeserve/client-native/library.json`. The source libraries install by default and use the PipeLang TLS provider.
 
-The installed client supports PipeLang dev at
-`78a046634b3c1f25b9b7ab407e922cc9a90788a6` and qualified descendants.
+The awaited entry points use the TCP operations in the
+[pinned PipeLang SDK](https://github.com/Dockpipe-Industries/pipelang/releases/tag/sdk-dev-897107e70cc989539db9467b59b09bbaae5a8f0b).
 Build the OpenSSL TLS provider for the selected SDK using the
-[PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/78a046634b3c1f25b9b7ab407e922cc9a90788a6/modules/tls/openssl/README.md).
-The compiled runner builds the installed-source HTTP and cancellation
-contracts with `test`.
+[PipeLang provider guide](https://github.com/Dockpipe-Industries/pipelang/blob/897107e70cc989539db9467b59b09bbaae5a8f0b/modules/tls/openssl/README.md).
+Both `test` and `test-installed` run the same assertions through synchronous
+and awaited clients. Each run uses its own peer readiness files. The tests
+check framing, response ceilings, cancellation, deadlines and recovery.
 
 The SDK reports selection of an untrusted peer and a remote
 `certificate_required` alert through the same TLS peer-verification outcome.
@@ -178,6 +191,18 @@ with `--c-interop-cxx /usr/bin/c++ --c-interop-symbol probe
 This compiler probe describes the SDK before the installed native binding,
 TCP, TLS and managed-process stories merged. The installed transport fixtures
 use those contracts.
+
+## Resolved HTTPS requests
+
+Pass the selected IPv4 address to `SendResolved` while keeping the DNS origin
+in the request. The client uses that origin for SNI, certificate validation
+and the Host header, including an explicit port in Host.
+
+Use `SendWithConnectionStatus` when alternate origins are allowed. Only
+`http.connection_failed` and `http.connect_timeout` identify failures before
+TCP connected. A body source or sink returning either code after connection
+produces `http.transport_failure` or `http.timeout`, respectively. The peer
+may already have received the request. Cancellation remains cancellation.
 
 ## Streaming responses
 

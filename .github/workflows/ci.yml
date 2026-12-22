@@ -5,15 +5,7 @@ on:
   merge_group:
     types: [checks_requested]
   pull_request:
-    branches:
-      - dev
-      - staging
-      - master
-      - codex/pipeserve-outbound-http
-      - codex/pipeserve-native-mcp-replay
-      - codex/pipeserve-native-replay-entry
-      - codex/pipeserve-inbound-tooling-preview
-      - codex/pipeserve-transport-qualification
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
     inputs:
       sdk_mode:
@@ -24,12 +16,65 @@ on:
 permissions:
   contents: read
 jobs:
+  source-policy:
+    name: PipeLang source policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require PipeLang and preserve only frozen compatibility files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-tree -rz HEAD > "$RUNNER_TEMP/tree"
+          inventory="$RUNNER_TEMP/legacy-sources"
+          : > "$inventory"
+
+          while IFS= read -r -d '' entry; do
+            path=${entry#*$'\t'}
+            if [[ "$path" == *[[:cntrl:]]* ]]; then
+              echo 'Control characters in tracked filenames are prohibited' >&2
+              exit 1
+            fi
+
+            if [[ "$entry" == "100644 blob "* ]]; then
+              case "$path" in
+                sdk.sha256|*.pipe|*.md|*.json|*.yaml|*.yml|LICENSE|.gitignore|.github/legacy-sources.txt)
+                  continue
+                  ;;
+              esac
+            fi
+            printf '%s\n' "$entry" >> "$inventory"
+          done < "$RUNNER_TEMP/tree"
+
+          diff -u .github/legacy-sources.txt "$inventory"
+
+          # The first policy change establishes the inventory. Later changes
+          # can remove entries, including the last one, but cannot replace them.
+          parent=$(git rev-parse --verify HEAD^1)
+          baseline=.github/legacy-sources.txt
+          if git cat-file -e "$parent:$baseline" 2>/dev/null; then
+            git show "$parent:$baseline" > "$RUNNER_TEMP/previous-sources"
+            LC_ALL=C sort "$RUNNER_TEMP/previous-sources" > "$RUNNER_TEMP/previous-sorted"
+            LC_ALL=C sort "$inventory" > "$RUNNER_TEMP/current-sorted"
+            LC_ALL=C comm -13 "$RUNNER_TEMP/previous-sorted" "$RUNNER_TEMP/current-sorted" > "$RUNNER_TEMP/additions"
+            if [[ -s "$RUNNER_TEMP/additions" ]]; then
+              echo 'New or modified compatibility sources are prohibited' >&2
+              cat "$RUNNER_TEMP/additions" >&2
+              exit 1
+            fi
+          fi
+
   native-linux:
+    needs: source-policy
     name: Linux x86-64 (${{ matrix.title }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      PIPELANG_CI_REVISION: 0c1cb1233a29378ebef13fc7fa4619e7def95b4e
+      PIPELANG_CI_REVISION: 897107e70cc989539db9467b59b09bbaae5a8f0b
       PIPELANG_DEV_SDK_MODE: ${{ inputs.sdk_mode || 'prebuilt' }}
     strategy:
       fail-fast: false
@@ -62,8 +107,8 @@ jobs:
               test "$(git rev-parse HEAD)" = "$PIPELANG_CI_REVISION"
               release="https://github.com/Dockpipe-Industries/pipelang/releases/download/sdk-dev-$PIPELANG_CI_REVISION"
               archive="$RUNNER_TEMP/pipelang-sdk-linux-x64.tar.gz"
-              archive_hash=2e7728e686779b647a5f5681a3633f5b23c627eefde06d7e8029c8cd50461f60
-              manifest_hash=7c6c5742b9e8b8b684d286702741a99ca656d4ea4405e0238493398bad9f89af
+              archive_hash=a9dcfad48d9e585d2fa734466bc0e10947c01cd8128bdd18602c53fcb544d75f
+              manifest_hash=5bb6f94c92d10bc12252411e6ccb0aee71b81407b487487d28b07effad2e0717
 
               curl --fail --silent --show-error --location --retry 3 --max-time 120 \
                 "$release/pipelang-sdk-linux-x64.tar.gz" --output "$archive"

@@ -6,7 +6,13 @@ module PipeServe.Build;
 public Class ExecutionAudit {
     /// <summary>Checks the observed executables against the admitted tool set and requires
     /// mode-specific witnesses.</summary>
-    public static Result<int,string> Run(string configPath, bool host, CancellationToken token) {
+    /// <param name="configPath">Configuration containing the path to the process trace.</param>
+    /// <param name="host">Select the host suite instead of the outbound client suite.</param>
+    /// <param name="token">Cancels configuration reads and trace inspection.</param>
+    /// <returns>The unique executable count, cancellation or an audit error.</returns>
+    public static Result<int,string> Run(string configPath,
+        bool host,
+        CancellationToken token) {
         var arguments = try BuildArguments.Read(["config", configPath], token);
         if (arguments.Count != 1)
             return Result<int,string>.Failure("audit requires one trace path");
@@ -38,7 +44,7 @@ public Class ExecutionAudit {
             start = end + 1;
         }
 
-        Array<string> required = ["pipelang-objectc", "WireRequest"];
+        Array<string> required = ["pipelang-objectc", "WireRequest", "ResolvedClient", "ResolvedPeer"];
         if (host)
             required = ["pipelang-objectc", "HostContract", "HostWireVerify", "WireHost", "HybridPeer", "socat"];
         var inventory = ByteBuffer.FromUtf8("\n" + output);
@@ -61,7 +67,8 @@ public Class ExecutionAudit {
                 return true;
         }
 
-        Array<string> fixtures = ["ClientContract", "ClientPeer", "CancelledClient", "CancellationDriver", "ClientQualification", "StreamingPeer", "WireRequest"];
+        Array<string> fixtures = ["ClientContract", "ClientPeer", "CancelledClient", "CancellationDriver",
+            "ClientQualification", "StreamingPeer", "WireRequest", "ResolvedClient", "ResolvedPeer"];
         if (host) {
             fixtures = ["chmod", "ln", "ss", "wire-host", "HostContract",
                 "WireHost", "HybridPeer", "HostWireVerify"];

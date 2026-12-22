@@ -50,7 +50,7 @@
     },
     {
       "path": "Native/TlsHost.pipe",
-      "sha256": "152593d020db775a961809dda29e7feb59767205fcf625247ca0dd8682ba50f3"
+      "sha256": "9acf3767a6e543ab7d5625d2ebc8e193c322c3addc01706dd7db74ca84a15adb"
     },
     {
       "path": "Native/TlsTransport.pipe",

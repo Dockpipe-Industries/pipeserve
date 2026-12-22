@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeLang.Networking;
+import PipeLang.Tls;
+
+/// <summary>Validates the decrypted Host header and upload bytes independently of the client.</summary>
+public Class ResolvedPeer {
+    /// <summary>Accepts one TLS upload on an ephemeral loopback port.</summary>
+    /// <param name="args">Unused. The working directory contains the disposable DNS identity.</param>
+    /// <param name="token">Cancels credential reads, accept and wire operations.</param>
+    /// <returns>Zero after a complete upload, cancellation or the first wire error.</returns>
+    public static Result<int,string> Run(Array<string> args,
+        CancellationToken token) {
+        var certificate = try File.ReadBytes("route.crt", 65536, token);
+        var key = try File.ReadBytes("route.key", 65536, token);
+        var deadline = Tcp.DeadlineAfter(10000);
+        var listener = Tcp.Listen(2130706433, 0, deadline.deadline, token);
+        if (listener.outcome != TcpOutcome.Success)
+            return Result<int,string>.Failure("resolved peer could not listen");
+
+        try {
+            string port = string.FromInt(listener.port);
+            try File.WriteBytesAtomic("route.port", ByteBuffer.FromUtf8(port), 5, token);
+            var peer = Tcp.Accept(listener.handle, deadline.deadline, token);
+            if (peer.outcome != TcpOutcome.Success)
+                return Result<int,string>.Failure("resolved peer could not accept");
+
+            var opened = Tls.AcceptServerOnly(peer.handle, certificate, key, TlsKeyExchange.Compatible, token);
+            if (!opened.IsSuccess) {
+                if (!opened.Error.tcpTicketConsumed) {
+                    var released = Tcp.Close(peer.handle);
+                }
+
+                if (opened.IsCancelled)
+                    return Result<int,string>.Cancelled(opened.Error.code);
+
+                return Result<int,string>.Failure(opened.Error.code);
+            }
+
+            try {
+                try Verify(opened.Value, port, token);
+            } finally {
+                var closed = Tls.Abort(opened.Value);
+            }
+        } finally {
+            var stopped = Tcp.Close(listener.handle);
+        }
+
+        return Result<int,string>.Success(0);
+    }
+
+    private static Result<void,string> Verify(TlsSession session,
+        string port,
+        CancellationToken token) {
+        var head = ByteBuffer.FromUtf8("PUT /upload HTTP/1.1\r\nHost: route.test:" + port +
+            "\r\nConnection: close\r\nContent-Length: 65537\r\n\r\n");
+        var request = ByteBuffer.Empty();
+        int expected = head.Length + 65537;
+
+        while (request.Length < expected) {
+            var read = Tls.Read(session, 16384, token);
+            if (read.IsCancelled)
+                return Result<void,string>.Cancelled(read.Error.code);
+            if (read.IsFailure)
+                return Result<void,string>.Failure(read.Error.code);
+            if (read.Value.Length == 0 || read.Value.Length > expected - request.Length)
+                return Result<void,string>.Failure("incorrect upload length");
+
+            request.Append(read.Value);
+        }
+
+        if (request.Slice(0, head.Length) != head)
+            return Result<void,string>.Failure("incorrect request head or DNS authority");
+
+        var block = ByteBuffer.FromUtf8("aaaaaaaaaaaaaaaa");
+        while (block.Length < 65536)
+            block.Append(block.Slice(0, block.Length));
+
+        if (request.Slice(head.Length, 65536) != block)
+            return Result<void,string>.Failure("incorrect upload prefix");
+
+        if (request.At(expected - 1) != 122u)
+            return Result<void,string>.Failure("missing upload suffix");
+
+        var response = ByteBuffer.FromUtf8("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        var written = Tls.Write(session, response, token);
+        if (written.IsCancelled)
+            return Result<void,string>.Cancelled(written.Error.code);
+        if (written.IsFailure || written.Value != response.Length)
+            return Result<void,string>.Failure("incomplete upload response");
+
+        return Result<void,string>.Success();
+    }
+}

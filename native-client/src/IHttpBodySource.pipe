@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Client.Native;
+
+/// <summary>Returns the next nonempty chunk, up to the requested size, from a known-length body.</summary>
+public source Interface IHttpBodySource {
+    /// <summary>Supply a bounded body range without changing the declared request size.</summary>
+    /// <param name="offset">Starting byte offset.</param>
+    /// <param name="maximum">Maximum bytes requested in this call.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
+    /// <returns>A block beginning at the requested offset.</returns>
+    Result<ByteBuffer,string> Read(int offset, int maximum, CancellationToken token);
+}
+
+/// <summary>Adapt an existing buffered request to the same ordered write loop.</summary>
+public Class MemoryBodySource : IHttpBodySource {
+    private ByteBuffer body;
+
+    /// <summary>Use an existing byte buffer as the request body.</summary>
+    /// <param name="data">Input bytes for the request body.</param>
+    public MemoryBodySource(ByteBuffer data) {
+        body = data;
+    }
+
+    /// <summary>Supply a bounded body range without changing the declared request size.</summary>
+    /// <param name="offset">Starting byte offset.</param>
+    /// <param name="maximum">Maximum bytes requested in this call.</param>
+    /// <param name="token">Cancellation requested by the caller.</param>
+    /// <returns>A block beginning at the requested offset.</returns>
+    public Result<ByteBuffer,string> Read(int offset, int maximum, CancellationToken token) {
+        if (token.IsCancellationRequested)
+            return Result<ByteBuffer,string>.Cancelled("http.cancelled");
+        return Result<ByteBuffer,string>.Success(body.Slice(offset, maximum));
+    }
+}

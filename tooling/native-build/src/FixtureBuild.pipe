@@ -6,6 +6,16 @@ module PipeServe.Build;
 public Class FixtureBuild {
     /// <summary>Compiles a fixture entry against pinned source libraries and adds native
     /// dependencies when supplied.</summary>
+    /// <param name="inputs">Verified compiler, SDK and linker selection.</param>
+    /// <param name="references">Source library manifest path.</param>
+    /// <param name="work">Destination directory for the executable.</param>
+    /// <param name="project">Fixture project directory.</param>
+    /// <param name="moduleName">Module containing the fixture.</param>
+    /// <param name="name">Source and executable basename.</param>
+    /// <param name="dependencies">Native dependency manifest or an empty path.</param>
+    /// <param name="dependencyPin">Expected native manifest digest.</param>
+    /// <param name="token">Cancels compilation.</param>
+    /// <returns>Compilation outcome for the default entry point.</returns>
     public static Result<void,string> CompileFixture(BuildInputs inputs,
         string references,
         string work,
@@ -15,13 +25,39 @@ public Class FixtureBuild {
         string dependencies,
         string dependencyPin,
         CancellationToken token) {
+        return CompileEntry(inputs, references, work, project, moduleName, name, "Run",
+            dependencies, dependencyPin, token);
+    }
+
+    /// <summary>Compiles a selected method while retaining the executable name expected by peers.</summary>
+    /// <param name="inputs">Verified compiler, SDK and linker selection.</param>
+    /// <param name="references">Source library manifest path.</param>
+    /// <param name="work">Destination directory for the executable.</param>
+    /// <param name="project">Fixture project directory.</param>
+    /// <param name="moduleName">Module containing the fixture.</param>
+    /// <param name="name">Source and executable basename.</param>
+    /// <param name="method">Entry method on the named fixture class.</param>
+    /// <param name="dependencies">Native dependency manifest or an empty path.</param>
+    /// <param name="dependencyPin">Expected native manifest digest.</param>
+    /// <param name="token">Cancels compilation.</param>
+    /// <returns>Success, cancellation or a compiler diagnostic.</returns>
+    public static Result<void,string> CompileEntry(BuildInputs inputs,
+        string references,
+        string work,
+        string project,
+        string moduleName,
+        string name,
+        string method,
+        string dependencies,
+        string dependencyPin,
+        CancellationToken token) {
         Array<string> compile = [
             "build", "--project-root", project,
             "--project-entry", name + ".pipe", "--source-libraries", references,
             "--sdk-prefix", inputs.sdk, "--sdk-manifest", inputs.sdk + "/share/pipelang-model/sdk-manifest.json",
             "--sdk-manifest-sha256", inputs.sdkDigest, "--link-sdk", inputs.linkSdk,
             "--link-sdk-sha256", inputs.linkDigest, "--llc", inputs.llvm, "--linker", inputs.linker,
-            "--entry", moduleName + "." + name + ".Run", "--profile", "release", "--target", "linux-x64",
+            "--entry", moduleName + "." + name + "." + method, "--profile", "release", "--target", "linux-x64",
             "--output", work + "/" + name
         ];
         if (dependencies == "")
@@ -41,7 +77,13 @@ public Class FixtureBuild {
 
     /// <summary>Checks the installed descriptor against the repository digest before constructing
     /// a source reference.</summary>
-    public static Result<SourceReference,string> LibraryReference(string source, string installed, CancellationToken token) {
+    /// <param name="source">Directory holding the reviewed descriptor.</param>
+    /// <param name="installed">Relocated source library directory.</param>
+    /// <param name="token">Cancels verification.</param>
+    /// <returns>Pinned reference, cancellation or an integrity error.</returns>
+    public static Result<SourceReference,string> LibraryReference(string source,
+        string installed,
+        CancellationToken token) {
         string digest = try Command.Digest(source + "/library.json", token);
         try Command.VerifyDigest(installed + "/library.json", digest, token);
         return Result<SourceReference,string>.Success(SourceReferenceFile.Installed(installed, digest));

@@ -17,9 +17,39 @@ public Class TlsHost {
         this.server = server;
     }
 
+    /// <summary>Validates the server identity with the selected TLS provider before binding.</summary>
+    /// <param name="address">Local IPv4 address in network byte order.</param>
+    /// <param name="port">Requested listening port or zero for an ephemeral port.</param>
+    /// <param name="credentials">PEM trust roots, certificate chain and private key.</param>
+    /// <param name="keyExchange">Key exchange policy for preparation and all accepted connections.</param>
+    /// <param name="application">HTTP application receiving verified requests.</param>
+    /// <param name="allowedFingerprints">Permitted peer certificate fingerprints.</param>
+    /// <param name="cancellation">Cancels validation or binding before readiness is advertised.</param>
+    /// <returns>An owned listener to close, cancellation or failure with no listener left open.</returns>
+    public static async Task<Result<TlsHost,string>> OpenAsync(int address,
+        int port,
+        TlsCredentials credentials,
+        TlsKeyExchange keyExchange,
+        IHttpApplication application,
+        List<string> allowedFingerprints,
+        CancellationToken cancellation) {
+        var prepared = await Tls.PrepareServerAsync(credentials, keyExchange, cancellation);
+        if (prepared.IsCancelled)
+            return Result<TlsHost,string>.Cancelled("tls.cancelled");
+        if (!prepared.IsSuccess)
+            return Result<TlsHost,string>.Failure(prepared.Error.code);
+
+        return Open(address, port, credentials, keyExchange, application, allowedFingerprints, cancellation);
+    }
+
     /// <summary>Binds a listener and prepares the HTTP application to receive TLS connections.</summary>
     /// <param name="port">The listening port, or zero to let the operating system choose one.</param>
     /// <param name="allowedFingerprints">The client certificate fingerprints accepted by the HTTP server.</param>
+    /// <param name="address">Local IPv4 bind address.</param>
+    /// <param name="credentials">Server identity and trust roots for accepted connections.</param>
+    /// <param name="keyExchange">Key exchange policy for accepted connections.</param>
+    /// <param name="application">HTTP application receiving verified requests.</param>
+    /// <param name="cancellation">Cancels listener binding.</param>
     /// <remarks>Invalid client fingerprints return a failure before the listener is bound.</remarks>
     /// <returns>An open host on success. The caller owns closing it.</returns>
     public static Result<TlsHost,string> Open(int address,
@@ -49,6 +79,8 @@ public Class TlsHost {
     public pure int Port() => transport.Port();
 
     /// <summary>Processes the next connection using the configured application.</summary>
+    /// <param name="cancellation">Cancels the pending connection operation.</param>
+    /// <returns>HTTP response status, cancellation or a connection error.</returns>
     /// <remarks>Callers must finish the active operation before processing another connection or closing the host.</remarks>
     public async Task<Result<int,string>> ProcessNext(CancellationToken cancellation) {
         if (processing)

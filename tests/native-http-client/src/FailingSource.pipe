@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeServe.Client.Native;
+
+/// <summary>Writes a request prefix before reporting the selected source outcome.</summary>
+public Class FailingSource : IHttpBodySource {
+    private string error;
+
+    /// <summary>Selects the error reported after the first byte.</summary>
+    /// <param name="code">Failure code or the cancellation marker.</param>
+    public FailingSource(string code) {
+        error = code;
+    }
+
+    /// <summary>Provides the first byte of a two-byte request and rejects the second read.</summary>
+    /// <param name="offset">Position requested by the uploader.</param>
+    /// <param name="maximum">Remaining bytes in the request.</param>
+    /// <param name="token">Cancels the upload.</param>
+    /// <returns>The prefix, cancellation or the configured failure.</returns>
+    public Result<ByteBuffer,string> Read(int offset,
+        int maximum,
+        CancellationToken token) {
+        if (offset == 0 && maximum == 2)
+            return Result<ByteBuffer,string>.Success(ByteBuffer.FromUtf8("a"));
+
+        if (offset != 1 || maximum != 1)
+            return Result<ByteBuffer,string>.Failure("unexpected source range");
+
+        if (token.IsCancellationRequested || error == "http.cancelled")
+            return Result<ByteBuffer,string>.Cancelled("http.cancelled");
+
+        return Result<ByteBuffer,string>.Failure(error);
+    }
+}

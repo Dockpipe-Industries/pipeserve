@@ -12,6 +12,8 @@ public Class ClientConnection {
     private TlsSession session = TlsSession(0, 0, "", "", "");
 
     /// <summary>Takes ownership of a connected TCP handle and its absolute deadline.</summary>
+    /// <param name="handle">Connected TCP handle transferred to this instance.</param>
+    /// <param name="expires">Absolute transport deadline shared by all operations.</param>
     public ClientConnection(int handle, int expires) {
         tcp = handle;
         deadline = expires;
@@ -20,8 +22,31 @@ public Class ClientConnection {
 
     /// <summary>Promotes the TCP connection to TLS. The native provider reports whether it took
     /// ownership of the TCP handle on failure.</summary>
+    /// <param name="ip">Peer address for the TLS connection.</param>
+    /// <param name="credentials">Trust roots and client identity for the handshake.</param>
+    /// <param name="exchange">Required key exchange policy.</param>
+    /// <param name="token">Cancels TLS negotiation.</param>
+    /// <returns>Success after TLS negotiation, cancellation or a provider error.</returns>
     public Result<void,string> Upgrade(string ip, TlsCredentials credentials, TlsKeyExchange exchange, CancellationToken token) {
         var result = Tls.Connect(tcp, ip, credentials, exchange, token);
+        return FinishUpgrade(result);
+    }
+
+    /// <summary>Awaits TLS negotiation, retaining the TCP ticket only when the provider declines ownership.</summary>
+    /// <param name="ip">Peer address for the TLS connection.</param>
+    /// <param name="credentials">Trust roots and client identity for the handshake.</param>
+    /// <param name="exchange">Required key exchange policy.</param>
+    /// <param name="token">Cancels TLS negotiation.</param>
+    /// <returns>Success after TLS negotiation, cancellation or a provider error.</returns>
+    public async Task<Result<void,string>> UpgradeAsync(string ip,
+        TlsCredentials credentials,
+        TlsKeyExchange exchange,
+        CancellationToken token) {
+        var result = await Tls.ConnectAsync(tcp, ip, credentials, exchange, token);
+        return FinishUpgrade(result);
+    }
+
+    private Result<void,string> FinishUpgrade(Result<TlsSession,TlsUpgradeError> result) {
         if (!result.IsSuccess) {
             if (result.Error.tcpTicketConsumed)
                 tcp = 0;
@@ -39,18 +64,43 @@ public Class ClientConnection {
 
     /// <summary>Reads up to the requested number of bytes from the active transport. A successful
     /// empty buffer signals end of stream.</summary>
+    /// <param name="maximumBytes">Upper bound on bytes returned by this read.</param>
+    /// <param name="token">Cancels the pending read.</param>
+    /// <returns>Received bytes, cancellation or a transport error.</returns>
     public Result<ByteBuffer,string> Read(int maximumBytes, CancellationToken token) {
         if (encrypted) {
             var result = Tls.Read(session, maximumBytes, token);
-            if (result.IsCancelled)
-                return Result<ByteBuffer,string>.Cancelled("http.cancelled");
-            if (result.IsFailure)
-                return Result<ByteBuffer,string>.Failure(TlsFailure(result.Error.code));
-
-            return Result<ByteBuffer,string>.Success(result.Value);
+            return TlsReadResult(result);
         }
 
         var result = Tcp.Read(tcp, maximumBytes, deadline, token);
+        return TcpReadResult(result);
+    }
+
+    /// <summary>Awaits up to the requested byte count under the connection deadline. An empty result signals EOF.</summary>
+    /// <param name="maximumBytes">Upper bound on bytes returned by this read.</param>
+    /// <param name="token">Cancels the pending read.</param>
+    /// <returns>Received bytes, cancellation or a transport error.</returns>
+    public async Task<Result<ByteBuffer,string>> ReadAsync(int maximumBytes, CancellationToken token) {
+        if (encrypted) {
+            var result = await Tls.ReadAsync(session, maximumBytes, token);
+            return TlsReadResult(result);
+        }
+
+        var result = await Tcp.ReadAsync(tcp, maximumBytes, deadline, token);
+        return TcpReadResult(result);
+    }
+
+    private static Result<ByteBuffer,string> TlsReadResult(Result<ByteBuffer,TlsError> result) {
+        if (result.IsCancelled)
+            return Result<ByteBuffer,string>.Cancelled("http.cancelled");
+        if (result.IsFailure)
+            return Result<ByteBuffer,string>.Failure(TlsFailure(result.Error.code));
+
+        return Result<ByteBuffer,string>.Success(result.Value);
+    }
+
+    private static Result<ByteBuffer,string> TcpReadResult(TcpResult result) {
         if (result.outcome == TcpOutcome.Success || result.outcome == TcpOutcome.EndOfStream)
             return Result<ByteBuffer,string>.Success(result.bytes);
         if (result.outcome == TcpOutcome.Cancelled)
@@ -63,6 +113,9 @@ public Class ClientConnection {
 
     /// <summary>Sends the entire buffer, advancing by the actual count when the transport accepts
     /// a partial write.</summary>
+    /// <param name="bytes">Caller buffer to keep alive until the operation finishes.</param>
+    /// <param name="token">Cancels the remaining writes.</param>
+    /// <returns>Success after the last byte, cancellation or a transport error.</returns>
     public Result<void,string> Write(ByteBuffer bytes, CancellationToken token) {
         int offset = 0;
 
@@ -87,15 +140,55 @@ public Class ClientConnection {
     private Result<int,string> WriteChunk(ByteBuffer bytes, int offset, int count, CancellationToken token) {
         if (encrypted) {
             var result = Tls.Write(session, bytes.Slice(offset, count), token);
-            if (result.IsCancelled)
-                return Result<int,string>.Cancelled("http.cancelled");
-            if (result.IsFailure)
-                return Result<int,string>.Failure(TlsFailure(result.Error.code));
-
-            return Result<int,string>.Success(result.Value);
+            return TlsWriteResult(result);
         }
 
         var result = Tcp.Write(tcp, bytes, offset, count, deadline, token);
+        return TcpWriteResult(result);
+    }
+
+    /// <summary>Awaits partial writes until all bytes have been accepted or the connection fails.</summary>
+    /// <param name="bytes">Caller buffer to keep alive until the operation finishes.</param>
+    /// <param name="token">Cancels the remaining writes.</param>
+    /// <returns>Success after the last byte, cancellation or a transport error.</returns>
+    public async Task<Result<void,string>> WriteAsync(ByteBuffer bytes, CancellationToken token) {
+        int offset = 0;
+
+        while (offset < bytes.Length) {
+            int count = bytes.Length - offset;
+            if (count > 65536)
+                count = 65536;
+
+            var sent = try await WriteChunkAsync(bytes.Slice(offset, count), token);
+            if (sent < 1 || sent > count)
+                return Result<void,string>.Failure("http.transport_failure");
+
+            offset = offset + sent;
+        }
+
+        return Result<void,string>.Success();
+    }
+
+    private async Task<Result<int,string>> WriteChunkAsync(ByteBuffer bytes, CancellationToken token) {
+        if (encrypted) {
+            var result = await Tls.WriteAsync(session, bytes, token);
+            return TlsWriteResult(result);
+        }
+
+        var result = await Tcp.WriteAsync(tcp, bytes, 0, bytes.Length, deadline, token);
+        return TcpWriteResult(result);
+    }
+
+    private static Result<int,string> TlsWriteResult(Result<int,TlsError> result) {
+        if (result.IsCancelled)
+            return Result<int,string>.Cancelled("http.cancelled");
+        if (result.IsFailure)
+            return Result<int,string>.Failure(TlsFailure(result.Error.code));
+
+        return Result<int,string>.Success(result.Value);
+    }
+
+    private static Result<int,string> TcpWriteResult(TcpResult result) {
         if (result.outcome == TcpOutcome.Success)
             return Result<int,string>.Success(result.count);
         if (result.outcome == TcpOutcome.Cancelled)

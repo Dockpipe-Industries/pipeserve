@@ -7,6 +7,9 @@ public Class MemoryBodySink : IHttpBodySink {
 
     /// <summary>Appends a chunk after checking cancellation so it can leave the accumulated body
     /// intact when cancelled.</summary>
+    /// <param name="chunk">Next fragment in response order.</param>
+    /// <param name="token">Cancels before the accumulated body changes.</param>
+    /// <returns>Success after appending the chunk or cancellation before appending.</returns>
     public Result<void,string> Write(ByteBuffer chunk, CancellationToken token) {
         if (token.IsCancellationRequested)
             return Result<void,string>.Cancelled("http.cancelled");

@@ -15,6 +15,8 @@ public Class WireHost {
 
     /// <summary>Publishes the selected port for the verifier before processing the requested
     /// connections.</summary>
+    /// <param name="cancellation">Cancels host preparation or connection processing.</param>
+    /// <returns>Zero after successful dispatch and cleanup, cancellation or a fixture error.</returns>
     public static async Task<Result<int,string>> Run(CancellationToken cancellation) {
         var trust = try File.ReadBytes("ca.crt", MaximumPemBytes, cancellation);
         var certificate = try File.ReadBytes("server.crt", MaximumPemBytes, cancellation);
@@ -31,6 +33,12 @@ public Class WireHost {
             exchange = TlsKeyExchange.RequireX25519MLKEM768;
 
         if (mode == "wire") {
+            var invalid = TlsCredentials(trust, certificate, certificate);
+            var failed = await TlsHost.OpenAsync(Loopback, 0, invalid, exchange, application,
+                [application.expectedFingerprint], cancellation);
+            if (!failed.IsFailure || Tcp.OpenCount().count != 0)
+                return Result<int,string>.Failure("invalid server key did not fail before binding");
+
             var malformed = TlsHost.Open(Loopback, 0, credentials, exchange, application, ["invalid"], cancellation);
             if (!malformed.IsFailure || Tcp.OpenCount().count != 0)
                 return Result<int,string>.Failure("invalid fingerprint did not fail before binding");
@@ -44,7 +52,7 @@ public Class WireHost {
                 return Result<int,string>.Failure("oversized allowlist did not fail before binding");
         }
 
-        var host = try TlsHost.Open(Loopback, 0, credentials, exchange, application,
+        var host = try await TlsHost.OpenAsync(Loopback, 0, credentials, exchange, application,
             [application.expectedFingerprint], cancellation);
         try {
             try File.WriteBytesAtomic("listener.port", ByteBuffer.FromUtf8(string.FromInt(host.Port())), 5, cancellation);

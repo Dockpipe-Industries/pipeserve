@@ -133,7 +133,15 @@ limits are not complete HTTP1.1 conformance. Documents/content never approve act
 
 ## Qualification and updates
 
-GitHub Actions builds the pinned PipeLang source revision on Ubuntu 24.04 x86-64 and runs the contained build, protocol tests, disposable mTLS tests and install for both OpenSSL and Rustls. CI records hashes from its SDK build. Local qualification defaults to the original `sdk.sha256` input lock.
+GitHub Actions defaults to the independently published Linux x64 PipeLang
+SDK for the pinned revision. The workflow checks the archive digest and
+verifies the installed SDK against its manifest. A manual source build
+of the same revision is available for timing comparisons. Local qualification
+uses `sdk.sha256` for the published manifest, compiler and runner.
+
+Run the installed host and client contracts with OpenSSL and Rustls. The
+client qualification exercises synchronous and awaited calls separately.
+The host must reject an invalid server key before it publishes readiness.
 
 Use declared `workflows/build/config.yml` and `workflows/test/config.yml`, with exact
 SDK/provider inputs and a fresh absolute `PIPE_SERVE_PROOF`. Native work runs through
