@@ -7,6 +7,11 @@ import PipeLang.Json;
 public Class Provider {
     /// <summary>Verifies the pinned descriptor and native inputs for the selected TLS
     /// provider.</summary>
+    /// <param name="provider">Selected OpenSSL or Rustls provider.</param>
+    /// <param name="directory">Installed directory containing native.json and its archives.</param>
+    /// <param name="digest">Expected SHA-256 of the manifest.</param>
+    /// <param name="token">Cancels manifest verification and archive checks.</param>
+    /// <returns>Success for matching host inputs, cancellation or a validation failure.</returns>
     public static Result<void,string> Verify(string provider,
         string directory,
         string digest,
@@ -40,8 +45,9 @@ public Class Provider {
         string provider,
         string directory,
         CancellationToken token) {
+        string target = try LinuxTarget.Read(token);
         if (try manifest.Text(root, "abi") != "pipelang.native-dependency.v1"
-            || try manifest.Text(root, "target") != "linux-x64")
+            || try manifest.Text(root, "target") != target)
             return Result<void,string>.Failure("incorrect TLS dependency manifest ABI or target");
 
         var archives = try manifest.Member(root, "archives");

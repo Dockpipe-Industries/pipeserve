@@ -59,7 +59,8 @@ public Class ExecutionAudit {
 
     private static bool Admitted(string name, bool host) {
         Array<string> tools = [".ci-pipeserve-build", "native-build", "basename", "dd", "dirname", "install",
-            "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd", "llc", "mkdir",
+            "ld", "ld.bfd", "ld.lld", "x86_64-linux-gnu-ld", "x86_64-linux-gnu-ld.bfd",
+            "aarch64-linux-gnu-ld", "aarch64-linux-gnu-ld.bfd", "uname", "llc", "mkdir",
             "mkfifo", "mktemp", "mv", "openssl", "pipelang", "pipelang-objectc", "pipelang-sdk-tool", "realpath",
             "rm", "sha256sum", "sleep", "socat", "test"];
         foreach (string tool in tools) {

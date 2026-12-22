@@ -51,13 +51,14 @@ public Class FixtureBuild {
         string dependencies,
         string dependencyPin,
         CancellationToken token) {
+        string target = try LinuxTarget.Read(token);
         Array<string> compile = [
             "build", "--project-root", project,
             "--project-entry", name + ".pipe", "--source-libraries", references,
             "--sdk-prefix", inputs.sdk, "--sdk-manifest", inputs.sdk + "/share/pipelang-model/sdk-manifest.json",
             "--sdk-manifest-sha256", inputs.sdkDigest, "--link-sdk", inputs.linkSdk,
             "--link-sdk-sha256", inputs.linkDigest, "--llc", inputs.llvm, "--linker", inputs.linker,
-            "--entry", moduleName + "." + name + "." + method, "--profile", "release", "--target", "linux-x64",
+            "--entry", moduleName + "." + name + "." + method, "--profile", "release", "--target", target,
             "--output", work + "/" + name
         ];
         if (dependencies == "")
