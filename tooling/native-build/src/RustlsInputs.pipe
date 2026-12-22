@@ -7,10 +7,18 @@ public Class RustlsInputs {
     private const string ArchiveSha256 = "855ce5017c7f37ea505e343dd4bfc84c6591e635eb35bbfd931f14bbb61b426e";
     private const string RustVersion = "1.99.1";
     private const string RustCommit = "58cf8f9c35b355199727627d07ae34a4e2846d67";
-    private const string Target = "x86_64-unknown-linux-gnu";
+    private const string ArmArchiveSha256 = "de8675787b3e5fc7f895915c4a62bbf25c96d18a9daa0a994c1cd276f08d313e";
 
     /// <summary>Checks source and toolchain inputs before staging the Rustls provider artifacts
     /// and checksums.</summary>
+    /// <param name="source">Pinned PipeLang checkout with the maintained crypto provider.</param>
+    /// <param name="revision">Expected source commit.</param>
+    /// <param name="rustup">Absolute path to the toolchain manager.</param>
+    /// <param name="archiveUrl">Rustls FFI release archive for the current host.</param>
+    /// <param name="work">Private workspace for downloads and compilation.</param>
+    /// <param name="staged">Destination for verified headers and archives.</param>
+    /// <param name="token">Cancels external tools and file operations.</param>
+    /// <returns>Success after writing the checksum inventory, cancellation or a provider error.</returns>
     public static Result<void,string> Stage(string source,
         string revision,
         string rustup,
@@ -23,21 +31,29 @@ public Class RustlsInputs {
 
         try VerifySource(source, revision, work, token);
 
+        string host = try LinuxTarget.Read(token);
+        string target = "x86_64-unknown-linux-gnu";
+        string archivePin = ArchiveSha256;
+        if (host == "linux-arm64") {
+            target = "aarch64-unknown-linux-gnu";
+            archivePin = ArmArchiveSha256;
+        }
+
         string archive = work + "/rustls-ffi.zip";
         try Command.Execute("/usr/bin/curl", ["--fail", "--silent", "--show-error", "--location", "--retry", "3",
             "--proto", "=https,file", "--proto-redir", "=https", "--output", archive, "--", archiveUrl],
             work, 120000, token);
-        try Command.VerifyDigest(archive, ArchiveSha256, token);
+        try Command.VerifyDigest(archive, archivePin, token);
         string unpacked = work + "/rustls-release";
         try Command.Execute("/usr/bin/unzip", ["-q", archive, "include/rustls.h", "lib/librustls.a", "-d", unpacked],
             work, 15000, token);
 
-        string compiler = try AdmitRust(rustup, work, token);
+        string compiler = try AdmitRust(rustup, work, target, token);
         string cryptoSource = source + "/modules/crypto";
         string targetDirectory = work + "/target";
         try Command.Execute("/usr/bin/env", ["-u", "RUSTC_WRAPPER", "-u", "RUSTC_WORKSPACE_WRAPPER",
             "RUSTC=" + compiler, rustup, "run", RustVersion, "cargo", "build", "--locked", "--release", "--jobs", "1",
-            "--manifest-path", cryptoSource + "/Cargo.toml", "--target", Target, "--target-dir", targetDirectory],
+            "--manifest-path", cryptoSource + "/Cargo.toml", "--target", target, "--target-dir", targetDirectory],
             work, 480000, token);
 
         try Install(unpacked + "/include/rustls.h", staged + "/rustls/include/rustls.h", work, token);
@@ -46,7 +62,7 @@ public Class RustlsInputs {
         try Install(cryptoSource + "/include/pipelang_crypto_stream.h",
             staged + "/crypto/include/pipelang_crypto_stream.h", work, token);
         try Install(cryptoSource + "/Cargo.lock", staged + "/crypto/Cargo.lock", work, token);
-        try Install(targetDirectory + "/" + Target + "/release/libpipelang_crypto.a",
+        try Install(targetDirectory + "/" + target + "/release/libpipelang_crypto.a",
             staged + "/crypto/lib/libpipelang_crypto.a", work, token);
         return WriteChecksums(staged, token);
     }
@@ -71,7 +87,10 @@ public Class RustlsInputs {
         return Result<void,string>.Success();
     }
 
-    private static Result<string,string> AdmitRust(string rustup, string work, CancellationToken token) {
+    private static Result<string,string> AdmitRust(string rustup,
+        string work,
+        string target,
+        CancellationToken token) {
         try Command.Execute(rustup, ["toolchain", "install", RustVersion, "--profile", "minimal", "--no-self-update"],
             work, 240000, token);
         string compiler = try Command.Line(try Command.Run(rustup, ["which", "--toolchain", RustVersion, "rustc"],
@@ -82,7 +101,7 @@ public Class RustlsInputs {
         string reported = try Command.Run(compiler, ["-Vv"], work, 5000, token);
         var version = ByteBuffer.FromUtf8(reported);
         if (version.IndexOf(ByteBuffer.FromUtf8("\ncommit-hash: " + RustCommit + "\n"), 0) < 0
-            || version.IndexOf(ByteBuffer.FromUtf8("\nhost: " + Target + "\n"), 0) < 0)
+            || version.IndexOf(ByteBuffer.FromUtf8("\nhost: " + target + "\n"), 0) < 0)
             return Result<string,string>.Failure("Rust compiler does not match the pinned release archive");
 
         return Result<string,string>.Success(compiler);

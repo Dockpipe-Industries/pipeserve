@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipeServe.Build;
+
+/// <summary>Identifies the native Linux target shared by the installed SDK and its providers.</summary>
+public Class LinuxTarget {
+    /// <summary>Read the host architecture without selecting an implicit cross toolchain.</summary>
+    /// <param name="token">Cancels the bounded host query.</param>
+    /// <returns>The PipeLang Linux target, cancellation or an unsupported host failure.</returns>
+    public static Result<string,string> Read(CancellationToken token) {
+        string output = try Command.Run("/usr/bin/uname", ["-sm"], "/", 5000, token);
+        string machine = try Command.Line(output);
+        if (machine == "Linux x86_64")
+            return Result<string,string>.Success("linux-x64");
+
+        if (machine == "Linux aarch64")
+            return Result<string,string>.Success("linux-arm64");
+
+        return Result<string,string>.Failure("Unsupported native Linux target: " + machine);
+    }
+}
