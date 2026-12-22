@@ -30,7 +30,7 @@
     },
     {
       "path": "HttpClient.pipe",
-      "sha256": "9e15094c8c339c16fe2626f4eb78c03cb50f073ef7b156c06173825d1c798b32"
+      "sha256": "d2e88675c3f2db83c7da7f8f4c64b046cb28e4abc14e036d8a686b7dd9f2371e"
     },
     {
       "path": "IHttpBodySink.pipe",

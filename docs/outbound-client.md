@@ -192,6 +192,18 @@ This compiler probe describes the SDK before the installed native binding,
 TCP, TLS and managed-process stories merged. The installed transport fixtures
 use those contracts.
 
+## Resolved HTTPS requests
+
+Pass the selected IPv4 address to `SendResolved` while keeping the DNS origin
+in the request. The client uses that origin for SNI, certificate validation
+and the Host header, including an explicit port in Host.
+
+Use `SendWithConnectionStatus` when alternate origins are allowed. Only
+`http.connection_failed` and `http.connect_timeout` identify failures before
+TCP connected. A body source or sink returning either code after connection
+produces `http.transport_failure` or `http.timeout`, respectively. The peer
+may already have received the request. Cancellation remains cancellation.
+
 ## Streaming responses
 
 `HttpClient.SendStream(request, limit, sink, token)` transfers up to 10 MiB

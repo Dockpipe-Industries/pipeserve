@@ -182,6 +182,11 @@ public Class HttpClient {
         IHttpBodySink sink,
         CancellationToken token) {
         var result = SendWithConnectionStatus(request, address, length, source, limit, sink, token);
+        return WithoutConnectionStatus(result);
+    }
+
+    /// <summary>Prevents a post-connect failure from authorizing an alternate-origin attempt.</summary>
+    private static Result<StreamedResponse,string> WithoutConnectionStatus(Result<StreamedResponse,string> result) {
         if (result.IsFailure && result.Error == "http.connection_failed")
             return Result<StreamedResponse,string>.Failure("http.transport_failure");
         if (result.IsFailure && result.Error == "http.connect_timeout")
@@ -198,7 +203,9 @@ public Class HttpClient {
     /// <param name="limit">Maximum response body length in bytes.</param>
     /// <param name="sink">Consumer of ordered response body blocks.</param>
     /// <param name="token">Cancellation requested by the caller.</param>
-    /// <returns>The response and connection outcome for retry decisions.</returns>
+    /// <returns>Only TCP connect can report http.connection_failed or http.connect_timeout.
+    /// Later failures with those codes become http.transport_failure or http.timeout.
+    /// Cancellation and other callback errors propagate unchanged.</returns>
     public static Result<StreamedResponse,string> SendWithConnectionStatus(ClientRequest request,
         int address,
         int length,
@@ -231,7 +238,6 @@ public Class HttpClient {
             return Result<StreamedResponse,string>.Cancelled("http.cancelled");
 
         var head = try Prepare(request, endpoint, encrypted, length, streaming);
-        var tls = request.tls;
         var deadline = Tcp.DeadlineAfter(request.timeoutMilliseconds);
         if (deadline.outcome != TcpOutcome.Success)
             return Result<StreamedResponse,string>.Failure("http.invalid_request");
@@ -241,39 +247,61 @@ public Class HttpClient {
         var stream = new ClientConnection(handle, deadline.deadline);
 
         try {
-            if (encrypted) {
-                var exchange = TlsKeyExchange.Compatible;
-                if (tls.requireHybridKeyExchange)
-                    exchange = TlsKeyExchange.RequireX25519MLKEM768;
-                var secured = stream.Upgrade(endpoint.ip, TlsCredentials(tls.authorityPem, tls.certificatePem, tls.privateKeyPem),
-                                             exchange, token);
-                if (secured.IsCancelled)
-                    return Result<StreamedResponse,string>.Cancelled(secured.Error);
-                if (secured.IsFailure)
-                    return Result<StreamedResponse,string>.Failure(secured.Error);
-            }
+            var result = ExchangeConnected(stream, request, endpoint, encrypted, head, length, source, limit, sink, token);
+            if (streaming)
+                return WithoutConnectionStatus(result);
 
-            var sent = stream.Write(head, token);
-            int offset = 0;
-            while (sent.IsSuccess && offset < length) {
-                int count = length - offset;
-                if (count > 65536)
-                    count = 65536;
-                var chunk = try source.Read(offset, count, token);
-                if (chunk.Length == 0 || chunk.Length > count)
-                    return Result<StreamedResponse,string>.Failure("http.invalid_body_chunk");
-                sent = stream.Write(chunk, token);
-                offset = offset + chunk.Length;
-            }
-            if (sent.IsCancelled)
-                return Result<StreamedResponse,string>.Cancelled(sent.Error);
-            if (sent.IsFailure)
-                return Result<StreamedResponse,string>.Failure(sent.Error);
-
-            var receiver = new ClientResponseReader(stream);
-            return receiver.Receive(request.method, limit, sink, token);
+            return result;
         } finally {
             stream.Release();
         }
+    }
+
+    /// <summary>Uses the caller-owned stream for TLS, request writes and response delivery.</summary>
+    private static Result<StreamedResponse,string> ExchangeConnected(ClientConnection stream,
+        ClientRequest request,
+        ClientEndpoint endpoint,
+        bool encrypted,
+        ByteBuffer head,
+        int length,
+        IHttpBodySource source,
+        int limit,
+        IHttpBodySink sink,
+        CancellationToken token) {
+        var tls = request.tls;
+        if (encrypted) {
+            var exchange = TlsKeyExchange.Compatible;
+            if (tls.requireHybridKeyExchange)
+                exchange = TlsKeyExchange.RequireX25519MLKEM768;
+
+            var credentials = TlsCredentials(tls.authorityPem, tls.certificatePem, tls.privateKeyPem);
+            var secured = stream.Upgrade(endpoint.ip, credentials, exchange, token);
+            if (secured.IsCancelled)
+                return Result<StreamedResponse,string>.Cancelled(secured.Error);
+            if (secured.IsFailure)
+                return Result<StreamedResponse,string>.Failure(secured.Error);
+        }
+
+        var sent = stream.Write(head, token);
+        int offset = 0;
+        while (sent.IsSuccess && offset < length) {
+            int count = length - offset;
+            if (count > 65536)
+                count = 65536;
+
+            var chunk = try source.Read(offset, count, token);
+            if (chunk.Length == 0 || chunk.Length > count)
+                return Result<StreamedResponse,string>.Failure("http.invalid_body_chunk");
+
+            sent = stream.Write(chunk, token);
+            offset = offset + chunk.Length;
+        }
+        if (sent.IsCancelled)
+            return Result<StreamedResponse,string>.Cancelled(sent.Error);
+        if (sent.IsFailure)
+            return Result<StreamedResponse,string>.Failure(sent.Error);
+
+        var receiver = new ClientResponseReader(stream);
+        return receiver.Receive(request.method, limit, sink, token);
     }
 }

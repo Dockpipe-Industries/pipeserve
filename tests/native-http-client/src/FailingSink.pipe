@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHttpClientProof;
+
+import PipeServe.Client.Native;
+
+/// <summary>Rejects the first nonempty response fragment with a selected outcome.</summary>
+public Class FailingSink : IHttpBodySink {
+    private string error;
+
+    /// <summary>Sets the outcome to return during delivery.</summary>
+    /// <param name="code">Failure code or the cancellation marker.</param>
+    public FailingSink(string code) {
+        error = code;
+    }
+
+    /// <summary>Rejects response data after a successful TLS exchange.</summary>
+    /// <param name="bytes">Response fragment.</param>
+    /// <param name="token">Cancels delivery.</param>
+    /// <returns>Cancellation or the configured failure.</returns>
+    public Result<void,string> Write(ByteBuffer bytes,
+        CancellationToken token) {
+        if (bytes.Length == 0)
+            return Result<void,string>.Failure("empty response fragment");
+
+        if (token.IsCancellationRequested || error == "http.cancelled")
+            return Result<void,string>.Cancelled("http.cancelled");
+
+        return Result<void,string>.Failure(error);
+    }
+}

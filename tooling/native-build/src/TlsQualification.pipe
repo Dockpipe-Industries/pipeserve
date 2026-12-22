@@ -9,7 +9,15 @@ public Class TlsQualification {
 
     /// <summary>Exercises trusted, untrusted, and incorrect client identities, plus hybrid
     /// negotiation when selected.</summary>
-    public static Result<void,string> Run(string work, string openssl, bool hybrid, CancellationToken token) {
+    /// <param name="work">Private directory for peer credentials and fixture binaries.</param>
+    /// <param name="openssl">Absolute path to the selected OpenSSL tool.</param>
+    /// <param name="hybrid">Require the hybrid negotiation scenario.</param>
+    /// <param name="token">Cancels credential generation and exchanges.</param>
+    /// <returns>Success after the selected cases, cancellation or a failed assertion.</returns>
+    public static Result<void,string> Run(string work,
+        string openssl,
+        bool hybrid,
+        CancellationToken token) {
         string credentials = work + "/credentials";
         try Command.Execute("/usr/bin/mkdir", ["-m", "0700", "--", credentials], work, 3000, token);
         var configuration = ByteBuffer.FromUtf8("[req]\ndistinguished_name = subject\n[subject]\n");
@@ -26,6 +34,89 @@ public Class TlsQualification {
         try Scenario(openssl, work, credentials, "server", "-tls1_2", "P-256", token);
         if (hybrid)
             try Scenario(openssl, work, credentials, "server", "-tls1_3", "X25519MLKEM768", token);
+        return Result<void,string>.Success();
+    }
+
+    /// <summary>Checks resolved HTTPS after the TLS suite creates its disposable authority.</summary>
+    /// <param name="work">Directory containing the installed client fixtures.</param>
+    /// <param name="openssl">Absolute path to the selected OpenSSL executable.</param>
+    /// <param name="token">Cancels credential creation and the managed peers.</param>
+    /// <returns>Success after DNS identity and upload validation, cancellation or a fixture error.</returns>
+    public static Result<void,string> Resolved(string work,
+        string openssl,
+        CancellationToken token) {
+        string credentials = work + "/credentials";
+        try Identity(openssl, credentials, "route", "subjectAltName=DNS:route.test\nextendedKeyUsage=serverAuth\n", token);
+
+        // Check the ClientHello independently of DNS certificate verification.
+        var peer = Process.Start(openssl, ["s_server", "-accept", "127.0.0.1:0",
+            "-cert", "route.crt", "-key", "route.key", "-trace", "-msgfile", "route.trace",
+            "-WWW", "-no_dhe", "-tls1_3"],
+            credentials, ["OPENSSL_CONF=" + credentials + "/openssl.cnf"], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start SNI peer");
+
+        try {
+            string origin = try AwaitOrigin(peer.handle, token);
+            int start = string.Utf8Length("https://127.0.0.1:");
+            string port = string.Utf8Slice(origin, start, string.Utf8Length(origin) - start);
+            try Command.Execute(work + "/ResolvedClient", [credentials + "/ca.crt",
+                "https://route.test:" + port, "identity"], work, 20000, token);
+            try Command.Execute(work + "/ResolvedClient", [credentials + "/ca.crt",
+                "https://other.test:" + port, "mismatch"], work, 10000, token);
+        } finally {
+            var stopped = Qualification.Stop(peer.handle, false);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+
+        try VerifyServerName(credentials + "/route.trace", token);
+        return Upload(work, credentials, token);
+    }
+
+    /// <summary>Checks the ASCII column of the first server_name extension in OpenSSL's trace.
+    /// The list length, name type and name length occupy the five bytes before route.test.</summary>
+    private static Result<void,string> VerifyServerName(string path, CancellationToken token) {
+        var trace = try File.ReadBytes(path, 1048576, token);
+        var extension = ByteBuffer.FromUtf8("extension_type=server_name(0), length=15");
+        int start = trace.IndexOf(extension, 0);
+        if (start < 0)
+            return Result<void,string>.Failure("missing DNS server name extension");
+
+        var newline = ByteBuffer.FromUtf8("\n");
+        int end = trace.IndexOf(newline, start);
+        if (end < 0)
+            return Result<void,string>.Failure("incomplete server name extension");
+
+        int dataEnd = trace.IndexOf(newline, end + 1);
+        int name = trace.IndexOf(ByteBuffer.FromUtf8(".....route.test"), start);
+        if (name <= end || name >= dataEnd)
+            return Result<void,string>.Failure("unexpected DNS server name");
+
+        return Result<void,string>.Success();
+    }
+
+    private static Result<void,string> Upload(string work,
+        string credentials,
+        CancellationToken token) {
+        var peer = Process.Start(work + "/ResolvedPeer", [], credentials, [], 8192, token);
+        if (peer.outcome != ManagedProcessOutcome.Started)
+            return Result<void,string>.Failure("could not start resolved upload peer");
+
+        bool completed = false;
+        try {
+            string port = try Qualification.AwaitFile(credentials + "/route.port", token);
+            var upload = Command.Execute(work + "/ResolvedClient", [credentials + "/ca.crt",
+                "https://route.test:" + port, "upload"], work, 12000, token);
+            try Qualification.AwaitPeer(peer.handle, token);
+            try upload;
+            completed = true;
+        } finally {
+            var stopped = Qualification.Stop(peer.handle, completed);
+            if (!stopped.IsSuccess)
+                throw Error(stopped.Error);
+        }
+
         return Result<void,string>.Success();
     }
 
