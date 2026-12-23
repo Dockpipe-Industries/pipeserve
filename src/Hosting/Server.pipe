@@ -31,10 +31,21 @@ public model Class Server {
     private pure HttpResponse EmptyResponse(int status)
         => new HttpResponse { status = status, contentType = "text/plain", body = ByteBuffer.Empty() };
 
-    private async Task<Result<int,string>> Respond(int connection, HttpResponse response, string method, CancellationToken cancellation) {
-        Result<ByteBuffer,string> serialized = serializer.SerializeForMethod(response, method);
+    private async Task<Result<int,string>> Respond(int connection,
+        HttpResponse response,
+        string method,
+        CancellationToken cancellation) {
+        HttpResponse selected = response;
+        Result<ByteBuffer,string> serialized = serializer.SerializeForMethod(selected, method);
+        if (serialized.IsFailure) {
+            selected = EmptyResponse(500);
+            serialized = serializer.SerializeForMethod(selected, method);
+        }
+        if (serialized.IsCancelled)
+            return Result<int,string>.Cancelled("response serialization cancelled");
         if (!serialized.IsSuccess)
-            serialized = serializer.SerializeForMethod(EmptyResponse(500), method);
+            return Result<int,string>.Failure("response serialization failed");
+
         Result<int,string> written = await transport.Write(connection, serialized.Value, cancellation);
         if (written.IsCancelled)
             return Result<int,string>.Cancelled("response cancelled");
@@ -42,8 +53,9 @@ public model Class Server {
             return Result<int,string>.Failure("response transport failed");
         if (written.Value != serialized.Value.Length)
             return Result<int,string>.Failure("incomplete response write");
+
         completedRequests = completedRequests + 1;
-        return Result<int,string>.Success(response.status);
+        return Result<int,string>.Success(selected.status);
     }
 
     public async Task<Result<int,string>> ProcessNext(CancellationToken cancellation) {
