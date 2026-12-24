@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+module NativeHostProof;
+
+import PipeServe.Http;
+
+/// <summary>Returns a valid success status with a content type that serialization must reject.</summary>
+public Class InvalidReply : IHttpApplication {
+    /// <summary>Exercises PipeServe's fallback response without a network listener.</summary>
+    public async Task<Result<HttpResponse,string>> Handle(HttpRequest request,
+        CancellationToken cancellation) {
+        var response = new HttpResponse {
+            status = 200,
+            contentType = "",
+            body = ByteBuffer.Empty()
+        };
+
+        return Result<HttpResponse,string>.Success(response);
+    }
+}
