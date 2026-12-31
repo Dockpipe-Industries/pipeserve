@@ -6,7 +6,9 @@ import PipeServe.Hosting;
 /// <summary>Exercises host dispatch and peer identity admission through the source transport
 /// interface.</summary>
 public Class HostContract {
-    public static async Task<Result<int,string>> Run(Array<string> arguments, CancellationToken cancellation) {
+    /// <summary>Checks dispatch outcomes, response framing and connection cleanup.</summary>
+    public static async Task<Result<int,string>> Run(Array<string> arguments,
+        CancellationToken cancellation) {
         string fingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         var body = ByteBuffer.Empty();
         body.Add(0u);
@@ -54,6 +56,27 @@ public Class HostContract {
             return Result<int,string>.Failure("cancelled request did not dispatch exactly once");
         if (!cancelled.IsCancelled || cancelledTransport.closes != 1 || cancelledTransport.response.Length != 0)
             return Result<int,string>.Failure("cancelled application response performed I/O or failed cleanup");
+
+        var fallback = await CheckFallback(fingerprint, cancellation);
+        return fallback;
+    }
+
+    private static async Task<Result<int,string>> CheckFallback(string fingerprint,
+        CancellationToken cancellation) {
+        var request = ByteBuffer.FromUtf8("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        var transport = new FixtureTransport(fingerprint, request);
+        var server = new Server(transport, new InvalidReply(), [fingerprint]);
+
+        int status = try await server.ProcessNext(cancellation);
+
+        // Compare the status sent to the peer with the outcome reported to the caller.
+        var prefix = ByteBuffer.FromUtf8("HTTP/1.1 500 ");
+        if (transport.response.IndexOf(prefix, 0) != 0)
+            return Result<int,string>.Failure("invalid response did not produce HTTP 500");
+        if (server.completedRequests != 1 || transport.closes != 1)
+            return Result<int,string>.Failure("fallback did not complete and close exactly once");
+        if (status != 500)
+            return Result<int,string>.Failure("ProcessNext did not report the fallback 500");
 
         return Result<int,string>.Success(0);
     }
